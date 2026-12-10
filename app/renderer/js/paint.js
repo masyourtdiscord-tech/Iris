@@ -11,29 +11,39 @@ export const rectClip = (r, W, H) => { const x = Math.max(0, Math.floor(r.x)), y
 const tipCache = new Map();
 function tipFor(brush) { if (brush.kind === 'image') return brush.tip; const k = 'r' + Math.round((brush.hardness ?? 1) * 100); let t = tipCache.get(k); if (!t) { t = roundTip(brush.hardness ?? 1); tipCache.set(k, t); } return t; }
 function tinted(tip, color) { const c = canvas(tip.width, tip.height), g = c.getContext('2d'); g.drawImage(tip, 0, 0); g.globalCompositeOperation = 'source-in'; g.fillStyle = color; g.fillRect(0, 0, c.width, c.height); return c; }
+// the last stroke's tinted tip: consecutive strokes with the same tip and colour reuse it instead of allocating a new canvas
+let lastTint = null;
+function tintedCached(tip, color) { if (!lastTint || lastTint.tip !== tip || lastTint.color !== color) lastTint = { tip, color, c: tinted(tip, color) }; return lastTint.c; }
 
 export class Stroke {
   // o: { doc, layer, brush, size, opacity, flow, color, mode: paint|erase|clone|smudge|dodge|burn, mask (canvas|null), cloneOffset:[dx,dy], strength }
   constructor(o) {
     Object.assign(this, o); const W = o.doc.W, H = o.doc.H; this.W = W; this.H = H;
-    const sl = o.slot || ''; this.sl = sl; this.buf = Stroke.shared('buf' + sl, W, H); this.live = Stroke.shared('live' + sl, W, H); this.backup = Stroke.shared('backup' + sl, W, H);
-    for (const c of [this.buf, this.live, this.backup]) c.getContext('2d').clearRect(0, 0, W, H);
-    this.backup.getContext('2d').drawImage(o.layer.canvas, 0, 0); this.live.getContext('2d').drawImage(o.layer.canvas, 0, 0);
-    this.tip = tipFor(o.brush); this.tint = tinted(this.tip, o.mode === 'dodge' ? '#ffffff' : o.mode === 'burn' ? '#000000' : o.color);
+    const sl = o.slot || ''; this.sl = sl; this.buf = Stroke.shared('buf' + sl, W, H); this.live = Stroke.shared('live' + sl, W, H);
+    // the layer itself is the "before" image: it is written only in end(), so a third document-size copy (backup) is not needed
+    this.backup = o.layer.canvas;
+    // buf holds paint only inside the rectangle the previous stroke touched (buf._used, kept per dab); a new canvas has no record and is cleared whole
+    { const bg0 = this.buf.getContext('2d'), u0 = this.buf._used; if (u0 === undefined) bg0.clearRect(0, 0, W, H); else if (u0) { const u = rectClip(u0, W, H); if (u) bg0.clearRect(u.x, u.y, u.w, u.h); } this.buf._used = null; }
+    // 'copy' replaces the whole live canvas in one pass (same result as clearRect + drawImage)
+    { const lg0 = this.live.getContext('2d'); lg0.save(); lg0.globalCompositeOperation = 'copy'; lg0.drawImage(o.layer.canvas, 0, 0); lg0.restore(); }
+    this.tip = tipFor(o.brush); this.tint = tintedCached(this.tip, o.mode === 'dodge' ? '#ffffff' : o.mode === 'burn' ? '#000000' : o.color);
     this.last = null; this.acc = 0; this.dirty = null; this.total = null; this.pending = null; this.seed = (Math.random() * 1e9) | 0; this.dabs = 0;
     this.lastDir = 0; this.tints = new Map();
     const b = o.brush; this.colorDyn = !!(b.hueJitter || b.satJitter || b.briJitter || b.fgbgJitter) && (o.mode === 'paint');
     // brush texture: a pattern whose dark areas take paint away (depth 0..1); built once per stroke
+    // texScale % is relative to the full-size texture, so the tile is drawn at doc.res (0.5 in Hafif mode) in document pixels
     if (o.texTile && b.texDepth > 0) { const t = o.texTile, c = canvas(t.width, t.height), g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(t, 0, 0); const id = g.getImageData(0, 0, c.width, c.height), d = id.data;
-      for (let i = 0; i < d.length; i += 4) { const l = (d[i] * 0.3 + d[i + 1] * 0.59 + d[i + 2] * 0.11) / 255; d[i] = d[i + 1] = d[i + 2] = 0; d[i + 3] = 255 * b.texDepth * (1 - l); } g.putImageData(id, 0, 0); this.texAlpha = c; this.texScale = (b.texScale || 100) / 100; }
+      for (let i = 0; i < d.length; i += 4) { const l = (d[i] * 0.3 + d[i + 1] * 0.59 + d[i + 2] * 0.11) / 255; d[i] = d[i + 1] = d[i + 2] = 0; d[i + 3] = 255 * b.texDepth * (1 - l); } g.putImageData(id, 0, 0); this.texAlpha = c; this.texScale = (b.texScale || 100) / 100 * (o.doc.res || 1); }
   }
   // per-dab colour for colour dynamics (quantised so the tinted tips can be reused)
   dabTint() { if (!this.colorDyn) return this.tint; const b = this.brush; let [r, g, bl] = hex2rgb(this.color);
     if (b.fgbgJitter && this.bg) { const t = this.rnd() * b.fgbgJitter, c2 = hex2rgb(this.bg); r += (c2[0] - r) * t; g += (c2[1] - g) * t; bl += (c2[2] - bl) * t; }
     let [hh, ss, vv] = rgb2hsv(r, g, bl); hh = (hh + (this.rnd() - 0.5) * 360 * (b.hueJitter || 0) + 360) % 360; ss = clamp(ss + (this.rnd() - 0.5) * 2 * (b.satJitter || 0)); vv = clamp(vv + (this.rnd() - 0.5) * 2 * (b.briJitter || 0));
     const q = (x, n) => Math.round(x * n) / n; const key = q(hh / 360, 48) + '|' + q(ss, 16) + '|' + q(vv, 16); let t = this.tints.get(key);
-    if (!t) { if (this.tints.size > 160) this.tints.clear(); t = tinted(this.tip, rgb2hex(...hsv2rgb(q(hh / 360, 48) * 360 % 360, q(ss, 16), q(vv, 16)))); this.tints.set(key, t); } return t; }
+    if (!t) { if (this.tints.size > Math.max(8, Math.min(160, (32e6 / (this.tip.width * this.tip.height * 4)) | 0))) this.tints.clear(); t = tinted(this.tip, rgb2hex(...hsv2rgb(q(hh / 360, 48) * 360 % 360, q(ss, 16), q(vv, 16)))); this.tints.set(key, t); } return t; }
   static shared(k, W, H) { Stroke._c = Stroke._c || {}; let c = Stroke._c[k]; if (!c || c.width !== W || c.height !== H) { c = canvas(W, H); Stroke._c[k] = c; } return c; }
+  // frees every shared scratch canvas (width 0 releases the pixel memory at once); only call it when no stroke, float or fill is in progress
+  static release() { for (const c of Object.values(Stroke._c || {})) { c.width = 0; c.height = 0; } Stroke._c = {}; }
   rnd() { this.seed = (this.seed * 16807) % 2147483647; return (this.seed - 1) / 2147483646; }
   get liveLayer() { return { layer: this.layer, canvas: this.live }; }
   add(x, y, p = 1) {
@@ -58,20 +68,21 @@ export class Stroke {
         if (this.mode === 'smudge') this.smudgeDab(qx, qy, s, qa, rc);
         else if (this.mode === 'clone') this.cloneDab(qx, qy, rw, rh, qa, op);
         else { const g = this.buf.getContext('2d'); g.save(); g.globalAlpha = op; g.translate(qx, qy); g.rotate(qa); g.drawImage(this.dabTint(), -rw / 2, -rh / 2, rw, rh); g.restore(); }
-        this.dirty = rectUnion(this.dirty, rc); } this.dabs++;
+        this.dirty = rectUnion(this.dirty, rc); this.buf._used = rectUnion(this.buf._used, rc); } this.dabs++;
     }
   }
   cloneDab(px, py, rw, rh, a, op) {
     const [ox, oy] = this.cloneOffset, s = Math.ceil(Math.max(rw, rh)) + 2, t = Stroke.shared('clone', 1024, 1024); const tg = t.getContext('2d'); const S = Math.min(1024, s);
     tg.clearRect(0, 0, S, S); tg.drawImage(this.backup, px + ox - S / 2, py + oy - S / 2, S, S, 0, 0, S, S);
-    tg.globalCompositeOperation = 'destination-in'; tg.save(); tg.translate(S / 2, S / 2); tg.rotate(a); tg.drawImage(this.tip, -rw / 2, -rh / 2, rw, rh); tg.restore(); tg.globalCompositeOperation = 'source-over';
+    // clipped to the S x S corner that is used: destination-in is unbounded and would otherwise sweep the whole 1024 x 1024 scratch on every dab
+    tg.save(); tg.beginPath(); tg.rect(0, 0, S, S); tg.clip(); tg.globalCompositeOperation = 'destination-in'; tg.translate(S / 2, S / 2); tg.rotate(a); tg.drawImage(this.tip, -rw / 2, -rh / 2, rw, rh); tg.restore();
     const g = this.buf.getContext('2d'); g.save(); g.globalAlpha = op; g.drawImage(t, 0, 0, S, S, px - S / 2, py - S / 2, S, S); g.restore();
   }
   smudgeDab(px, py, s, a, rect) {
     if (!this.prevSm) { this.prevSm = { x: px, y: py }; return; }
     const S = Math.min(1024, Math.ceil(s) + 2), t = Stroke.shared('smudge', 1024, 1024), tg = t.getContext('2d');
     tg.clearRect(0, 0, S, S); tg.drawImage(this.live, this.prevSm.x - S / 2, this.prevSm.y - S / 2, S, S, 0, 0, S, S);
-    tg.globalCompositeOperation = 'destination-in'; tg.drawImage(this.tip, (S - s) / 2, (S - s) / 2, s, s); tg.globalCompositeOperation = 'source-over';
+    tg.save(); tg.beginPath(); tg.rect(0, 0, S, S); tg.clip(); tg.globalCompositeOperation = 'destination-in'; tg.drawImage(this.tip, (S - s) / 2, (S - s) / 2, s, s); tg.restore();
     const lg = this.live.getContext('2d'); lg.save(); if (this.mask) { lg.beginPath(); lg.rect(rect.x, rect.y, rect.w, rect.h); lg.clip(); }
     lg.globalAlpha = clamp(this.strength ?? 0.6); lg.drawImage(t, 0, 0, S, S, px - S / 2, py - S / 2, S, S); lg.restore();
     this.prevSm = { x: px, y: py };
@@ -83,9 +94,11 @@ export class Stroke {
     const lg = this.live.getContext('2d'); lg.save(); lg.beginPath(); lg.rect(r.x, r.y, r.w, r.h); lg.clip();
     lg.clearRect(r.x, r.y, r.w, r.h); lg.drawImage(this.backup, 0, 0);
     let src = this.buf;
-    if (this.mask) { const t = Stroke.shared('mreg' + this.sl, this.W, this.H), tg = t.getContext('2d'); tg.save(); tg.beginPath(); tg.rect(r.x, r.y, r.w, r.h); tg.clip(); tg.clearRect(r.x, r.y, r.w, r.h); tg.drawImage(this.buf, 0, 0); tg.globalCompositeOperation = 'destination-in'; tg.drawImage(this.mask, 0, 0); tg.restore(); src = t; }
-    if (this.texAlpha) { const t = Stroke.shared('texreg' + this.sl, this.W, this.H), tg = t.getContext('2d'); tg.save(); tg.beginPath(); tg.rect(r.x, r.y, r.w, r.h); tg.clip(); tg.clearRect(r.x, r.y, r.w, r.h); tg.drawImage(src, 0, 0);
-      const p = tg.createPattern(this.texAlpha, 'repeat'); p.setTransform(new DOMMatrix().scale(this.texScale)); tg.globalCompositeOperation = 'destination-out'; tg.fillStyle = p; tg.fillRect(r.x, r.y, r.w, r.h); tg.restore(); src = t; }
+    // selection mask and brush texture share one scratch canvas: the texture is cut out of the masked copy in place (no second document-size canvas)
+    if (this.mask || this.texAlpha) { const t = Stroke.shared('mreg' + this.sl, this.W, this.H), tg = t.getContext('2d'); tg.save(); tg.beginPath(); tg.rect(r.x, r.y, r.w, r.h); tg.clip(); tg.clearRect(r.x, r.y, r.w, r.h); tg.drawImage(this.buf, 0, 0);
+      if (this.mask) { tg.globalCompositeOperation = 'destination-in'; tg.drawImage(this.mask, 0, 0); }
+      if (this.texAlpha) { if (!this.texPat) { this.texPat = tg.createPattern(this.texAlpha, 'repeat'); this.texPat.setTransform(new DOMMatrix().scale(this.texScale)); } tg.globalCompositeOperation = 'destination-out'; tg.fillStyle = this.texPat; tg.fillRect(r.x, r.y, r.w, r.h); }
+      tg.restore(); src = t; }
     lg.globalAlpha = this.opacity;
     const special = this.mode === 'dodge' || this.mode === 'burn';
     lg.globalCompositeOperation = this.mode === 'erase' ? 'destination-out' : this.mode === 'dodge' ? 'soft-light' : this.mode === 'burn' ? 'soft-light' : (this.layer.lockAlpha ? 'source-atop' : (this.blendMode || 'source-over'));
@@ -113,17 +126,26 @@ const lerpN = (a, b, t) => a + (b - a) * t;
 export function newMask(W, H) { return canvas(W, H); }
 // combine a new shape mask into the face selection. op: new | add | sub | int
 export function combineSel(face, shapeMask, op, W, H) {
-  if (op === 'new' || !face.sel) { if (op === 'sub') return; if (op === 'int' && !face.sel) return; face.sel = shapeMask; face.selRev++; return; }
+  // an empty shape (a lasso along a straight line) gives no selection, not an empty one that would silently block all painting
+  if (op === 'new' || !face.sel) { if (op === 'sub') return; if (op === 'int' && !face.sel) return; face.sel = isEmptyMask(shapeMask) ? null : shapeMask; face.selRev++; return; }
   const g = face.sel.getContext('2d'); g.save();
   g.globalCompositeOperation = op === 'add' ? 'source-over' : op === 'sub' ? 'destination-out' : 'destination-in'; g.drawImage(shapeMask, 0, 0); g.restore(); face.selRev++;
   if (isEmptyMask(face.sel)) face.sel = null;
 }
 export function maskFromPath(W, H, pathFn, feather = 0) { const m = canvas(W, H), g = m.getContext('2d'); if (feather > 0) g.filter = `blur(${feather}px)`; g.fillStyle = '#fff'; g.beginPath(); pathFn(g); g.fill(); return m; }
 export function maskFromAlphaArray(W, H, a) { const m = canvas(W, H), g = m.getContext('2d'), id = g.createImageData(W, H); const d = new Uint32Array(id.data.buffer); for (let i = 0; i < a.length; i++) if (a[i]) d[i] = (a[i] << 24) | 0xffffff; g.putImageData(id, 0, 0); return m; }
-export function maskBBox(mask) { const W = mask.width, H = mask.height, d = readPixels(mask); let x0 = W, y0 = H, x1 = -1, y1 = -1;
-  for (let y = 0; y < H; y++) { const row = y * W * 4; for (let x = 0; x < W; x++) if (d[row + x * 4 + 3] > 8) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; y1 = y; } }
-  return x1 < 0 ? null : { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 }; }
-export function isEmptyMask(m) { return !maskBBox(m); }
+// alpha > 8 tested on whole little-endian RGBA words (alpha is the top byte): a > ALPHA8 <=> (a >>> 24) > 8
+const ALPHA8 = 0x08ffffff;
+const words = (d, n) => new Uint32Array(d.buffer, d.byteOffset, n);
+// rows are scanned from the top and the bottom until the first hit, then only the parts of the rows between them that can still widen the box
+export function maskBBox(mask) { const W = mask.width, H = mask.height; if (!W || !H) return null; const a = words(readPixels(mask), W * H); let y0 = -1, y1 = -1, x0 = W, x1 = -1;
+  for (let y = 0; y < H && y0 < 0; y++) { const o = y * W; for (let x = 0; x < W; x++) if (a[o + x] > ALPHA8) { y0 = y; break; } }
+  if (y0 < 0) return null;
+  for (let y = H - 1; y >= y0 && y1 < 0; y--) { const o = y * W; for (let x = 0; x < W; x++) if (a[o + x] > ALPHA8) { y1 = y; break; } }
+  for (let y = y0; y <= y1; y++) { const o = y * W; for (let x = 0; x < x0; x++) if (a[o + x] > ALPHA8) { x0 = x; break; } for (let x = W - 1; x > x1; x--) if (a[o + x] > ALPHA8) { x1 = x; break; } }
+  return { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 }; }
+// stops at the first covered pixel
+export function isEmptyMask(m) { const W = m.width, H = m.height; if (!W || !H) return true; const a = words(readPixels(m), W * H); for (let i = 0; i < a.length; i++) if (a[i] > ALPHA8) return false; return true; }
 export function invertMask(face, W, H) { const m = canvas(W, H), g = m.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, W, H); if (face.sel) { g.globalCompositeOperation = 'destination-out'; g.drawImage(face.sel, 0, 0); } face.sel = m; face.selRev++; }
 // grow (r > 0) or shrink (r < 0) by blurring and thresholding; feather = blur only
 export function morphMask(mask, r, featherOnly = false) {
@@ -135,18 +157,25 @@ export function morphMask(mask, r, featherOnly = false) {
 }
 // select a gun part from the template id map (all pixels of the same part colour)
 export function partMask(tpl, W, H, x, y) {
-  x = Math.floor(x); y = Math.floor(y); if (x < 0 || y < 0 || x >= W || y >= H) return null; const id = tpl.idData, c = id[y * W + x]; if (!(c >>> 24)) return null;
-  const a = new Uint8Array(W * H); for (let i = 0; i < a.length; i++) if (id[i] === c) a[i] = 255; return maskFromAlphaArray(W, H, a);
+  x = Math.floor(x); y = Math.floor(y); if (x < 0 || y < 0 || x >= W || y >= H) return null; const id = tpl && tpl.idData; if (!id) return null; const c = id[y * W + x]; if (!(c >>> 24)) return null;
+  // written straight into the image words (white, alpha 255): same mask as maskFromAlphaArray without the extra W x H array and pass
+  const m = canvas(W, H), g = m.getContext('2d'), im = g.createImageData(W, H), d = new Uint32Array(im.data.buffer), n = Math.min(W * H, id.length); for (let i = 0; i < n; i++) if (id[i] === c) d[i] = 0xffffffff; g.putImageData(im, 0, 0); return m;
 }
 // flood fill / magic wand on RGBA data. Returns a Uint8Array alpha (0/255, or soft with antialias)
 export function floodMask(data, W, H, x, y, tol = 32, contiguous = true) {
   x = Math.floor(x); y = Math.floor(y); if (x < 0 || y < 0 || x >= W || y >= H) return null;
   const q = (y * W + x) * 4, r0 = data[q], g0 = data[q + 1], b0 = data[q + 2], a0 = data[q + 3], t = tol * 4 * 0.75;
   const near = (i) => { const k = i * 4; return Math.abs(data[k] - r0) + Math.abs(data[k + 1] - g0) + Math.abs(data[k + 2] - b0) + Math.abs(data[k + 3] - a0) <= t; };
-  const out = new Uint8Array(W * H);
-  if (!contiguous) { for (let i = 0; i < W * H; i++) if (near(i)) out[i] = 255; return out; }
-  const st = [y * W + x]; out[y * W + x] = 255;
-  while (st.length) { const i = st.pop(), xx = i % W; for (const j of [xx > 0 ? i - 1 : -1, xx < W - 1 ? i + 1 : -1, i - W, i + W]) { if (j < 0 || j >= W * H || out[j]) continue; if (near(j)) { out[j] = 255; st.push(j); } } }
+  const N = W * H, out = new Uint8Array(N);
+  if (!contiguous) { for (let i = 0; i < N; i++) if (near(i)) out[i] = 255; return out; }
+  // typed stack, no per-pixel arrays; a pixel is marked when pushed, so it is pushed at most once and N entries always suffice
+  let st = new Int32Array(Math.min(N, 65536)), sp = 0; const push = (j) => { if (sp === st.length) { const s2 = new Int32Array(Math.min(N, st.length * 2)); s2.set(st); st = s2; } out[j] = 255; st[sp++] = j; };
+  push(y * W + x);
+  while (sp) { const i = st[--sp], xx = i % W;
+    if (xx > 0 && !out[i - 1] && near(i - 1)) push(i - 1);
+    if (xx < W - 1 && !out[i + 1] && near(i + 1)) push(i + 1);
+    if (i >= W && !out[i - W] && near(i - W)) push(i - W);
+    if (i + W < N && !out[i + W] && near(i + W)) push(i + W); }
   return out;
 }
 // fill a layer through a mask with a colour or a pattern tile

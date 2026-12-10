@@ -4,8 +4,9 @@
 //   node tools/i18n-extract.mjs          writes source.json and lists keys missing from en/ru/de.json
 import fs from 'node:fs'; import path from 'node:path'; import * as acorn from 'acorn';
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/(\w:)/, '$1')), '..');
-const SKIP = new Set(['selftest.js', 'diag.js', 'help.js', 'roblox.js', 'i18n.js']);   // tests; texts written per language; files written for other tools
-const files = [...fs.readdirSync(path.join(ROOT, 'app/renderer/js')).filter(f => f.endsWith('.js') && !SKIP.has(f)).map(f => 'app/renderer/js/' + f), 'app/renderer/index.html', 'app/main.js'];
+const SKIP = new Set(['selftest.js', 'perftest.js', 'diag.js', 'help.js', 'roblox.js', 'i18n.js']);   // tests; texts written per language; files written for other tools
+// any *test.js module is test-only too (the --selftest=NAME runners)
+const files = [...fs.readdirSync(path.join(ROOT, 'app/renderer/js')).filter(f => f.endsWith('.js') && !SKIP.has(f) && !/test\.js$/.test(f)).map(f => 'app/renderer/js/' + f), 'app/renderer/index.html', 'app/main.js'];
 const TR = /[çğıöşüÇĞİÖŞÜ]/, out = new Set();
 const NO = new Set(['Backspace', 'Delete', 'Down', 'Up', 'Left', 'Right', 'Enter', 'Escape', 'Space', 'Control', 'Meta', 'Tab', 'Consolas', 'Tahoma', 'Verdana', 'Trebuchet MS', 'ColorMap', 'MetalnessMap', 'RoughnessMap', 'NormalMap', 'WebP', 'Arial', 'Impact', 'Georgia', 'Segoe UI', 'Türkçe', 'English', 'Русский', 'Deutsch', 'Dil / Language', 'Iris', 'Iris Skin Studio', 'Kontra Skin Studio']);
 const keep = (s) => {
@@ -13,21 +14,39 @@ const keep = (s) => {
   if (/^(source|destination|color-|soft-|hard-|lighter|multiply|screen|overlay|darken|lighten|difference|exclusion|hue|saturation|luminosity|image\/|data:|file:|blob:|rgba?\(|#[0-9a-f]{3,8}$|\.\/|\.\.\/|https?:)/i.test(s)) return false;
   if (/^[\w$.-]+$/.test(s) && !TR.test(s) && !/^[A-ZÇĞİÖŞÜ]/.test(s)) return false;           // identifiers, keys
   if (/[{};]|=>|\bpx\b.*:|var\(--|^[.#\[][\w-]/.test(s.replace(/\{\d+\}/g, '')) && !TR.test(s)) return false;   // css / code
-  if (/^(CmdOrCtrl|Shift|Alt|F\d+|Tab|Ctrl)\b/.test(s)) return false;
+  // accelerators and key lists ("Shift+F6", "Ctrl+Z / Ctrl+Shift+Z"), but not Turkish words that start the same ("Altın", "Alt orta") or key hints with words ("Alt + tık: kaynak")
+  if (/^(CmdOrCtrl|Shift|Alt|F\d+|Tab|Ctrl)(?![A-Za-zçğıöşüÇĞİÖŞÜ])/.test(s) && !/[A-Za-zçğıöşüÇĞİÖŞÜ]{2}/.test(s.replace(/(CmdOrCtrl|Ctrl|Shift|Alt|Meta|Tab|Esc|Enter|Space|F\d+)(?![A-Za-zçğıöşüÇĞİÖŞÜ])/g, ''))) return false;
   if (/^[MmLlCcZz]\s*-?[\d.]/.test(s) || /^[\d\s.,\-+×x%:#]+$/.test(s)) return false;          // svg paths, numbers
   if (/^</.test(s) || /^# /.test(s) || /^[\w-]+\(|^\d+px |solid #|grid-template|^bitem /.test(s) || /^(btn|row|lyr|gun|cat)[ -]/.test(s) || /^(f|o|v|vn|vt) [\d{]/.test(s) || /px "\{/.test(s) || /^SELFTEST/.test(s) || NO.has(s)) return false;
   if (!s.replace(/\{\d+\}/g, '').trim() || !/[A-Za-zçğıöşüÇĞİÖŞÜ]{2}/.test(s.replace(/\{\d+\}/g, ''))) return false;
   return TR.test(s) || /\s/.test(s) || /^[A-ZÇĞİÖŞÜ][a-zçğıöşü]/.test(s);
 };
+// developer logging: console.*(...), api.log(...), window.api.log(...), log(...) - their text is never shown in the UI
+const isLog = (c) => c.type === 'CallExpression' && ((c.callee.type === 'Identifier' && c.callee.name === 'log') || (c.callee.type === 'MemberExpression' && (c.callee.object.name === 'console' || ((c.callee.property.name === 'log') && (c.callee.object.name === 'api' || (c.callee.object.type === 'MemberExpression' && c.callee.object.property.name === 'api'))))));
+const isTr = (c) => c.type === 'CallExpression' && c.callee.type === 'Identifier' && c.callee.name === 'tr';
+// a string passed to tr('...') is meant for translation: only empty / word-less text is dropped
+const trKeep = (s) => !!s.trim() && /[A-Za-zçğıöşüÇĞİÖŞÜ]{2}/.test(s.replace(/\{\d+\}/g, ''));
+// a plain word chosen inside a kept template (`${side === 'L' ? 'sol' : 'sağ'} yüz`) is looked up on its own at run time
+const WORDS = /^[A-Za-zçğıöşüÇĞİÖŞÜ][A-Za-zçğıöşüÇĞİÖŞÜ ]*[A-Za-zçğıöşüÇĞİÖŞÜ]$/;
+function choices(e, acc) { if (!e) return acc; if (e.type === 'Literal' && typeof e.value === 'string') acc.push(e.value); else if (e.type === 'ConditionalExpression') { choices(e.consequent, acc); choices(e.alternate, acc); } else if (e.type === 'LogicalExpression') { choices(e.left, acc); choices(e.right, acc); } return acc; }
+// inside a log call only tr('...') texts count
+function walkTr(node) {
+  if (!node || typeof node.type !== 'string') return;
+  if (isTr(node)) { walk(node, null); return; }
+  for (const k of Object.keys(node)) { if (k === 'loc' || k === 'start' || k === 'end') continue; const v = node[k];
+    if (Array.isArray(v)) for (const c of v) walkTr(c); else if (v && typeof v === 'object') walkTr(v); }
+}
 // generic AST walk: string literals and (untagged) template literals
 function walk(node, parent) {
   if (!node || typeof node.type !== 'string') return;
   if (node.type === 'ImportDeclaration' || node.type === 'ExportAllDeclaration' || node.type === 'ImportExpression') return;
   if (node.type === 'TaggedTemplateExpression') return;
+  if (isLog(node)) { for (const a of node.arguments) walkTr(a); return; }
+  if (isTr(node)) { for (const a of node.arguments) { const s = a.type === 'Literal' && typeof a.value === 'string' ? a.value : a.type === 'TemplateLiteral' ? a.quasis.map((q, i) => (q.value.cooked ?? q.value.raw) + (i < a.expressions.length ? `{${i}}` : '')).join('') : null; if (s !== null && !s.includes('\n') && trKeep(s)) out.add(s.trim()); } }
   if (node.type === 'Literal' && typeof node.value === 'string') { if (keep(node.value)) out.add(node.value.trim()); return; }
   if (node.type === 'TemplateLiteral') {
     const s = node.quasis.map((q, i) => (q.value.cooked ?? q.value.raw) + (i < node.expressions.length ? `{${i}}` : '')).join('');
-    if (!s.includes('\n') && keep(s)) out.add(s.trim());
+    if (!s.includes('\n') && keep(s)) { out.add(s.trim()); for (const e of node.expressions) for (const w of choices(e, [])) if (WORDS.test(w.trim()) && !NO.has(w.trim())) out.add(w.trim()); }
     for (const e of node.expressions) walk(e, node); return;
   }
   for (const k of Object.keys(node)) { if (k === 'loc' || k === 'start' || k === 'end') continue; const v = node[k];

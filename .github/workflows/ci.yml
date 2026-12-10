@@ -1,0 +1,71 @@
+# Static quality gates for Iris. Runs on every push and pull request.
+# It never starts Electron: the app's own end-to-end test (npm test) needs a desktop and stays a local step.
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+# A new push to the same branch (or PR) cancels the check that is still running for it.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: Static checks
+    runs-on: windows-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      # belt and braces: no install script runs anyway (--ignore-scripts), so the Electron binary is never fetched
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+      npm_config_fund: 'false'
+      npm_config_audit: 'false'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Set up Node (LTS)
+        uses: actions/setup-node@v5
+        with:
+          node-version: 26
+          cache: npm
+
+      - name: Install dependencies (no install scripts)
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Source check (tools/check-src.mjs)
+        run: node tools/check-src.mjs
+
+      - name: Template check (tools/check-assets.mjs)
+        run: |
+          if (-not (Test-Path -LiteralPath 'tools/check-assets.mjs')) {
+            Write-Host '::notice::tools/check-assets.mjs is not in the repository yet; template check skipped.'
+            exit 0
+          }
+          node tools/check-assets.mjs --quiet
+          exit $LASTEXITCODE
+
+      - name: Syntax check (node --check)
+        run: |
+          $files = @('app/main.js', 'app/preload.js') + @(Get-ChildItem -LiteralPath 'tools' -Filter '*.mjs' -File | Sort-Object Name | ForEach-Object { "tools/$($_.Name)" })
+          $failed = 0
+          foreach ($f in $files) {
+            node --check $f
+            if ($LASTEXITCODE -ne 0) { Write-Host "::error file=$f::node --check failed"; $failed++ } else { Write-Host "ok  $f" }
+          }
+          if ($failed -gt 0) { Write-Host "$failed file(s) failed node --check"; exit 1 }
+          Write-Host "$($files.Count) file(s) passed node --check"
+          exit 0
+
+      # tools/i18n-extract.mjs is not run here: it has no check mode, it always rewrites
+      # app/renderer/i18n/source.json (and missing.json), so it cannot act as a gate.

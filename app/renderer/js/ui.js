@@ -11,10 +11,12 @@ export function contextMenu(x, y, items) {
   for (const it of items) { if (it === '-') { m.append(h('div', { style: 'height:1px;background:var(--line);margin:4px 0' })); continue; }
     m.append(h('div', { style: 'padding:6px 14px;cursor:pointer;' + (it.disabled ? 'opacity:.4' : ''), onmouseenter: (e) => { e.target.style.background = 'var(--acc2)'; e.target.style.color = '#fff'; }, onmouseleave: (e) => { e.target.style.background = ''; e.target.style.color = ''; }, onclick: () => { closeMenu(); !it.disabled && it.fn(); } }, it.label)); }
   document.body.append(m); const r = m.getBoundingClientRect(); if (r.bottom > innerHeight) m.style.top = Math.max(0, innerHeight - r.height - 4) + 'px'; if (r.right > innerWidth) m.style.left = (innerWidth - r.width - 4) + 'px';
-  setTimeout(() => document.addEventListener('mousedown', outside, true));
+  setTimeout(() => document.addEventListener('mousedown', outside, true)); document.addEventListener('keydown', menuKey, true);
 }
 function outside(e) { if (!e.target.closest('#ctxMenu')) closeMenu(); }
-export function closeMenu() { const m = $('#ctxMenu'); if (m) m.remove(); document.removeEventListener('mousedown', outside, true); }
+/* Escape closes an open menu and goes no further (it used to leave the menu open and cancel the selection / transform under it) */
+function menuKey(e) { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeMenu(); } }
+export function closeMenu() { const m = $('#ctxMenu'); if (m) m.remove(); document.removeEventListener('mousedown', outside, true); document.removeEventListener('keydown', menuKey, true); }
 
 // ---------- toolbar ----------
 export function buildToolbar(S) {
@@ -37,10 +39,12 @@ export function buildToolbar(S) {
 // ---------- options bar ----------
 export function buildOptions(S) {
   const bar = $('#optionsBar'), t = S.tool; bar.innerHTML = ''; if (!t) return; const o = S.opts[t.id] || {};
+  /* the bar has no visible scrollbar: the mouse wheel scrolls it sideways when the tool's options are wider than the window */
+  bar.onwheel = (e) => { if (bar.scrollWidth > bar.clientWidth && Math.abs(e.deltaY) > Math.abs(e.deltaX) && e.target.tagName !== 'INPUT') { bar.scrollLeft += e.deltaY; e.preventDefault(); } };
   bar.append(h('span', { class: 'tname' }, t.name));
   for (const f of t.opts || []) {
     if (f.type === 'brush') { const b = S.brushOf(t.id), pv = canvas(60, 60); drawTipPreview(pv, b);
-      bar.append(h('span', { class: 'brush-pick', title: 'Fırça seç', onclick: (e) => brushPopup(S, e.currentTarget, t.id) }, pv, b.name, ' ▾')); continue; }
+      bar.append(h('span', { class: 'brush-pick', title: 'Fırça seç', onclick: (e) => brushPopup(S, e.currentTarget, t.id) }, pv, h('span', b.builtin ? {} : { 'data-noi18n': '' }, b.name), ' ▾')); continue; }
     if (f.type === 'info') { bar.append(h('span', { class: 'grp', style: 'color:var(--dim)' }, f.label)); continue; }
     if (f.type === 'buttons') { bar.append(h('span', { class: 'grp' }, f.items.map(([l, c]) => h('button', { class: 'btn small', onclick: () => S.cmd(c) }, l)))); continue; }
     if (f.type === 'transformInfo') { const F = S.float; if (!F) continue;
@@ -48,23 +52,25 @@ export function buildOptions(S) {
       if (md !== 'free') { if (md === 'warp') bar.append(h('span', { class: 'grp' }, 'Hazır:', ...[['arc', 'Yay ⌒'], ['arcDown', 'Yay ⌣'], ['bulge', 'Bombe'], ['flag', 'Dalga']].map(([k, l]) => h('button', { class: 'btn small', onclick: () => S.warpPreset(k) }, l))));
         bar.append(h('button', { class: 'btn small accent', onclick: () => S.commitFloat('Serbest dönüştür') }, '✓ Uygula (Enter)'), h('button', { class: 'btn small', onclick: () => S.cancelFloat() }, '✕ İptal (Esc)'),
           h('span', { class: 'grp', style: 'color:var(--dim)' }, md === 'warp' ? 'Noktaları sürükleyerek bük · içeriden sürükle: taşı' : 'Köşeleri tek tek sürükle (perspektif) · içeriden sürükle: taşı')); continue; }
-      const num = (lbl, val, set, step = 1) => { const i = h('input', { type: 'number', value: (+val).toFixed(1), step }); i.onchange = () => { set(+i.value); S.updateFloat(); }; return h('span', { class: 'grp' }, lbl, i); };
-      bar.append(num('G %', F.sx * 100, v => F.sx = v / 100), num('Y %', F.sy * 100, v => F.sy = v / 100), num('Açı °', F.rot * 180 / Math.PI, v => F.rot = v * Math.PI / 180),
+      /* an emptied box (NaN) or a 0 % scale would collapse the floating pixels: the old value is put back instead */
+      const num = (lbl, val, set, step = 1, nz = false) => { const i = h('input', { type: 'number', value: (+val).toFixed(1), step }); i.onchange = () => { const v = i.value === '' ? NaN : +i.value; if (!Number.isFinite(v) || (nz && v === 0)) { i.value = (+val).toFixed(1); return; } set(v); S.updateFloat(); }; return h('span', { class: 'grp' }, lbl, i); };
+      bar.append(num('G %', F.sx * 100, v => F.sx = v / 100, 1, true), num('Y %', F.sy * 100, v => F.sy = v / 100, 1, true), num('Açı °', F.rot * 180 / Math.PI, v => F.rot = v * Math.PI / 180),
         h('button', { class: 'btn small', onclick: () => { F.sx = -F.sx; S.updateFloat(); } }, '⇋ Yatay çevir'), h('button', { class: 'btn small', onclick: () => { F.sy = -F.sy; S.updateFloat(); } }, '⇅ Dikey çevir'),
         h('button', { class: 'btn small', onclick: () => { const D = S.doc, k = Math.min(D.W / F.w, D.H / F.h) * 0.9; F.sx = k * Math.sign(F.sx); F.sy = k * Math.sign(F.sy); F.cx = D.W / 2; F.cy = D.H / 2; F.rot = 0; S.updateFloat(); } }, 'Sığdır'),
         h('button', { class: 'btn small accent', onclick: () => S.commitFloat('Serbest dönüştür') }, '✓ Uygula (Enter)'), h('button', { class: 'btn small', onclick: () => S.cancelFloat() }, '✕ İptal (Esc)'),
-        h('span', { class: 'grp', style: 'color:#7d818a' }, 'Köşe: oranlı (Shift: serbest) · Alt: merkezden · dışarıda sürükle: döndür'));
+        h('span', { class: 'grp', style: 'color:var(--dim)' }, 'Köşe: oranlı (Shift: serbest) · Alt: merkezden · dışarıda sürükle: döndür'));
       continue; }
     const g = h('span', { class: 'grp', title: f.tip || '' }); if (f.label && f.type !== 'check') g.append(f.label);
     if (f.type === 'range') {
       const toPos = (v) => f.log ? Math.log(v / f.min) / Math.log(f.max / f.min) * 1000 : v, fromPos = (p) => f.log ? Math.round(f.min * Math.pow(f.max / f.min, p / 1000)) : +p;
       const r = h('input', { type: 'range', min: f.log ? 0 : f.min, max: f.log ? 1000 : f.max, value: toPos(o[f.k]) }), n = h('input', { type: 'number', min: f.min, max: f.max, value: o[f.k] });
-      r.oninput = () => { o[f.k] = fromPos(r.value); n.value = o[f.k]; S.view.redraw(); }; n.onchange = () => { o[f.k] = clamp(+n.value, f.min, f.max); r.value = toPos(o[f.k]); S.view.redraw(); };
+      /* number boxes: an emptied box puts the current value back, an out-of-range value is shown clamped (it used to stay on screen while the clamped one was used) */
+      r.oninput = () => { o[f.k] = fromPos(r.value); n.value = o[f.k]; S.view.redraw(); }; n.onchange = () => { if (n.value === '' || !Number.isFinite(+n.value)) { n.value = o[f.k]; return; } o[f.k] = clamp(+n.value, f.min, f.max); n.value = o[f.k]; r.value = toPos(o[f.k]); S.view.redraw(); };
       g.append(r, n, f.unit || '');
-    } else if (f.type === 'number') { const n = h('input', { type: 'number', min: f.min, max: f.max, value: o[f.k] }); n.onchange = () => { o[f.k] = clamp(+n.value, f.min, f.max); }; g.append(n, f.unit || ''); }
+    } else if (f.type === 'number') { const n = h('input', { type: 'number', min: f.min, max: f.max, value: o[f.k] }); n.onchange = () => { if (n.value === '' || !Number.isFinite(+n.value)) { n.value = o[f.k]; return; } o[f.k] = clamp(+n.value, f.min, f.max); n.value = o[f.k]; }; g.append(n, f.unit || ''); }
     else if (f.type === 'check') { const c = h('input', { type: 'checkbox', checked: !!o[f.k] }); c.onchange = () => { o[f.k] = c.checked; }; g.append(h('label', { class: 'chk' }, c, f.label)); }
     else if (f.type === 'seg') { const sg = h('span', { class: 'seg' }); for (const [v, lbl] of f.options) sg.append(h('button', { class: o[f.k] === v ? 'on' : '', onclick: () => { o[f.k] = v; buildOptions(S); } }, lbl)); g.append(sg); }
-    else if (f.type === 'select') { const opts = typeof f.options === 'function' ? f.options() : f.options; const s = h('select', {}, opts.map(([v, l]) => h('option', { value: v, selected: String(o[f.k]) === String(v) }, l))); s.onchange = () => { o[f.k] = s.value; }; g.append(s); }
+    else if (f.type === 'select') { const opts = typeof f.options === 'function' ? f.options() : f.options; const s = h('select', {}, opts.map(([v, l, own]) => h('option', { value: v, selected: String(o[f.k]) === String(v), 'data-noi18n': own ? '' : null }, l))); s.onchange = () => { o[f.k] = s.value; }; g.append(s); }
     bar.append(g);
   }
   if (['brush', 'eraser', 'clone', 'smudge', 'dodge', 'burn'].includes(t.id)) bar.append(h('button', { class: 'btn small', onclick: () => S.brushSettings(t.id) }, 'Fırça ayarları…'));
@@ -77,12 +83,14 @@ function brushPopup(S, anchor, toolId) {
   closeMenu(); const r = anchor.getBoundingClientRect(); const m = h('div', { id: 'ctxMenu', style: `position:fixed;left:${r.left}px;top:${r.bottom + 4}px;z-index:70;background:var(--bg2);border:1px solid var(--line);border-radius:8px;padding:10px;width:360px;box-shadow:0 8px 24px rgba(0,0,0,.4)` });
   const grid = h('div', { class: 'bgrid', style: 'max-height:300px' }); fillBrushGrid(S, grid, toolId, () => { closeMenu(); buildOptions(S); });
   m.append(grid, h('div', { class: 'bactions' }, h('button', { class: 'btn small', onclick: () => { closeMenu(); S.cmd('importBrush'); } }, '+ Fırça içe aktar (PNG / .abr)'), h('button', { class: 'btn small', onclick: () => { closeMenu(); S.brushSettings(toolId); } }, 'Ayarlar…')));
-  document.body.append(m); setTimeout(() => document.addEventListener('mousedown', outside, true));
+  document.body.append(m); setTimeout(() => document.addEventListener('mousedown', outside, true)); document.addEventListener('keydown', menuKey, true);
 }
 function fillBrushGrid(S, grid, toolId, after) {
   grid.innerHTML = ''; const cur = S.opts[toolId] ? S.opts[toolId].brushId : S.opts.brush.brushId;
   for (const b of S.brushes) { const c = canvas(64, 64); drawTipPreview(c, b);
-    const it = h('div', { class: 'bitem' + (b.id === cur ? ' on' : ''), title: b.name, onclick: () => { (S.opts[toolId] || S.opts.brush).brushId = b.id; after && after(); } }, c, h('span', { class: 'nm' }, b.name));
+    /* the user's own names are never translated: their tooltip sits on the canvas and the protected name strip, not on the item (whose ✕ tooltip is translated) */
+    if (!b.builtin) c.title = b.name;
+    const it = h('div', { class: 'bitem' + (b.id === cur ? ' on' : ''), title: b.builtin ? b.name : null, onclick: () => { (S.opts[toolId] || S.opts.brush).brushId = b.id; after && after(); } }, c, h('span', { class: 'nm', ...(b.builtin ? {} : { 'data-noi18n': '', title: b.name }) }, b.name));
     if (!b.builtin) it.append(h('span', { class: 'x', title: 'Sil', onclick: (e) => { e.stopPropagation(); S.deleteBrush(b.id); fillBrushGrid(S, grid, toolId, after); } }, '✕'));
     grid.append(it); }
 }
@@ -98,11 +106,12 @@ export function buildColor(S) {
   cpState = { sv, hue, hex, R, G, B, tgt, hsv: [0, 0, 0] };
   const pickSV = (e) => { const r = sv.getBoundingClientRect(); const s = clamp((e.clientX - r.left) / r.width), v = 1 - clamp((e.clientY - r.top) / r.height); cpState.hsv[1] = s; cpState.hsv[2] = v; apply(); };
   const pickH = (e) => { const r = hue.getBoundingClientRect(); cpState.hsv[0] = clamp((e.clientY - r.top) / r.height) * 359.9; apply(); };
-  const drag = (el, fn) => el.addEventListener('pointerdown', (e) => { el.setPointerCapture(e.pointerId); fn(e); const mv = (ev) => fn(ev), up = () => { el.removeEventListener('pointermove', mv); el.removeEventListener('pointerup', up); }; el.addEventListener('pointermove', mv); el.addEventListener('pointerup', up); });
+  /* a cancelled pointer (touch / pen) never sends pointerup: lostpointercapture ends the drag too, or hovering would keep picking colours */
+  const drag = (el, fn) => el.addEventListener('pointerdown', (e) => { el.setPointerCapture(e.pointerId); fn(e); const mv = (ev) => fn(ev), up = () => { el.removeEventListener('pointermove', mv); el.removeEventListener('pointerup', up); el.removeEventListener('lostpointercapture', up); }; el.addEventListener('pointermove', mv); el.addEventListener('pointerup', up); el.addEventListener('lostpointercapture', up); });
   drag(sv, pickSV); drag(hue, pickH);
   const apply = () => { const c = rgb2hex(...hsv2rgb(...cpState.hsv)); S.colorTarget === 'bg' ? S.setBg(c, true) : S.setFg(c, true); paint(); };
   hex.onchange = () => { if (/^#?[0-9a-f]{6}$/i.test(hex.value)) { const c = hex.value.startsWith('#') ? hex.value : '#' + hex.value; S.colorTarget === 'bg' ? S.setBg(c) : S.setFg(c); } };
-  for (const inp of [R, G, B]) inp.onchange = () => { const c = rgb2hex(+R.value, +G.value, +B.value); S.colorTarget === 'bg' ? S.setBg(c) : S.setFg(c); };
+  for (const inp of [R, G, B]) inp.onchange = () => { if ([R, G, B].some(i => i.value === '')) { refreshColor(S); return; } const c = rgb2hex(+R.value, +G.value, +B.value); S.colorTarget === 'bg' ? S.setBg(c) : S.setFg(c); };
   refreshColor(S);
 }
 export function refreshColor(S) {
@@ -133,7 +142,8 @@ export function buildBrushPanel(S) {
     pb.append(grid, h('div', { class: 'bactions' }, h('button', { class: 'btn small', onclick: () => S.cmd('importBrush') }, '+ Fırça (PNG / .abr)'), h('button', { class: 'btn small', onclick: () => S.cmd('defineBrush') }, 'Seçimden fırça'), h('button', { class: 'btn small', onclick: () => S.brushSettings(tid) }, 'Ayarlar…'))); }
   else if (tab === 'pattern') { const grid = h('div', { class: 'bgrid' });
     for (const pt of S.patterns) { const c = canvas(64, 64), g = c.getContext('2d'); g.fillStyle = g.createPattern(pt.tile, 'repeat'); g.fillRect(0, 0, 64, 64);
-      const it = h('div', { class: 'bitem pat' + (S.pattern === pt ? ' on' : ''), title: pt.name, onclick: () => { S.pattern = pt; S.opts.bucket.source = 'pattern'; buildBrushPanel(S); if (S.tool && S.tool.id === 'bucket') buildOptions(S); toast(`Desen: ${pt.name} (Boya kovası → Desen)`); } }, c, h('span', { class: 'nm' }, pt.name));
+      if (!pt.builtin) c.title = pt.name;
+      const it = h('div', { class: 'bitem pat' + (S.pattern === pt ? ' on' : ''), title: pt.builtin ? pt.name : null, onclick: () => { S.pattern = pt; S.opts.bucket.source = 'pattern'; buildBrushPanel(S); if (S.tool && S.tool.id === 'bucket') buildOptions(S); toast(`Desen: ${pt.name} (Boya kovası → Desen)`); } }, c, h('span', { class: 'nm', ...(pt.builtin ? {} : { 'data-noi18n': '', title: pt.name }) }, pt.name));
       if (!pt.builtin) it.append(h('span', { class: 'x', onclick: (e) => { e.stopPropagation(); S.deletePattern(pt.id); buildBrushPanel(S); } }, '✕')); grid.append(it); }
     pb.append(grid, h('div', { class: 'bactions' }, h('button', { class: 'btn small', onclick: () => S.cmd('importPattern') }, '+ Görselden desen'), h('button', { class: 'btn small', onclick: () => S.cmd('definePattern') }, 'Seçimden desen'), h('button', { class: 'btn small', onclick: () => { S.setTool('bucket'); S.opts.bucket.source = 'pattern'; buildOptions(S); } }, 'Kovayla uygula'))); }
   else { const grid = h('div', { class: 'swgrid' });
@@ -150,7 +160,8 @@ export function buildLayers(S) {
   const blend = h('select', { title: 'Karışım modu' }, BLENDS.map(([v, l]) => h('option', { value: v, selected: L && L.blend === v }, l)));
   blend.onchange = () => S.setLayerProp(L, 'blend', blend.value, 'Karışım modu');
   const op = h('input', { type: 'range', min: 0, max: 100, value: L ? Math.round(L.opacity * 100) : 100, title: 'Opaklık' }), opn = h('span', { style: 'width:34px;text-align:right' }, (L ? Math.round(L.opacity * 100) : 100) + '%');
-  let opStart = null; op.onpointerdown = () => { opStart = L.opacity; }; op.oninput = () => { L.opacity = op.value / 100; L.touch(); opn.textContent = op.value + '%'; S.view.redraw(); S.schedule3d(); };
+  /* the start value is also taken on the first input, so arrow-key changes get an undo step like mouse drags do */
+  let opStart = null; op.onpointerdown = () => { opStart = L.opacity; }; op.oninput = () => { if (opStart == null) opStart = L.opacity; L.opacity = op.value / 100; L.touch(); opn.textContent = op.value + '%'; S.view.redraw(); S.schedule3d(); };
   op.onchange = () => { if (opStart != null && opStart !== L.opacity) S.pushProp(L, 'opacity', opStart, L.opacity, 'Opaklık'); opStart = null; };
   const lockA = h('button', { class: 'btn small', title: 'Saydam pikselleri kilitle (sadece boyalı yerlere boya)', style: L && L.lockAlpha ? 'background:var(--acc2);color:#fff' : '', onclick: () => S.setLayerProp(L, 'lockAlpha', !L.lockAlpha, 'Saydamlık kilidi') }, '▦');
   const lock = h('button', { class: 'btn small', title: 'Katmanı kilitle', style: L && L.locked ? 'background:var(--acc2);color:#fff' : '', onclick: () => S.setLayerProp(L, 'locked', !L.locked, 'Kilit') }, '🔒');
@@ -169,9 +180,10 @@ export function buildLayers(S) {
     const maskT = ly.mask ? (() => { const c = thumbOf(mthumbs, ly, ly.mask, d, ly.rev + (ly.maskOn ? 0 : 0.5)); c.className = 'mthumb' + (S.maskEdit && i === f.active ? ' on' : '') + (ly.maskOn ? '' : ' off'); c.title = 'Maske — tık: maskeyi düzenle · Shift+tık: aç/kapat';
       c.onclick = (e) => { e.stopPropagation(); if (e.shiftKey) { S.select(i); S.maskOp('toggle'); return; } S.doc.face.active = i; S.maskEdit = true; S.multi = null; buildLayers(S); S.refreshOptions(); }; return c; })() : null;
     if (thumb.tagName === 'CANVAS') { thumb.classList.toggle('on', !S.maskEdit && i === f.active); thumb.onclick = (e) => { if (e.ctrlKey || e.metaKey) return; e.stopPropagation(); S.select(i); }; }
-    const row = h('div', { class: 'lyr' + (i === f.active ? ' on' : '') + (inMulti && i !== f.active ? ' multi' : '') + (ly.clip ? ' clip' : '') + (kind === 'group' ? ' group' : ''), draggable: 'true', style: `padding-left:${6 + dp * 16}px`, title: 'Çift tık: ' + (kind === 'adj' ? 'ayarı düzenle' : 'yeniden adlandır') + ' · Ctrl+tık: çoklu seçim · sağ tık: menü' },
+    /* layer names: app defaults ("Katman 1", "Zemin") are translated; a text layer's name is the user's text and a name with ly.ownName set was typed by the user (rename, file name), so those two are never translated */
+    const row = h('div', { class: 'lyr' + (i === f.active ? ' on' : '') + (inMulti && i !== f.active ? ' multi' : '') + (ly.clip ? ' clip' : '') + (kind === 'group' ? ' group' : ''), draggable: 'true', style: `padding-left:${6 + dp * 16 + (ly.clip ? 16 : 0)}px`, title: 'Çift tık: ' + (kind === 'adj' ? 'ayarı düzenle' : 'yeniden adlandır') + ' · Ctrl+tık: çoklu seçim · sağ tık: menü' },
       h('span', { class: 'eye' + (ly.visible ? '' : ' off'), title: 'Göster / gizle', onclick: (e) => { e.stopPropagation(); S.setLayerProp(ly, 'visible', !ly.visible, ly.visible ? 'Katmanı gizle' : 'Katmanı göster'); } }, '👁'),
-      thumb, maskT, h('span', { class: 'nm' }, (ly.text ? 'T  ' : '') + ly.name),
+      thumb, maskT, h('span', { class: 'nm', 'data-noi18n': ly.text || ly.ownName ? '' : null }, (ly.text ? 'T  ' : '') + ly.name),
       h('span', { class: 'badges' }, ly.locked ? h('span', {}, '🔒') : null, fx ? h('span', {}, 'fx') : null, kind === 'pixel' ? h('span', { class: 'mat', title: 'Malzeme: ' + mat.label, onclick: (e) => { e.stopPropagation(); S.select(i); S.materialDialog(); } }, tr(mat.label).split(' ')[0]) : null));
     row.onclick = (e) => { if (e.ctrlKey || e.metaKey) { S.multi = S.multi || new Set([f.layer.id]); if (S.multi.has(ly.id) && S.multi.size > 1) S.multi.delete(ly.id); else S.multi.add(ly.id); buildLayers(S); return; } S.select(i); };
     row.ondblclick = (e) => { if (e.target.closest('.eye,.mat,.gicon,.mthumb')) return; if (kind === 'adj') S.editAdj(ly); else S.renameLayer(ly); };
@@ -202,5 +214,6 @@ export function buildHistory(S) {
   if (S.brushTab !== 'history') return; const pb = $('#pBrushes .pb'); pb.innerHTML = ''; const H = S.hist;
   pb.append(h('div', { class: 'hist' + (H.pos === 0 ? ' on' : ''), onclick: () => S.histJump(0) }, '◎ Başlangıç'));
   H.items.forEach((it, i) => pb.append(h('div', { class: 'hist' + (i + 1 === H.pos ? ' on' : '') + (i >= H.pos ? ' future' : ''), onclick: () => S.histJump(i + 1) }, it.label)));
-  pb.scrollTop = pb.scrollHeight;
+  /* keep the current step in view (jumping back used to scroll the list to the end, away from the clicked step) */
+  pb.scrollTop = pb.scrollHeight; const on = $('.hist.on', pb); if (on) on.scrollIntoView({ block: 'nearest' });
 }

@@ -1,6 +1,6 @@
 // Iris: application state, commands, input handling, files.
 import { readPixels, $, $$, h, canvas, cloneCanvas, clamp, toast, dialog, confirmBox, isTyping, loadImage, imageFromBytes, mimeOf, canvasToPngBytes, fileUrl, hex2rgb, rgb2hex } from './util.js';
-import { Doc, Layer, composeFace, flattenFace, flattenFaceAlpha, materialMaps, serialize, deserialize, MATERIALS, setPatternResolver, isGroup, isAdj, isPixel, descendantIds, childrenOf } from './doc.js';
+import { Doc, Layer, composeFace, flattenFace, flattenFaceAlpha, materialMaps, serialize, deserialize, MATERIALS, setPatternResolver, isGroup, isAdj, isPixel, descendantIds, childrenOf, ancestorsVisible } from './doc.js';
 import { ADJ_TYPES, ADJ_DEFAULTS, ADJ_FIELDS } from './adjcore.js';
 import { History, beginPixels, endPixels } from './history.js';
 import { defaultBrushes, defaultPatterns, tipFromImage, parseABR, patternFromImage, saveUserBrushes, loadUserBrushes, saveUserPatterns, loadUserPatterns, DEFAULT_SWATCHES } from './brushes.js';
@@ -9,6 +9,7 @@ import { View } from './view.js';
 import { drawMesh, squareToQuad, bezierPatch, gridFromQuad } from './mesh.js';
 import { buildAtlas, robloxObj, ROBLOX_README } from './roblox.js';
 import { setLang, tr, LANGS, currentLang } from './i18n.js';
+import { PERF, applyMode, gpuInfo, gpuName, autoMode } from './perf.js';
 import { makeTools, TOOL_ORDER, tracePath, samplePath } from './tools.js';
 import { buildToolbar, buildOptions, buildColor, refreshColor, buildBrushPanel, buildLayers, buildHistory, contextMenu } from './ui.js';
 import { runAdjust, layerStyleDialog, materialDialog, brushSettingsDialog, fillDialog, helpDialog } from './adjust.js';
@@ -39,10 +40,86 @@ S.tool = S.tools.brush;
 
 // ---------- settings ----------
 let settingsTimer = null;
-async function loadSettings() { const st = await api.user.readJson('settings.json', null); if (!st) return; if (st.opts) for (const k of Object.keys(st.opts)) if (S.opts[k]) Object.assign(S.opts[k], st.opts[k]); if (st.fg) S.fg = st.fg; if (st.bg) S.bg = st.bg; if (st.swatches) S.swatches = st.swatches; S.recent = st.recent || []; S.view.opts = { ...S.view.opts, ...(st.view || {}) }; if (st.theme) S.theme = st.theme; if (st.gradients) S.gradients.push(...st.gradients); if (st.keymap) S.keymap = st.keymap; if (st.lang) S.lang = st.lang; }
+async function loadSettings() { if (SELFTEST) return; /* tests never depend on the user's own settings */ const st = await api.user.readJson('settings.json', null); if (!st) return; if (st.perf) S.perfSetting = st.perf; S.perfTold = !!st.perfTold; if (st.opts) for (const k of Object.keys(st.opts)) if (S.opts[k]) Object.assign(S.opts[k], st.opts[k]); if (st.fg) S.fg = st.fg; if (st.bg) S.bg = st.bg; if (st.swatches) S.swatches = st.swatches; S.recent = st.recent || []; S.view.opts = { ...S.view.opts, ...(st.view || {}) }; if (st.theme) S.theme = st.theme; if (st.gradients) S.gradients.push(...st.gradients); if (st.keymap) S.keymap = st.keymap; if (st.lang) S.lang = st.lang; }
 function setTheme(t) { S.theme = t; document.body.dataset.theme = t; S.view.themeChanged(); buildColor(S); saveSettings(); }
-function saveSettings() { if (SELFTEST) return; clearTimeout(settingsTimer); settingsTimer = setTimeout(() => api.user.writeJson('settings.json', { opts: S.opts, fg: S.fg, bg: S.bg, swatches: S.swatches, recent: S.recent || [], view: S.view.opts, theme: S.theme, gradients: S.gradients.filter(g => g.user), keymap: S.keymap || null, lang: S.lang || currentLang() }), 600); }
+const settingsData = () => ({ opts: S.opts, fg: S.fg, bg: S.bg, swatches: S.swatches, recent: S.recent || [], view: S.view.opts, theme: S.theme, gradients: S.gradients.filter(g => g.user), keymap: S.keymap || null, lang: S.lang || currentLang(), perf: S.perfSetting || 'auto', perfTold: !!S.perfTold });
+function saveSettings() { if (SELFTEST) return; clearTimeout(settingsTimer); settingsTimer = setTimeout(() => api.user.writeJson('settings.json', settingsData()), 600); }
+// before the window closes (or the app restarts to update): a change still waiting in the 600 ms debounce is written now
+async function flushSettings() { if (SELFTEST) return; clearTimeout(settingsTimer); try { await api.user.writeJson('settings.json', settingsData()); } catch (e) { api.log('settings', e && e.message); } }
 S.saveSwatches = saveSettings;
+
+// ---------- performance mode: Normal, or Hafif for weak PCs (budgets and detection live in perf.js) ----------
+// Hafif: weapon documents work at half resolution, exports are written at full size, history and 3D get smaller budgets.
+async function initPerf() {
+  // S.sys is always filled, even when the main process cannot answer (the app must still start)
+  let sys = null; try { sys = await api.sys.info(); } catch (e) { api.log('[perf] sys.info failed', e && e.message); } sys = sys || {};
+  const gpu = gpuInfo(), auto = autoMode(sys, gpu); S.sys = { ...sys, gpu, auto };
+  const forced = sys.forcePerf === 'normal' || sys.forcePerf === 'hafif' ? sys.forcePerf : null;
+  applyMode(forced || (SELFTEST ? 'normal' : (S.perfSetting === 'normal' || S.perfSetting === 'hafif') ? S.perfSetting : auto.mode));
+  /* the native Performans menu shows the saved setting, or the mode a start flag forces */
+  S.perfForced = forced; perfMenuSync();
+  $('#stPerf').onclick = () => perfDialog(); refreshPerfStatus();
+  api.log(`[perf] ${PERF.mode} | ${auto.gb.toFixed(1)} GB RAM | ${sys.cpus} cpu | ${gpu.renderer} | maxTex ${gpu.maxTex}${sys.nogpu ? ' | GPU off' : ''}`);
+  // the first time the app picks Hafif by itself it says so, with the reason
+  if (!SELFTEST && !forced && PERF.mode === 'hafif' && (S.perfSetting || 'auto') === 'auto' && !S.perfTold) { S.perfTold = true; saveSettings();
+    setTimeout(() => toast(tr('Bu bilgisayar için Hafif mod açıldı') + ' (' + auto.reasons.map(tr).join(', ') + '). ' + tr('Görünüm → Performans menüsünden değiştirebilirsin.'), 9000), 1500); }
+}
+function refreshPerfStatus() { const el = $('#stPerf'); el.hidden = false; el.textContent = PERF.mode === 'hafif' ? 'Hafif mod' : 'Normal mod'; el.title = 'Performans modu (değiştirmek için tıkla)'; el.classList.toggle('on', PERF.mode === 'hafif'); }
+async function perfDialog() { const s = S.sys && S.sys.auto ? S.sys : { auto: autoMode({}, {}), gpu: {} };
+  const v = await dialog({ title: 'Performans', width: 580, fields: [
+    { type: 'info', label: `Bu bilgisayar: ${s.auto.gb.toFixed(1)} GB RAM · ${s.cpus || '?'} işlemci çekirdeği · ${gpuName(s.gpu)}` },
+    { key: 'mode', label: 'Mod', type: 'select', value: S.perfSetting || 'auto', options: [['auto', 'Otomatik (bilgisayara göre)'], ['normal', 'Normal (tam çözünürlük)'], ['hafif', 'Hafif (zayıf bilgisayar, yarım çözünürlük)']] },
+    { type: 'info', label: PERF.mode === 'hafif' ? 'Şu an Hafif mod açık.' : 'Şu an Normal mod açık.' },
+    { type: 'info', label: 'Hafif modda silah belgeleri yarım çözünürlükte çalışır; bellek ve işlem yükü yaklaşık dörtte bire iner. Dışa aktarılan dokular yine tam boyutta yazılır. Geri alma geçmişi ve 3D dokuları da küçülür.' }] });
+  if (v) await setPerfSetting(v.mode); }
+// the native Performans menu's radio mark: the saved setting, or the mode a start flag forces
+const perfMenuSync = () => Promise.resolve(api.menu.perf && api.menu.perf(S.perfForced || S.perfSetting || 'auto')).catch(() => {});
+async function setPerfSetting(mode) { S.perfSetting = mode; S.perfForced = null; perfMenuSync(); const want = mode === 'auto' ? (S.sys && S.sys.auto ? S.sys.auto.mode : 'normal') : mode, changed = want !== PERF.mode;
+  applyMode(want); saveSettings(); afterPerfChange();
+  /* the open weapon document is offered the conversion whenever its resolution differs from the mode's, also after an earlier "Şimdi değil" */
+  const d = S.doc, mism = !!d && !d.meta.custom && d.res !== PERF.res;
+  if (!changed && !mism) { toast(PERF.mode === 'hafif' ? 'Performans modu: Hafif.' : 'Performans modu: Normal.'); return; }
+  if (mism) { const ok = await dialog({ title: changed ? (PERF.mode === 'hafif' ? 'Hafif moda geçildi' : 'Normal moda geçildi') : (PERF.mode === 'hafif' ? 'Hafif mod' : 'Normal mod'), ok: 'Belgeyi çevir', cancel: 'Şimdi değil', fields: [{ type: 'info', label: PERF.mode === 'hafif'
+      ? 'Açık belge yarım çözünürlüğe çevrilsin mi? Geri alma geçmişi temizlenir. Çevirmezsen bu belge tam çözünürlükte kalır; yeni açılan belgeler yarım çözünürlükte çalışır.'
+      : 'Açık belge tam çözünürlüğe büyütülsün mü? Geri alma geçmişi temizlenir. Büyütmek ayrıntı eklemez; bundan sonra boyananlar tam çözünürlükte olur.' }] });
+    /* a failed conversion keeps its own error message on screen */
+    if (ok && !(await convertDocRes())) return; }
+  toast(PERF.mode === 'hafif' ? 'Hafif mod açık: belgeler yarım çözünürlükte çalışır, dışa aktarım tam boyuttadır.' : 'Normal mod açık: belgeler tam çözünürlükte çalışır.', 4500); }
+S.setPerfSetting = setPerfSetting;
+// after any mode change: status bar, history budget, view caches, and the 3D maps / pixel ratio of the new budget
+function afterPerfChange() { refreshPerfStatus(); S.hist.trim(); buildHistory(S); S.view.invalidate(); S.view.redraw(); maps3d.rev = {};
+  /* antialiasing (PERF.aa3d) is fixed when the WebGL renderer is made: a mode that flips it rebuilds the preview (reopened if it was open; 3D painting was wired to the old canvas) */
+  if (P3 && !P3.recording && P3._aa !== (PERF.aa3d !== false)) { const el = $('#preview3d'), open = !el.hidden; P3.dispose(); P3 = null; p3s = null; delete maps3d.L; delete maps3d.R; maps3d.rev = {}; $('#p3paint').classList.remove('on'); if (open) { el.hidden = true; toggle3d(true); } return; }
+  if (P3) P3.resize(); S.schedule3d(); }
+// tests switch the mode without dialogs: nothing is saved to the settings and the open document is not converted
+S.applyPerfMode = (mode) => { applyMode(mode); afterPerfChange(); return PERF.mode; };
+// re-open the current document at the active mode's resolution (through the project format, so everything is resampled alike); true when converted
+async function convertDocRes() { const d = S.doc; if (!d || d.meta.custom) return false; if (S.float) S.commitFloat(S.float.kind === 'move' ? 'Taşı' : 'Serbest dönüştür'); toast('Belge çevriliyor…', 8000);
+  // on a weak PC this takes seconds: a dimmed layer in #modalRoot blocks input like a dialog, so no edit made meanwhile is lost
+  const busy = h('div', { class: 'back' }); $('#modalRoot').append(busy); let doc, extra;
+  try { await new Promise(r => setTimeout(r, 30)); syncMirror();
+    const json = await serialize(d, { fg: S.fg, bg: S.bg, guides: d.guides || null, mirrorLink: d.mirrorLink ? { from: d.mirrorLink.from, to: d.mirrorLink.to } : null });
+    ({ doc, extra } = await deserialize(json, d.meta, await api.guns.dir())); }
+  catch (e) { console.error(e); toast(`Belge çevrilemedi: ${e.message}`, 5000); return false; } finally { busy.remove(); }
+  if (S.doc !== d) return false; doc.path = d.path; doc.edits = { ...d.edits }; doc.mirrorAsked = d.mirrorAsked; doc.side = d.side;
+  // once the open copy is smaller than the file on disk, saving over that file loses detail: saveProject asks first (the file itself did not change)
+  doc.fileRes = d.fileRes; doc.minRes = Math.min(d.minRes ?? d.res ?? 1, doc.res ?? 1); doc.fullResSource = fullResOf(doc); applyExtra(doc, extra);
+  /* the project format keeps neither the selection nor the pen path: both are carried over at the new scale; the clone source (document pixels) follows too */
+  const k = extra._scale || 1, sp = (q) => q && [q[0] * k, q[1] * k];
+  for (const s of ['L', 'R']) { const a = d.faces[s], b = doc.faces[s]; if (a.sel) { const c = canvas(doc.W, doc.H), g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(a.sel, 0, 0, doc.W, doc.H); b.sel = c; b.selRev++; }
+    if (a.path) b.path = { ...a.path, pts: a.path.pts.map(p => ({ ...p, x: p.x * k, y: p.y * k, hi: sp(p.hi), ho: sp(p.ho) })) }; }
+  if (S.cloneSrc) S.cloneSrc = sp(S.cloneSrc); if (S.cloneOff) S.cloneOff = sp(S.cloneOff);
+  setDoc(doc); doc.dirty = true; updateTitle(); return true; }
+S.convertDocRes = convertDocRes;
+// doc.fileRes: the resolution of the file at doc.path (res, or W against the template width; files from before res are full size)
+// doc.minRes: the lowest resolution the open content went through since that file was read or written (a half size copy enlarged again has lost the detail too)
+// fullResSource: saving over that file would lose detail it has
+const fileResOf = (extra, doc) => doc.meta.custom ? 1 : typeof extra.res === 'number' ? extra.res : extra.W ? extra.W / doc.meta.W : 1;
+const fullResOf = (doc) => !!doc.path && !doc.meta.custom && (doc.fileRes || 1) > (doc.minRes ?? doc.res ?? 1);
+// what a project carries besides its layers; positions follow the scale it was resampled with
+function applyExtra(doc, extra) { const k = extra._scale || 1; if (extra.guides) doc.guides = { v: (extra.guides.v || []).map(x => Math.round(x * k)), h: (extra.guides.h || []).map(y => Math.round(y * k)) }; if (extra.mirrorLink) doc.mirrorLink = { from: extra.mirrorLink.from, to: extra.mirrorLink.to }; }
+// a weapon map at the template's full size (Hafif mode documents are half size)
+function fullSize(c, d) { if (d.meta.custom || (c.width === d.meta.W && c.height === d.meta.H)) return c; const o = canvas(d.meta.W, d.meta.H), g = o.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(c, 0, 0, o.width, o.height); return o; }
 
 // ---------- basic state helpers ----------
 S.brushOf = (toolId) => { const o = S.opts[toolId] || S.opts.brush; return S.brushes.find(b => b.id === o.brushId) || S.brushes[0]; };
@@ -52,6 +129,8 @@ function refreshSwatchesOnly() { const f = $('.swatches .fg'), b = $('.swatches 
 S.swapColors = () => { [S.fg, S.bg] = [S.bg, S.fg]; refreshColor(S); saveSettings(); };
 S.defaultColors = () => { S.fg = '#000000'; S.bg = '#ffffff'; refreshColor(S); saveSettings(); };
 S.setTool = (id) => {
+  /* a tool switched by key in the middle of a drag ends its stroke first (the shared stroke buffers would drop it) */
+  if (S.tool && S.tool !== S.tools[id] && S.tool.abort) S.tool.abort();
   if (S.float && id !== 'transform') S.commitFloat(S.float.kind === 'move' ? 'Taşı' : 'Serbest dönüştür');
   if (S.tool && S.tool.id === 'lasso' && S.tool.pts) S.tool.pts = null;
   S.tool = S.tools[id]; for (const grp of TOOL_ORDER) if (Array.isArray(grp) && grp.includes(id)) S.groupPick = { ...(S.groupPick || {}), [grp[0]]: id };
@@ -64,7 +143,10 @@ function setCursorForTool() { const id = S.tool.id; S.setCursor(['brush', 'erase
 const TIPS = { brush: 'İpucu: Ctrl + sürükle düz çizgi çeker (Shift ile 45°) · Shift + tık son noktadan düz çizgi · Alt basılı: damlalık', wand: 'İpucu: silahın bir parçasına tıkla, sadece o parça seçilir', bucket: 'İpucu: "Tüm parça" ile tek tıkla bir parçayı boya ya da desenle doldur', move: 'İpucu: Ctrl+T serbest dönüştürme', clone: 'İpucu: Alt + tık ile kaynak seç, sonra boya' };
 const tipFor = (id) => TIPS[id] || '';
 
-S.commit = (item) => { if (!item) return; breakMirrorIfTarget(); S.hist.push(item); scheduleMirror(); if (S.doc) S.doc.edits[S.doc.side]++; markDirty(); buildLayers(S); S.schedule3d(); S.view.redraw(); };
+S.commit = (item) => { if (!item) return;
+  // an edit on a linked mirror face unlinks it; undo of that edit links it again, redo unlinks it again
+  const ln = breakMirrorIfTarget(), md = S.doc; if (ln) { const it = item; item = { ...it, undo() { it.undo(); md.mirrorLink = ln; refreshSideTabs(); }, redo() { md.mirrorLink = null; it.redo(); refreshSideTabs(); } }; }
+  S.hist.push(item); scheduleMirror(); if (S.doc) S.doc.edits[S.doc.side]++; markDirty(); buildLayers(S); S.schedule3d(); S.view.redraw(); };
 // only one face painted? offer to build the other one by mirroring (asked once per moment, or on every export)
 async function offerMirror(when) {
   const d = S.doc; if (!d || d.meta.custom) return; const cur = d.side, o = cur === 'L' ? 'R' : 'L';
@@ -77,15 +159,17 @@ async function offerMirror(when) {
   if (!ok) return; const keep = d.side; d.side = painted; await mirrorSide(false); d.side = keep; buildLayers(S); S.view.redraw();
 }
 S.offerMirror = offerMirror; S.__update3d = () => update3d();
-function markDirty() { if (!S.doc) return; S.doc.dirty = true; S.faceRev[S.doc.side]++; updateTitle(); }
+// changes: counts edits, so a save that was running while the user kept painting knows the file misses them
+function markDirty() { if (!S.doc) return; S.doc.dirty = true; S.doc.changes = (S.doc.changes || 0) + 1; S.faceRev[S.doc.side]++; updateTitle(); }
 function updateTitle() { const d = S.doc; api.win.title((d ? `${d.dirty ? '• ' : ''}${d.path ? d.path.split(/[\\/]/).pop() : tr('Adsız skin')} — ${d.meta.name} — ` : '') + 'Iris'); }
-S.histJump = (n) => { if (S.float) S.cancelFloat(); S.hist.jump(n); afterHist(); };
-function afterHist() { S.faceRev.L++; S.faceRev.R++; scheduleMirror(); markDirty(); buildLayers(S); buildOptions(S); S.schedule3d(); S.view.redraw(); }
+S.histJump = (n) => { if (S.float) S.cancelFloat(); const p0 = S.hist.pos; S.hist.jump(n); afterHist(p0); };
+// p0: the history position before the undo / redo; steps that only changed the selection leave the faces (3D rebuild, dirty mark) alone
+function afterHist(p0) { const p1 = S.hist.pos, its = p0 == null ? [] : S.hist.items.slice(Math.min(p0, p1), Math.max(p0, p1)); if (!(its.length && its.every(it => it.selOnly))) { S.faceRev.L++; S.faceRev.R++; scheduleMirror(); markDirty(); } buildLayers(S); buildOptions(S); S.schedule3d(); S.view.redraw(); }
 
 // ---------- selection with history ----------
 const selSnap = (f) => (f.sel ? cloneCanvas(f.sel) : null);
 function pushSel(face, before, label) { const after = selSnap(face); const W = S.doc.W, H = S.doc.H;
-  S.hist.push({ label, bytes: W * H * 4, undo() { face.sel = before ? cloneCanvas(before) : null; face.selRev++; }, redo() { face.sel = after ? cloneCanvas(after) : null; face.selRev++; } }); S.view.redraw(); }
+  S.hist.push({ label, bytes: W * H * 4, selOnly: true, undo() { face.sel = before ? cloneCanvas(before) : null; face.selRev++; }, redo() { face.sel = after ? cloneCanvas(after) : null; face.selRev++; } }); S.view.redraw(); }
 S.applySel = (mask, op, label) => { const f = S.doc.face, before = selSnap(f); combineSel(f, mask, op, S.doc.W, S.doc.H); pushSel(f, before, label); };
 S.setSel = (mask, label) => { const f = S.doc.face, before = selSnap(f); if (!before && !mask) return; f.sel = mask; f.selRev++; pushSel(f, before, label); };
 
@@ -94,31 +178,38 @@ S.flatten = () => flattenFaceAlpha(S.doc, S.doc.side);
 S.sampleColor = (x, y, layerOnly, n = 1) => { const d = S.doc; const x0 = Math.floor(x - (n - 1) / 2), y0 = Math.floor(y - (n - 1) / 2); const c = canvas(n, n), g = c.getContext('2d', { willReadFrequently: true });
   if (layerOnly) g.drawImage(d.layer.canvas, -x0, -y0); else composeFace(g, d.face, d.W, d.H, [1, -x0, -y0], null, n, n);
   const p = g.getImageData(0, 0, n, n).data; let r = 0, gg = 0, b = 0, a = 0; for (let i = 0; i < p.length; i += 4) { const al = p[i + 3]; r += p[i] * al; gg += p[i + 1] * al; b += p[i + 2] * al; a += al; } if (!a) return null; return rgb2hex(r / a, gg / a, b / a); };
-S.pickLayerAt = ([x, y]) => { const f = S.doc.face; for (let i = f.layers.length - 1; i >= 0; i--) { const L = f.layers[i]; if (!L.visible) continue; const a = readPixels(L.canvas, Math.floor(x), Math.floor(y), 1, 1)[3]; if (a > 10) { S.select(i); return true; } } toast('Bu noktada boyalı katman yok.'); return false; };
+S.pickLayerAt = ([x, y]) => { const f = S.doc.face; for (let i = f.layers.length - 1; i >= 0; i--) { const L = f.layers[i]; if (!L.visible || !ancestorsVisible(f.layers, L)) continue; const a = readPixels(L.canvas, Math.floor(x), Math.floor(y), 1, 1)[3]; if (a > 10 && !(L.mask && L.maskOn && !readPixels(L.mask, Math.floor(x), Math.floor(y), 1, 1)[3])) { S.select(i); return true; } } toast('Bu noktada boyalı katman yok.'); return false; };
 
 // ---------- layers ----------
 S.select = (i) => { if (S.float) S.commitFloat('Taşı'); S.doc.face.active = i; S.maskEdit = false; S.multi = null; buildLayers(S); buildOptions(S); };
 // structural edits keep the whole stack plus every layer's parent / collapsed state, so undo restores groups too
-const snapFace = (f) => ({ layers: [...f.layers], active: f.active, meta: f.layers.map(l => [l, l.parent, l.collapsed]) });
-const restoreFace = (f, s) => { f.layers = [...s.layers]; f.active = s.active; for (const [l, p, c] of s.meta) { l.parent = p; l.collapsed = c; } };
-function layerItem(face, label, before, after, beforeActive, afterActive) { return { label, bytes: 0, undo() { face.layers = [...before]; face.active = beforeActive; }, redo() { face.layers = [...after]; face.active = afterActive; } }; }
-function structural(label, fn, face = S.doc.face) { const b = snapFace(face); fn(face); const a = snapFace(face); S.commit({ label, bytes: 0, undo() { restoreFace(face, b); }, redo() { restoreFace(face, a); } }); }
+// (a group's open / closed state is view state, not part of the step: undo never pops groups open or shut)
+const snapFace = (f) => ({ layers: [...f.layers], active: f.active, meta: f.layers.map(l => [l, l.parent]) });
+const restoreFace = (f, s) => { f.layers = [...s.layers]; f.active = s.active; for (const [l, p] of s.meta) l.parent = p; };
+// memory a layer step keeps by itself: the layers it took out of the document (deleted, flattened, replaced), so the history budget counts them; added layers live in the document
+const layerBytes = (l) => (l.canvas ? l.canvas.width * l.canvas.height * 4 : 0) + (l.mask ? l.mask.width * l.mask.height * 4 : 0);
+const onlyBytes = (before, after) => { const keep = new Set(after); return before.reduce((s, l) => s + (keep.has(l) ? 0 : layerBytes(l)), 0); };
+function layerItem(face, label, before, after, beforeActive, afterActive) { return { label, bytes: onlyBytes(before, after), undo() { face.layers = [...before]; face.active = beforeActive; }, redo() { face.layers = [...after]; face.active = afterActive; } }; }
+function structural(label, fn, face = S.doc.face) { const b = snapFace(face); fn(face); const a = snapFace(face); S.commit({ label, bytes: onlyBytes(b.layers, a.layers), undo() { restoreFace(face, b); }, redo() { restoreFace(face, a); } }); }
 // index range of a layer and (for a group) all its descendants: [start, end] inclusive, group header at end
 function blockOf(f, L) { const ids = isGroup(L) ? descendantIds(f.layers, L.id) : new Set(); const end = f.layers.indexOf(L); let start = end; while (start > 0 && ids.has(f.layers[start - 1].id)) start--; return [start, end]; }
 // where a new layer goes: above the active one in the same group; inside (on top) when the active layer is a group
 function insertPoint(f) { const A = f.layer; if (!A) return { at: f.layers.length, parent: null }; if (isGroup(A) && !A.collapsed) return { at: f.layers.indexOf(A), parent: A.id }; return { at: f.layers.indexOf(A) + 1, parent: A.parent ?? null }; }
 S.addLayer = (name, draw, { label = 'Yeni katman', kind = 'pixel' } = {}) => { let L; structural(label, (f) => { const ip = insertPoint(f); L = new Layer(name || `Katman ${f.layers.filter(isPixel).length}`, S.doc.W, S.doc.H, kind); L.parent = ip.parent; if (draw) draw(L); L.touch(); f.layers.splice(ip.at, 0, L); f.active = ip.at; }); return L; };
-S.renameLayer = async (L) => { const v = await dialog({ title: 'Katmanı yeniden adlandır', fields: [{ key: 'n', label: 'Ad', type: 'text', value: L.name }] }); if (v && v.n && v.n !== L.name) S.setLayerProp(L, 'name', v.n, 'Ad değiştir'); };
+S.renameLayer = async (L) => { const v = await dialog({ title: 'Katmanı yeniden adlandır', fields: [{ key: 'n', label: 'Ad', type: 'text', value: L.name }] }); if (v && v.n && v.n !== L.name) { L.ownName = true; S.setLayerProp(L, 'name', v.n, 'Ad değiştir'); } };
 S.setLayerProp = (L, k, v, label) => { const old = L[k]; if (old === v) return; L[k] = v; S.pushProp(L, k, old, v, label); };
 S.pushProp = (L, k, oldV, newV, label) => { L[k] = newV; L.touch(); S.commit({ label, bytes: 0, undo() { L[k] = oldV; L.touch(); }, redo() { L[k] = newV; L.touch(); } }); };
 // move a layer (with its group contents) so it lands at panel row `toIdx`; `into` puts it inside that group
-S.moveLayer = (fromIdx, toIdx, into = null) => structural('Katman sırası', (f) => {
-  const L = f.layers[fromIdx], target = f.layers[toIdx]; if (!L || !target || L === target) return; if (isGroup(L) && descendantIds(f.layers, L.id).has(target.id)) return;
+// a drop that changes nothing (onto itself, into its own group) records no step; `keep` is the layer that stays active (default: the moved one)
+S.moveLayer = (fromIdx, toIdx, into = null, keep = null) => { const f0 = S.doc.face, L0 = f0.layers[fromIdx], T0 = f0.layers[toIdx]; if (!L0 || !T0 || L0 === T0 || (isGroup(L0) && descendantIds(f0.layers, L0.id).has(T0.id))) return; structural('Katman sırası', (f) => {
+  const L = f.layers[fromIdx], target = f.layers[toIdx];
   const [s0, e0] = blockOf(f, L), block = f.layers.splice(s0, e0 - s0 + 1); const ti = f.layers.indexOf(target);
   // dropped on a group: on top inside it; dropped on any other row: right above that row, in the same group
   const inside = into && isGroup(target); const at = inside ? ti : ti + 1; L.parent = inside ? target.id : (target.parent ?? null);
-  f.layers.splice(at, 0, ...block); f.active = f.layers.indexOf(L); });
-S.groupLayers = (ids = null) => { const f = S.doc.face; const sel = ids ? f.layers.filter(l => ids.has(l.id)) : [f.layer]; if (!sel.length || !sel[0]) return;
+  f.layers.splice(at, 0, ...block); f.active = f.layers.indexOf(keep || L); }); };
+S.groupLayers = (ids = null) => { const f = S.doc.face; const sel0 = ids ? f.layers.filter(l => ids.has(l.id)) : [f.layer];
+  // a layer whose group is selected too moves with that group (overlapping blocks would tear the stack apart)
+  const sel = sel0.filter(l => l && !sel0.some(g => g !== l && isGroup(g) && descendantIds(f.layers, g.id).has(l.id))); if (!sel.length || !sel[0]) return;
   structural('Grupla', (ff) => { const top = sel.reduce((a, l) => Math.max(a, ff.layers.indexOf(l)), -1), parent = sel[sel.length - 1].parent ?? null;
     const blocks = sel.map(l => blockOf(ff, l)); const moved = []; for (const [a, b] of blocks.sort((x, y) => y[0] - x[0])) moved.unshift(...ff.layers.splice(a, b - a + 1));
     const G = new Layer('Grup ' + (ff.layers.filter(isGroup).length + 1), S.doc.W, S.doc.H, 'group'); G.parent = parent; for (const l of sel) l.parent = G.id;
@@ -145,7 +236,7 @@ S.editAdj = async (L, fresh = false) => { const a = L.adj, old = JSON.parse(JSON
   if (!v) { L.adj = old; L.touch(); S.view.redraw(); if (fresh) S.cmd('undo'); return; } const neu = { type: a.type, v: { ...a.v, ...v } }; if (!fresh) S.pushProp(L, 'adj', old, neu, 'Ayarlamayı düzenle'); else { L.adj = neu; L.touch(); } };S.rasterize = (L) => { if (!L.text) return; const t = L.text; S.commit({ label: 'Rasterleştir', bytes: 0, undo() { L.text = t; }, redo() { L.text = null; } }); L.text = null; buildLayers(S); };
 // a layer mirrored for the other face; text stays readable (re-typed at the mirrored place instead of flipped)
 function mirroredCopy(L, name) { const d = S.doc, n = new Layer(name, d.W, d.H, L.kind || 'pixel');
-  Object.assign(n, { visible: L.visible, opacity: L.opacity, blend: L.blend, clip: L.clip, lockAlpha: L.lockAlpha, material: { ...L.material }, style: JSON.parse(JSON.stringify(L.style || {})), adj: L.adj ? JSON.parse(JSON.stringify(L.adj)) : null, collapsed: L.collapsed, parent: L.parent, maskOn: L.maskOn });
+  Object.assign(n, { visible: L.visible, opacity: L.opacity, blend: L.blend, clip: L.clip, lockAlpha: L.lockAlpha, material: { ...L.material }, style: JSON.parse(JSON.stringify(L.style || {})), adj: L.adj ? JSON.parse(JSON.stringify(L.adj)) : null, collapsed: L.collapsed, parent: L.parent, maskOn: L.maskOn, ownName: L.ownName });
   if (L.mask) { n.addMask(false); const mg = n.mask.getContext('2d'); mg.translate(d.W, 0); mg.scale(-1, 1); mg.drawImage(L.mask, 0, 0); mg.setTransform(1, 0, 0, 1, 0, 0); n.maskOn = L.maskOn; }
   if (!isPixel(L)) return n;
   if (L.text) { const t = L.text, g = n.ctx; g.font = `${t.italic ? 'italic ' : ''}${t.bold ? '700 ' : '400 '}${t.size}px "${t.font}"`; try { g.letterSpacing = (t.spacing || 0) + 'px'; } catch (e) { }
@@ -153,8 +244,10 @@ function mirroredCopy(L, name) { const d = S.doc, n = new Layer(name, d.W, d.H, 
     n.text = { ...t, x: t.align === 'center' ? nl + w / 2 : t.align === 'right' ? nl + w : nl }; if (t.path) n.text.path = t.path.map(([x, y]) => [d.W - x, y]).reverse(); renderText(n); return n; }
   n.ctx.translate(d.W, 0); n.ctx.scale(-1, 1); n.ctx.drawImage(L.canvas, 0, 0); n.ctx.setTransform(1, 0, 0, 1, 0, 0); return n; }
 S.copyLayerToOtherSide = (L) => { if (!isPixel(L)) { toast('Bu işlem piksel katmanları için.'); return; } const d = S.doc, o = d.side === 'L' ? 'R' : 'L', of = d.faces[o]; const n = mirroredCopy(L, L.name + ' (aynalı)'); n.clip = false; n.parent = null;
+  // the other face is a linked mirror of this one: the next sync would throw the copy away, so that face becomes independent here
+  const link = d.mirrorLink && d.mirrorLink.to === o ? d.mirrorLink : null; if (link) { syncMirror(); d.mirrorLink = null; refreshSideTabs(); }
   const before = [...of.layers], ba = of.active; of.layers.push(n); of.active = of.layers.length - 1;
-  S.commit(layerItem(of, 'Diğer yüze kopyala', before, [...of.layers], ba, of.active)); d.edits[o]++; S.faceRev[o]++; toast(`Katman ${o === 'L' ? 'sol' : 'sağ'} yüze aynalanarak kopyalandı.`); };
+  const it = layerItem(of, 'Diğer yüze kopyala', before, [...of.layers], ba, of.active); S.commit(link ? { ...it, undo() { it.undo(); d.mirrorLink = link; refreshSideTabs(); }, redo() { it.redo(); d.mirrorLink = null; refreshSideTabs(); } } : it); d.edits[o]++; S.faceRev[o]++; toast(`Katman ${o === 'L' ? 'sol' : 'sağ'} yüze aynalanarak kopyalandı.`); };
 
 // text layers
 function renderText(L) { const t = L.text, g = L.ctx; g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, L.canvas.width, L.canvas.height);
@@ -175,7 +268,10 @@ async function textDialog(t) {
     { key: 'spacing', label: 'Harf aralığı (px)', type: 'number', value: t.spacing || 0, min: -200, max: 400 }, { key: 'align', label: 'Hizalama', type: 'select', value: t.align || 'left', options: [['left', 'Sol'], ['center', 'Orta'], ['right', 'Sağ']] }] });
   if (!v) return null; return { ...t, ...v, str: ta.value };
 }
-S.newText = async (x, y) => { const o = S.opts.text; const t = await textDialog({ str: 'KONTRA', font: o.font, size: o.size, color: S.fg, bold: o.bold, italic: o.italic, spacing: 0, align: 'left', x, y }); if (!t || !t.str.trim()) return;
+// a default that is a pixel size follows the document (Hafif documents are half size), like the filter dialogs; a value the user set stays as it is
+const pxDoc = (x) => Math.max(1, Math.round(x * ((S.doc && S.doc.res) || 1)));
+const TEXT_SIZE0 = S.opts.text.size, textSize = () => S.opts.text.size === TEXT_SIZE0 ? Math.max(4, pxDoc(TEXT_SIZE0)) : S.opts.text.size;
+S.newText = async (x, y) => { const o = S.opts.text; const t = await textDialog({ str: 'KONTRA', font: o.font, size: textSize(), color: S.fg, bold: o.bold, italic: o.italic, spacing: 0, align: 'left', x, y }); if (!t || !t.str.trim()) return;
   S.addLayer(t.str.split('\n')[0].slice(0, 24), (L) => { L.text = t; renderText(L); }, { label: 'Metin' }); };
 S.editText = async (L) => { const t = await textDialog(L.text); if (!t) return; const tok = beginPixels(L), old = L.text; L.text = t; renderText(L); const it = endPixels(tok, 'Metni düzenle'); S.commit({ ...it, undo() { it.undo(); L.text = old; }, redo() { it.redo(); L.text = t; } }); };
 S.hitText = (L, x, y) => readPixels(L.canvas, Math.floor(x), Math.floor(y), 1, 1)[3] > 0;
@@ -228,28 +324,36 @@ S.cancelFloat = () => { if (!S.float) return; S.float = null; S.live = null; if 
 function freeTransform() { if (!S.doc) return; const L = S.doc.layer; if (!L || L.locked) { toast('Katman kilitli.'); return; } if (!S.float) { S.prevTool = S.tool.id === 'transform' ? S.prevTool : S.tool.id; S.beginFloat('transform'); } if (S.float) { S.float.kind = 'transform'; S.setTool('transform'); } }
 
 // ---------- clipboard / photos ----------
-async function placeImage(img, name) {
+// own: the name is the user's file name (never translated)
+async function placeImage(img, name, own = false) {
+  // a running free transform is applied first: otherwise its handles would stay on the old layer instead of the new photo
+  if (S.float) S.commitFloat(S.float.kind === 'move' ? 'Taşı' : 'Serbest dönüştür');
   const d = S.doc, tpl = d.tpl[d.side]; const sel = d.face.sel ? cloneCanvas(d.face.sel) : null, sb = sel && maskBBox(sel);
   // with a selection the photo goes INTO it (Photoshop's Paste Into): it covers the selection and gets a layer mask cut from it
   const bb = sb || maskBBox(tpl.mask) || { x: 0, y: 0, w: d.W, h: d.H };
   const k = sb ? Math.max(bb.w / img.width, bb.h / img.height) : Math.min(bb.w * 0.6 / img.width, bb.h * 0.8 / img.height, 1e9); const w = img.width * k, hh = img.height * k;
-  S.addLayer(name || 'Fotoğraf', (L) => { L.ctx.imageSmoothingQuality = 'high'; L.ctx.drawImage(img, bb.x + (bb.w - w) / 2, bb.y + (bb.h - hh) / 2, w, hh); if (sel) L.addMask(false, sel); }, { label: sel ? 'Seçimin içine yerleştir' : 'Fotoğraf yerleştir' });
-  S.maskEdit = false; S.doc.face.sel = null; S.doc.face.selRev++; freeTransform(); toast(sel ? 'Fotoğraf seçimin içine yerleşti (katman maskesi). Taşı / boyutlandır, Enter ile uygula.' : 'Köşelerden boyutlandır, dışarıdan döndür, Enter ile uygula.', 3500);
+  S.addLayer(name || 'Fotoğraf', (L) => { L.ctx.imageSmoothingQuality = 'high'; L.ctx.drawImage(img, bb.x + (bb.w - w) / 2, bb.y + (bb.h - hh) / 2, w, hh); if (sel) L.addMask(false, sel); if (own) L.ownName = true; }, { label: sel ? 'Seçimin içine yerleştir' : 'Fotoğraf yerleştir' });
+  // the selection the photo went into is cleared as part of the same step: undo brings it back, redo clears it again
+  const face = S.doc.face; if (sel) { const it = S.hist.items[S.hist.pos - 1]; if (it) { const u = it.undo, r = it.redo; it.undo = () => { u(); face.sel = cloneCanvas(sel); face.selRev++; }; it.redo = () => { r(); face.sel = null; face.selRev++; }; } }
+  S.maskEdit = false; face.sel = null; face.selRev++; freeTransform(); toast(sel ? 'Fotoğraf seçimin içine yerleşti (katman maskesi). Taşı / boyutlandır, Enter ile uygula.' : 'Köşelerden boyutlandır, dışarıdan döndür, Enter ile uygula.', 3500);
 }
 S.placeImage = placeImage;
 async function copySel(cut) { const d = S.doc, L = d.layer, sel = d.face.sel; const c = cutOut(L, sel, d.W, d.H), bb = maskBBox(c); if (!bb) { toast('Kopyalanacak piksel yok.'); return; }
-  const crop = canvas(bb.w, bb.h); crop.getContext('2d').drawImage(c, bb.x, bb.y, bb.w, bb.h, 0, 0, bb.w, bb.h); const url = crop.toDataURL('image/png'); S.clip = { canvas: crop, x: bb.x, y: bb.y, len: url.length }; api.clip.writeImage(url);
+  const crop = canvas(bb.w, bb.h); crop.getContext('2d').drawImage(c, bb.x, bb.y, bb.w, bb.h, 0, 0, bb.w, bb.h); const url = crop.toDataURL('image/png'); S.clip = { canvas: crop, x: bb.x, y: bb.y, len: url.length, W: d.W, H: d.H, gun: d.meta.custom ? null : d.meta.id }; api.clip.writeImage(url);
   if (cut) { if (L.locked) return; const tok = beginPixels(L, bb); const g = L.ctx; g.save(); if (sel) { g.globalCompositeOperation = 'destination-out'; g.drawImage(sel, 0, 0); } else g.clearRect(0, 0, d.W, d.H); g.restore(); L.touch(); S.commit(endPixels(tok, 'Kes')); } else toast('Kopyalandı.'); }
 async function paste() { const url = await api.clip.image(); if (!url) { toast('Panoda görsel yok.'); return; }
-  if (S.clip && Math.abs(url.length - S.clip.len) < 64) { const c = S.clip; S.addLayer('Yapıştırılan', (L) => L.ctx.drawImage(c.canvas, c.x, c.y), { label: 'Yapıştır' }); return; }
+  // the same weapon at another resolution (Normal / Hafif) gets the piece scaled to the same spot; a piece that would not fit is centred
+  if (S.clip && Math.abs(url.length - S.clip.len) < 64) { const c = S.clip, d = S.doc, k = c.gun && c.gun === d.meta.id && c.W && c.W !== d.W ? d.W / c.W : 1, w = c.canvas.width * k, hh = c.canvas.height * k; let x = c.x * k, y = c.y * k; if (x < 0 || y < 0 || x + w > d.W || y + hh > d.H) { x = Math.round((d.W - w) / 2); y = Math.round((d.H - hh) / 2); }
+    S.addLayer('Yapıştırılan', (L) => { if (k !== 1) { L.ctx.imageSmoothingQuality = 'high'; L.ctx.drawImage(c.canvas, x, y, w, hh); } else L.ctx.drawImage(c.canvas, x, y); }, { label: 'Yapıştır' }); return; }
   const img = await loadImage(url); placeImage(img, 'Yapıştırılan'); }
-async function openImageFiles(paths) { for (const p of paths) { const low = p.toLowerCase(); if (low.endsWith('.abr')) { await importBrushFiles([p]); continue; } if (low.endsWith('.kskin')) { await openProject(p); continue; }
-  try { const img = await imageFromBytes(await api.fs.read(p), mimeOf(p)); await placeImage(img, p.split(/[\\/]/).pop().replace(/\.[^.]+$/, '')); } catch (e) { toast('Açılamadı: ' + p.split(/[\\/]/).pop()); } } }
+async function openImageFiles(paths) { for (const p of paths) { const low = p.toLowerCase(); if (low.endsWith('.abr')) { await importBrushFiles([p]); continue; } if (low.endsWith('.kskin')) { if (await okToReplace()) await openProject(p); continue; }
+  try { const img = await imageFromBytes(await api.fs.read(p), mimeOf(p)); await placeImage(img, p.split(/[\\/]/).pop().replace(/\.[^.]+$/, ''), true); } catch (e) { toast('Açılamadı: ' + p.split(/[\\/]/).pop()); } } }
 
 // ---------- brushes & patterns ----------
-async function importBrushFiles(paths) { let n = 0; for (const p of paths) { const name = p.split(/[\\/]/).pop().replace(/\.[^.]+$/, ''); const buf = await api.fs.read(p);
+// a file that cannot be read is skipped with a message; the brushes added before it are still saved
+async function importBrushFiles(paths) { let n = 0; for (const p of paths) { const name = p.split(/[\\/]/).pop().replace(/\.[^.]+$/, ''); try { const buf = await api.fs.read(p);
     if (p.toLowerCase().endsWith('.abr')) { let tips = []; try { tips = parseABR(buf); } catch (e) { } if (!tips.length) { toast('Bu .abr dosyasında okunabilen fırça bulunamadı.'); continue; } tips.forEach((t, i) => { S.brushes.push({ id: 'u' + Date.now() + '_' + n, name: tips.length > 1 ? `${name} ${i + 1}` : name, kind: 'image', tip: t, spacing: 0.25, angle: 0, roundness: 1, sizeJitter: 0, angleJitter: 0, scatter: 0, count: 1, opacityJitter: 0, pressureSize: true, pressureOpacity: false, follow: false, flow: 1 }); n++; }); }
-    else { const img = await imageFromBytes(buf, mimeOf(p)); S.brushes.push({ id: 'u' + Date.now() + '_' + n, name, kind: 'image', tip: tipFromImage(img), spacing: 0.25, angle: 0, roundness: 1, sizeJitter: 0, angleJitter: 0, scatter: 0, count: 1, opacityJitter: 0, pressureSize: true, pressureOpacity: false, follow: false, flow: 1 }); n++; } }
+    else { const img = await imageFromBytes(buf, mimeOf(p)); S.brushes.push({ id: 'u' + Date.now() + '_' + n, name, kind: 'image', tip: tipFromImage(img), spacing: 0.25, angle: 0, roundness: 1, sizeJitter: 0, angleJitter: 0, scatter: 0, count: 1, opacityJitter: 0, pressureSize: true, pressureOpacity: false, follow: false, flow: 1 }); n++; } } catch (e) { console.error(e); toast('Açılamadı: ' + p.split(/[\\/]/).pop(), 3500); } }
   if (n) { const last = S.brushes[S.brushes.length - 1]; const tid = ['eraser', 'clone', 'smudge', 'dodge', 'burn'].includes(S.tool.id) ? S.tool.id : 'brush'; S.opts[tid].brushId = last.id; await saveUserBrushes(S.brushes); buildBrushPanel(S); buildOptions(S); toast(`${n} fırça eklendi.`); } }
 S.saveBrushes = () => saveUserBrushes(S.brushes);
 S.deleteBrush = async (id) => { S.brushes = S.brushes.filter(b => b.id !== id); for (const o of Object.values(S.opts)) if (o.brushId === id) o.brushId = 'hard'; await saveUserBrushes(S.brushes); buildOptions(S); };
@@ -274,7 +378,7 @@ const propKey = (L) => JSON.stringify([L.material, L.style || {}, L.adj || null]
 function syncMirror() { const d = S.doc, ln = d && d.mirrorLink; if (!ln || d.meta.custom) return false; const src = d.faces[ln.from], dst = d.faces[ln.to]; const map = ln.map || (ln.map = new Map()); let changed = false;
   const out = src.layers.map(L => { let n = map.get(L.id); const key = mirrorKey(L);
     if (!n || n._mk !== key) { const nn = mirroredCopy(L, L.name); if (n) nn.id = n.id; nn._mk = key; nn._ps = propKey(L); map.set(L.id, nn); n = nn; changed = true; }
-    for (const k of ['name', 'visible', 'opacity', 'blend', 'clip', 'lockAlpha', 'collapsed', 'maskOn', 'locked']) if (n[k] !== L[k]) { n[k] = L[k]; changed = true; }
+    for (const k of ['name', 'ownName', 'visible', 'opacity', 'blend', 'clip', 'lockAlpha', 'collapsed', 'maskOn', 'locked']) if (n[k] !== L[k]) { n[k] = L[k]; changed = true; }
     const pk = propKey(L); if (n._ps !== pk) { const [m, st, a] = JSON.parse(pk); n.material = m; n.style = st; n.adj = a; n._ps = pk; n.touch(); changed = true; }
     return n; });
   src.layers.forEach((L, i) => { const p = L.parent != null ? ((map.get(L.parent) || {}).id ?? null) : null; if (out[i].parent !== p) { out[i].parent = p; changed = true; } });
@@ -284,23 +388,30 @@ function syncMirror() { const d = S.doc, ln = d && d.mirrorLink; if (!ln || d.me
 S.syncMirror = syncMirror;
 let mirrorTimer = null;
 function scheduleMirror() { const d = S.doc; if (!d || !d.mirrorLink) return; clearTimeout(mirrorTimer); mirrorTimer = setTimeout(() => { if (S.live) { scheduleMirror(); return; } if (syncMirror()) { if (S.doc.side === S.doc.mirrorLink.to) { buildLayers(S); S.view.redraw(); } S.schedule3d(); } }, 250); }
-function breakMirrorIfTarget() { const d = S.doc, ln = d && d.mirrorLink; if (!ln || d.side !== ln.to) return; d.mirrorLink = null; refreshSideTabs(); toast(ln.to === 'L' ? 'Sol yüzü düzenlediğin için ayna bağlantısı kaldırıldı; bu yüz artık bağımsız.' : 'Sağ yüzü düzenlediğin için ayna bağlantısı kaldırıldı; bu yüz artık bağımsız.', 3500); }
+function breakMirrorIfTarget() { const d = S.doc, ln = d && d.mirrorLink; if (!ln || d.side !== ln.to) return null; d.mirrorLink = null; refreshSideTabs(); toast(ln.to === 'L' ? 'Sol yüzü düzenlediğin için ayna bağlantısı kaldırıldı; bu yüz artık bağımsız.' : 'Sağ yüzü düzenlediğin için ayna bağlantısı kaldırıldı; bu yüz artık bağımsız.', 3500); return ln; }
 function refreshSideTabs() { const d = S.doc; if (!d) return; const kn = d.meta.category === 'Bıçak', ln = d.mirrorLink;
   document.querySelectorAll('.side-tab small').forEach((el, i) => { const s = i ? 'R' : 'L'; el.textContent = ln && ln.to === s ? (s === 'R' ? '(sol yüzün aynası)' : '(sağ yüzün aynası)') : kn ? (i ? '(uç sağda)' : '(uç solda)') : (i ? '(namlu sağda)' : '(namlu solda)'); }); }
 
 // ---------- commands (menu + buttons) ----------
 const needDoc = new Set(['exportRoblox', 'viewRulers', 'viewGuides', 'viewGrid', 'viewSnap', 'gridSize', 'guideNew', 'guideClear', 'viewRotReset', 'viewRotL', 'viewRotR', 'transformDistort', 'transformWarp', 'pathToSel', 'pathFill', 'pathStroke', 'pathShape', 'pathText', 'pathDelete', 'layerGroup', 'layerUngroup', 'groupNew', 'maskAdd', 'maskFromSel', 'maskInvert', 'maskApply', 'maskDelete', 'maskToggle', 'maskEdit', 'splitParts', 'layerViaCut', 'imageSize', 'canvasSize', 'save', 'saveAs', 'place', 'export', 'exportSide', 'undo', 'redo', 'cut', 'copy', 'paste', 'fill', 'strokeSel', 'transform', 'flipH', 'flipV', 'defineBrush', 'definePattern', 'mirrorSide', 'toggleSide', 'layerNew', 'layerDup', 'layerDel', 'layerClip', 'layerMerge', 'layerFlatten', 'layerStyle', 'layerMaterial', 'layerViaCopy', 'layerUp', 'layerDown', 'selAll', 'selNone', 'selInvert', 'selGun', 'selLayer', 'selGrow', 'selShrink', 'selFeather', 'zoomIn', 'zoomOut', 'zoomFit', 'zoom100', 'viewLines', 'viewShade', 'viewParts', 'viewDim', 'view3d']);
+// commands that keep a pending move / free transform (besides zoom*, view*, theme:, lang:, perf*): undo cancels it, the transform commands and flips work on it
+const FLOAT_KEEP = new Set(['undo', 'redo', 'transform', 'transformDistort', 'transformWarp', 'flipH', 'flipV', 'requestClose', 'help', 'shortcuts', 'keymap', 'checkUpdate', 'gridSize', 'guideNew', 'guideClear', 'openGuns', 'gradientEdit']);
 S.cmd = async (c) => {
   if (isTyping() && ['undo', 'redo', 'cut', 'copy', 'paste', 'selAll'].includes(c)) { document.execCommand({ undo: 'undo', redo: 'redo', cut: 'cut', copy: 'copy', paste: 'paste', selAll: 'selectAll' }[c]); return; }
-  if ($('#modalRoot').children.length && c !== 'requestClose') return;
+  /* a dropped Performans menu pick gets the native menu's radio mark put back on the real setting */
+  if ($('#modalRoot').children.length && c !== 'requestClose') { if (c.startsWith('perf:')) perfMenuSync(); return; }
+  // while a pointer drag runs on the canvas (a stroke, a selection, a guide, panning) only the view may change: a tool or document edit would lose the stroke
+  if (dragging() && !/^(zoom|view(?!3d)|theme:)/.test(c)) { if (c.startsWith('perf:')) perfMenuSync(); return; }
   if (needDoc.has(c) && !S.doc) { if (c !== 'paste') toast('Önce bir silah seç ya da proje aç.'); return; }
+  // a pending move / free transform is applied before any command that edits the document (otherwise it works on the old pixels and Enter later paints over its result)
+  if (S.float && !FLOAT_KEEP.has(c) && !/^(zoom|view|theme:|lang:|perf)/.test(c)) S.commitFloat(S.float.kind === 'move' ? 'Taşı' : 'Serbest dönüştür');
   const d = S.doc, f = d && d.face, L = d && d.layer;
   if (c.startsWith('theme:')) { setTheme(c.slice(6)); return; }
   if (c.startsWith('adjLayer:')) { if (!S.doc) return; await S.newAdjLayer(c.slice(9)); return; }
-  if (c.startsWith('adj:') || c.startsWith('flt:')) { if (S.float) S.commitFloat('Taşı'); return runAdjust(S, c.slice(4)); }
+  if (c.startsWith('adj:') || c.startsWith('flt:')) { if (!S.doc) { toast('Önce bir silah seç ya da proje aç.'); return; } return runAdjust(S, c.slice(4)); }
   switch (c) {
     case 'new': if (S.doc && S.doc.dirty && !(await confirmBox('Yeni skin', 'Kaydedilmemiş değişiklikler kaybolacak. Devam edilsin mi?', 'Devam'))) return; showHome(); break;
-    case 'open': { const p = await api.dlg.open({ filters: [{ name: 'Proje ya da resim', extensions: ['kskin', 'png', 'jpg', 'jpeg', 'webp', 'bmp', 'gif'] }], properties: ['openFile'] }); if (!p) return; if (p[0].toLowerCase().endsWith('.kskin')) await openProject(p[0]); else await openImageAsDoc(p[0]); break; }
+    case 'open': { const p = await api.dlg.open({ filters: [{ name: 'Proje ya da resim', extensions: ['kskin', 'png', 'jpg', 'jpeg', 'webp', 'bmp', 'gif'] }], properties: ['openFile'] }); if (!p || !(await okToReplace())) return; if (p[0].toLowerCase().endsWith('.kskin')) await openProject(p[0]); else await openImageAsDoc(p[0]); break; }
     case 'newImage': await newImageDialog(); break;
     case 'imageSize': await resizeDoc('image'); break; case 'canvasSize': await resizeDoc('canvas'); break;
     case 'openPath': break;
@@ -309,27 +420,37 @@ S.cmd = async (c) => {
     case 'export': if (d.meta.custom) await exportImage(); else await exportMaps(); break;
     case 'exportRoblox': await exportRoblox(); break;
     case 'exportSide': await exportImage(); break;
-    case 'undo': if (S.float) { S.cancelFloat(); return; } if (S.hist.undo()) afterHist(); break;
-    case 'redo': if (S.hist.redo()) afterHist(); break;
+    case 'undo': { if (S.float) { S.cancelFloat(); return; } const p0 = S.hist.pos; if (S.hist.undo()) afterHist(p0); break; }
+    case 'redo': { if (S.float) { S.cancelFloat(); return; } const p0 = S.hist.pos; if (S.hist.redo()) afterHist(p0); break; }
     case 'copy': await copySel(false); break; case 'cut': await copySel(true); break; case 'paste': if (!S.doc) return; await paste(); break;
-    case 'fill': { if (!L || L.locked) return; const v = await fillDialog(S); if (!v) return; const tok = beginPixels(L); const col = { fg: S.fg, bg: S.bg, black: '#000', white: '#fff', gray: '#808080' }[v.src]; fillThrough(L, f.sel, { color: col, pattern: v.src === 'pattern' ? S.pattern?.tile : null, patScale: v.scale / 100, opacity: v.opacity / 100, W: d.W, H: d.H }); S.commit(endPixels(tok, 'Doldur')); break; }
-    case 'strokeSel': { if (!f.sel) { toast('Önce bir seçim yap.'); return; } const v = await dialog({ title: 'Kontur', fields: [{ key: 'w', label: 'Kalınlık (px)', type: 'range', min: 1, max: 100, value: 8 }, { key: 'pos', label: 'Konum', type: 'select', value: 'out', options: [['out', 'Dışarıda'], ['in', 'İçeride'], ['mid', 'Ortada']] }, { key: 'c', label: 'Renk', type: 'color', value: S.fg }] }); if (!v) return;
+    case 'fill': { if (!L || L.locked) return; const v = await fillDialog(S); if (!v) return; const col = { fg: S.fg, bg: S.bg, black: '#000', white: '#fff', gray: '#808080' }[v.src];
+      // while the mask is edited the fill goes into the mask, like the brush and the bucket: a dark colour hides, a light one shows
+      const mt = S.maskTarget(); if (mt) { if (v.src === 'pattern') { toast('Maskeye desen uygulanamaz; bir renk seç.'); return; } const [r, g0, b] = hex2rgb(col), mtok = beginPixels(mt);
+        if (r * 0.3 + g0 * 0.59 + b * 0.11 < 128) { const mg = mt.ctx; mg.save(); mg.globalAlpha = v.opacity / 100; mg.globalCompositeOperation = 'destination-out'; if (f.sel) mg.drawImage(f.sel, 0, 0); else mg.fillRect(0, 0, d.W, d.H); mg.restore(); mt.touch(); } else fillThrough(mt, f.sel, { color: '#ffffff', opacity: v.opacity / 100, W: d.W, H: d.H });
+        S.commit(endPixels(mtok, 'Maskeyi doldur')); break; }
+      const tok = beginPixels(L); fillThrough(L, f.sel, { color: col, pattern: v.src === 'pattern' ? S.pattern?.tile : null, patScale: v.scale / 100 * (d.res || 1), opacity: v.opacity / 100, W: d.W, H: d.H }); S.commit(endPixels(tok, 'Doldur')); break; }
+    case 'strokeSel': { if (!f.sel) { toast('Önce bir seçim yap.'); return; } if (!L || L.locked) { toast('Katman kilitli.'); return; } if (!isPixel(L) || L.text) { toast('Bir boya katmanı seç.'); return; } const v = await dialog({ title: 'Kontur', fields: [{ key: 'w', label: 'Kalınlık (px)', type: 'range', min: 1, max: 100, value: pxDoc(8) }, { key: 'pos', label: 'Konum', type: 'select', value: 'out', options: [['out', 'Dışarıda'], ['in', 'İçeride'], ['mid', 'Ortada']] }, { key: 'c', label: 'Renk', type: 'color', value: S.fg }] }); if (!v) return;
       const outer = v.pos === 'in' ? f.sel : morphMask(f.sel, v.pos === 'mid' ? v.w / 2 : v.w), inner = v.pos === 'out' ? f.sel : morphMask(f.sel, -(v.pos === 'mid' ? v.w / 2 : v.w)); const ring = cloneCanvas(outer), rg = ring.getContext('2d'); rg.globalCompositeOperation = 'destination-out'; rg.drawImage(inner, 0, 0);
       const tok = beginPixels(L); fillThrough(L, ring, { color: v.c, W: d.W, H: d.H }); S.commit(endPixels(tok, 'Kontur')); break; }
     case 'transform': freeTransform(); break;
     case 'transformDistort': freeTransform(); if (S.float) S.setFloatMode('distort'); break; case 'transformWarp': freeTransform(); if (S.float) S.setFloatMode('warp'); break;
     case 'gradientEdit': await gradientEditor(); break;
     case 'pathToSel': case 'pathFill': case 'pathStroke': case 'pathShape': case 'pathText': case 'pathDelete': await pathCmd(c); break;
-    case 'flipH': case 'flipV': { if (!L || L.locked) return; S.beginFloat('transform'); if (!S.float) return; if (c === 'flipH') S.float.sx = -1; else S.float.sy = -1; S.commitFloat(c === 'flipH' ? 'Yatay çevir' : 'Dikey çevir'); break; }
-    case 'defineBrush': { const crop = selectionCrop(true); if (!crop) return; const v = await dialog({ title: 'Seçimden fırça', fields: [{ key: 'n', label: 'Fırça adı', type: 'text', value: 'Fırçam ' + (S.brushes.filter(b => !b.builtin).length + 1) }, { type: 'info', label: 'Koyu yerler boyar, açık yerler boş kalır (Photoshop gibi). Saydam alanlar da boş kalır.' }] }); if (!v) return;
+    case 'flipH': case 'flipV': { if (!L || L.locked) return;
+      // a free transform in progress is flipped in place and stays open (its scale / rotation are kept)
+      if (S.float) { if (S.float.mode === 'distort' || S.float.mode === 'warp') S.setFloatMode('free'); if (c === 'flipH') S.float.sx *= -1; else S.float.sy *= -1; S.updateFloat(); break; }
+      S.beginFloat('transform'); if (!S.float) return; if (c === 'flipH') S.float.sx = -1; else S.float.sy = -1; S.commitFloat(c === 'flipH' ? 'Yatay çevir' : 'Dikey çevir'); break; }
+    case 'defineBrush': { const crop = selectionCrop(true); if (!crop) return; const v = await dialog({ title: 'Seçimden fırça', fields: [{ key: 'n', label: 'Fırça adı', type: 'text', value: tr('Fırçam') + ' ' + (S.brushes.filter(b => !b.builtin).length + 1) }, { type: 'info', label: 'Koyu yerler boyar, açık yerler boş kalır (Photoshop gibi). Saydam alanlar da boş kalır.' }] }); if (!v) return;
       const white = canvas(crop.width, crop.height), wg = white.getContext('2d'); wg.fillStyle = '#fff'; wg.fillRect(0, 0, crop.width, crop.height); wg.drawImage(crop, 0, 0);
       S.brushes.push({ id: 'u' + Date.now(), name: v.n, kind: 'image', tip: tipFromImage(white, { useAlpha: false }), spacing: 0.25, angle: 0, roundness: 1, sizeJitter: 0, angleJitter: 0, scatter: 0, count: 1, opacityJitter: 0, pressureSize: true, pressureOpacity: false, follow: false, flow: 1 });
       S.opts.brush.brushId = S.brushes[S.brushes.length - 1].id; await saveUserBrushes(S.brushes); S.setTool('brush'); toast('Fırça eklendi ve seçildi.'); break; }
-    case 'definePattern': { const crop = selectionCrop(true); if (!crop) return; const v = await dialog({ title: 'Seçimden desen', fields: [{ key: 'n', label: 'Desen adı', type: 'text', value: 'Desenim ' + (S.patterns.filter(p => !p.builtin).length + 1) }] }); if (!v) return;
-      const pt = { id: 'p' + Date.now(), name: v.n, tile: patternFromImage(crop) }; S.patterns.push(pt); S.pattern = pt; await saveUserPatterns(S.patterns); S.brushTab = 'pattern'; buildBrushPanel(S); toast('Desen eklendi.'); break; }
+    case 'definePattern': { const crop = selectionCrop(true); if (!crop) return; const v = await dialog({ title: 'Seçimden desen', fields: [{ key: 'n', label: 'Desen adı', type: 'text', value: tr('Desenim') + ' ' + (S.patterns.filter(p => !p.builtin).length + 1) }] }); if (!v) return;
+      /* pattern scales mean full-size texture pixels, so a tile cut from a Hafif (half-size) document is stored at full-texture size */
+      const pr = S.doc.res || 1, src = pr === 1 ? crop : (() => { const c = canvas(Math.max(1, Math.round(crop.width / pr)), Math.max(1, Math.round(crop.height / pr))), g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(crop, 0, 0, c.width, c.height); return c; })();
+      const pt = { id: 'p' + Date.now(), name: v.n, tile: patternFromImage(src) }; S.patterns.push(pt); S.pattern = pt; await saveUserPatterns(S.patterns); S.brushTab = 'pattern'; buildBrushPanel(S); toast('Desen eklendi.'); break; }
     case 'importBrush': { const p = await api.dlg.open({ filters: [{ name: 'Fırça (PNG, JPG, Photoshop .abr)', extensions: ['abr', 'png', 'jpg', 'jpeg', 'webp'] }], properties: ['openFile', 'multiSelections'] }); if (p) await importBrushFiles(p); break; }
     case 'importPattern': { const p = await api.dlg.open({ filters: [{ name: 'Görseller', extensions: ['png', 'jpg', 'jpeg', 'webp'] }], properties: ['openFile', 'multiSelections'] }); if (!p) return;
-      for (const q of p) { const img = await imageFromBytes(await api.fs.read(q), mimeOf(q)); const pt = { id: 'p' + Date.now() + Math.random(), name: q.split(/[\\/]/).pop().replace(/\.[^.]+$/, ''), tile: patternFromImage(img) }; S.patterns.push(pt); S.pattern = pt; }
+      for (const q of p) { try { const img = await imageFromBytes(await api.fs.read(q), mimeOf(q)); const pt = { id: 'p' + Date.now() + Math.random(), name: q.split(/[\\/]/).pop().replace(/\.[^.]+$/, ''), tile: patternFromImage(img) }; S.patterns.push(pt); S.pattern = pt; } catch (e) { console.error(e); toast('Açılamadı: ' + q.split(/[\\/]/).pop(), 3500); } }
       await saveUserPatterns(S.patterns); S.brushTab = 'pattern'; buildBrushPanel(S); toast('Desen eklendi.'); break; }
     case 'mirrorSide': if (d.meta.custom) { toast('Boş resimde tek yüz var.'); return; } await mirrorSide(); break;
     case 'toggleSide': if (!d.meta.custom) setSide(d.side === 'L' ? 'R' : 'L'); break;
@@ -343,14 +464,17 @@ S.cmd = async (c) => {
         if (!ff.layers.length) ff.layers.push(new Layer('Katman 1', d.W, d.H)); ff.active = Math.min(ff.layers.length - 1, Math.max(0, ff.active - 1)); }); S.multi = null; S.maskEdit = false; break; }
     case 'layerClip': { if (!L) return; const sib = childrenOf(f.layers, L.parent ?? null); if (sib.indexOf(L) === 0 && !L.clip) { toast('En alttaki katman kırpılamaz.'); return; } S.setLayerProp(L, 'clip', !L.clip, L.clip ? 'Kırpma maskesini kaldır' : 'Kırpma maskesi'); break; }
     case 'layerMerge': {
-      if (isGroup(L)) { structural('Grubu birleştir', (ff) => { const [a, b] = blockOf(ff, L), n = new Layer(L.name, d.W, d.H); composeFace(n.ctx, { layers: ff.layers.slice(a, b + 1).map(x => x === L ? Object.assign(Object.create(Object.getPrototypeOf(x)), x, { opacity: 1, blend: 'source-over' }) : x) }, d.W, d.H, null, null, d.W, d.H);
-        Object.assign(n, { parent: L.parent, opacity: L.opacity, blend: L.blend, visible: L.visible }); const first = ff.layers.slice(a, b).find(isPixel); if (first) n.material = { ...first.material }; n.touch(); ff.layers.splice(a, b - a + 1, n); ff.active = a; }); break; }
-      const sib = childrenOf(f.layers, L.parent ?? null), si = sib.indexOf(L), lo = sib[si - 1]; if (!lo || !isPixel(lo) || !isPixel(L)) { toast('Altında birleştirilecek bir piksel katmanı yok.'); return; } const up = L; const tok = beginPixels(lo);
-      const c2 = canvas(d.W, d.H); composeFace(c2.getContext('2d'), { layers: [Object.assign(Object.create(Object.getPrototypeOf(lo)), lo, { opacity: 1, blend: 'source-over', clip: false, style: {}, parent: null }), Object.assign(Object.create(Object.getPrototypeOf(up)), up, { parent: null })] }, d.W, d.H, null, null, d.W, d.H);
-      lo.ctx.clearRect(0, 0, d.W, d.H); lo.ctx.drawImage(c2, 0, 0); lo.touch(); const pix = endPixels(tok, 'Aşağı birleştir'); const b0 = snapFace(f); f.layers.splice(f.layers.indexOf(up), 1); f.active = f.layers.indexOf(lo); const a0 = snapFace(f);
-      S.commit({ label: 'Aşağı birleştir', bytes: pix.bytes, undo() { pix.undo(); restoreFace(f, b0); }, redo() { pix.redo(); restoreFace(f, a0); } }); break; }
-    case 'layerFlatten': { const vis = f.layers.filter(x => x.visible && isPixel(x)); if (vis.length < 2) return; const n = new Layer('Birleştirilmiş', d.W, d.H); composeFace(n.ctx, f, d.W, d.H, null, null, d.W, d.H); n.material = { ...(vis[vis.length - 1].material) };
-      structural('Görünenleri birleştir', (ff) => { const keep = ff.layers.filter(x => !x.visible); for (const k of keep) k.parent = null; ff.layers = [...keep, n]; ff.active = ff.layers.length - 1; }); break; }
+      if (isGroup(L)) { structural('Grubu birleştir', (ff) => { const [a, b] = blockOf(ff, L), n = new Layer(L.name, d.W, d.H); composeFace(n.ctx, { layers: ff.layers.slice(a, b + 1).map(x => x === L ? Object.assign(Object.create(Object.getPrototypeOf(x)), x, { opacity: 1, blend: 'source-over', parent: null, clip: false, visible: true }) : x) }, d.W, d.H, null, null, d.W, d.H);
+        /* the header copy is the root of that slice (parent: null), so a group nested in another group is drawn too */
+        Object.assign(n, { parent: L.parent, opacity: L.opacity, blend: L.blend, visible: L.visible, clip: L.clip }); const first = ff.layers.slice(a, b).find(isPixel); if (first) n.material = { ...first.material }; n.touch(); ff.layers.splice(a, b - a + 1, n); ff.active = a; }); break; }
+      const sib = childrenOf(f.layers, L.parent ?? null), si = sib.indexOf(L), lo = sib[si - 1]; if (!lo || !isPixel(lo) || !isPixel(L)) { toast('Altında birleştirilecek bir piksel katmanı yok.'); return; } if (!lo.visible) { toast('Alttaki katman gizli; önce onu göster.'); return; } const up = L; const tok = beginPixels(lo);
+      // the lower layer is composed with its own opacity and mask, so the result looks as before; the merged layer then has opacity 100% and no mask (undo brings both back)
+      const c2 = canvas(d.W, d.H); composeFace(c2.getContext('2d'), { layers: [Object.assign(Object.create(Object.getPrototypeOf(lo)), lo, { blend: 'source-over', clip: false, style: {}, parent: null, visible: true }), Object.assign(Object.create(Object.getPrototypeOf(up)), up, { parent: null })] }, d.W, d.H, null, null, d.W, d.H);
+      lo.ctx.clearRect(0, 0, d.W, d.H); lo.ctx.drawImage(c2, 0, 0); const loOp = lo.opacity, loMask = lo.mask; lo.opacity = 1; lo.mask = null; lo.touch(); if (loMask) S.maskEdit = false; const pix = endPixels(tok, 'Aşağı birleştir'); const b0 = snapFace(f); f.layers.splice(f.layers.indexOf(up), 1); f.active = f.layers.indexOf(lo); const a0 = snapFace(f);
+      S.commit({ label: 'Aşağı birleştir', bytes: pix.bytes + layerBytes(up), undo() { pix.undo(); lo.opacity = loOp; lo.mask = loMask; lo.touch(); restoreFace(f, b0); }, redo() { pix.redo(); lo.opacity = 1; lo.mask = null; lo.touch(); restoreFace(f, a0); } }); break; }
+    case 'layerFlatten': { const vis = f.layers.filter(x => x.visible && ancestorsVisible(f.layers, x) && isPixel(x)); if (vis.length < 2) return; const n = new Layer('Birleştirilmiş', d.W, d.H); composeFace(n.ctx, f, d.W, d.H, null, null, d.W, d.H); n.material = { ...(vis[vis.length - 1].material) };
+      // everything that is not drawn stays as it is: hidden layers and the whole content of hidden groups (with their tree)
+      structural('Görünenleri birleştir', (ff) => { const keep = ff.layers.filter(x => !x.visible || !ancestorsVisible(ff.layers, x)); for (const k of keep) if (!keep.some(g => g.id === k.parent)) k.parent = null; ff.layers = [...keep, n]; ff.active = ff.layers.length - 1; }); break; }
     case 'layerGroup': S.groupLayers(S.multi && S.multi.size > 1 ? S.multi : null); S.multi = null; break;
     case 'layerUngroup': { const G = isGroup(L) ? L : f.layers.find(x => x.id === L.parent); if (!G) { toast('Seçili katman bir grupta değil.'); return; } S.ungroup(G); break; }
     case 'groupNew': S.addLayer('Grup ' + (f.layers.filter(isGroup).length + 1), null, { label: 'Yeni grup', kind: 'group' }); break;
@@ -359,20 +483,21 @@ S.cmd = async (c) => {
     case 'maskEdit': if (!L || !L.mask) { toast('Bu katmanda maske yok.'); return; } S.maskEdit = !S.maskEdit; buildLayers(S); buildOptions(S); toast(S.maskEdit ? 'Maske düzenleniyor: siyah gizler, beyaz gösterir.' : 'Katman pikselleri düzenleniyor.'); break;    case 'layerStyle': await layerStyleDialog(S); buildLayers(S); break;
     case 'layerMaterial': await materialDialog(S); break;
     case 'splitParts': await splitByParts(); break;
-    case 'layerViaCut': { if (!f.sel) { toast('Önce ayırmak istediğin yeri seç (Kement, Çerçeve ya da Parça Seç).'); return; } if (L.locked) return; const c2 = cutOut(L, f.sel, d.W, d.H), tok = beginPixels(L);
+    case 'layerViaCut': { if (!f.sel) { toast('Önce ayırmak istediğin yeri seç (Kement, Çerçeve ya da Parça Seç).'); return; } if (!L || L.locked) return; if (!isPixel(L)) { toast('Bu işlem piksel katmanları için.'); return; } const c2 = cutOut(L, f.sel, d.W, d.H), tok = beginPixels(L);
       const g2 = L.ctx; g2.save(); g2.globalCompositeOperation = 'destination-out'; g2.drawImage(f.sel, 0, 0); g2.restore(); L.touch(); const pix = endPixels(tok, 'Kes');
-      const n = new Layer(L.name + ' (kesilen)', d.W, d.H); Object.assign(n, { opacity: L.opacity, blend: L.blend, material: { ...L.material }, style: JSON.parse(JSON.stringify(L.style || {})) }); n.ctx.drawImage(c2, 0, 0);
+      /* the piece stays in the same group, right above its source */
+      const n = new Layer(L.name + ' (kesilen)', d.W, d.H); Object.assign(n, { opacity: L.opacity, blend: L.blend, lockAlpha: L.lockAlpha, parent: L.parent ?? null, material: { ...L.material }, style: JSON.parse(JSON.stringify(L.style || {})) }); n.ctx.drawImage(c2, 0, 0);
       const before = [...f.layers], ba = f.active; f.layers.splice(f.active + 1, 0, n); f.active++; const after = [...f.layers], aa = f.active;
       S.commit({ label: 'Seçimi yeni katmana kes', bytes: pix.bytes, undo() { pix.undo(); f.layers = [...before]; f.active = ba; }, redo() { pix.redo(); f.layers = [...after]; f.active = aa; } }); break; }
     case 'layerViaCopy': { const c2 = cutOut(L, f.sel, d.W, d.H); S.addLayer(L.name + ' parça', (n) => n.ctx.drawImage(c2, 0, 0), { label: 'Seçimi yeni katmana' }); break; }
     case 'layerUp': { const sib = childrenOf(f.layers, L.parent ?? null), nx = sib[sib.indexOf(L) + 1]; if (nx) S.moveLayer(f.layers.indexOf(L), f.layers.indexOf(nx)); break; }
-    case 'layerDown': { const sib = childrenOf(f.layers, L.parent ?? null), pv = sib[sib.indexOf(L) - 1]; if (pv) { S.moveLayer(f.layers.indexOf(pv), f.layers.indexOf(L)); f.active = f.layers.indexOf(L); buildLayers(S); } break; }
+    case 'layerDown': { const sib = childrenOf(f.layers, L.parent ?? null), pv = sib[sib.indexOf(L) - 1]; if (pv) S.moveLayer(f.layers.indexOf(pv), f.layers.indexOf(L), null, L); break; }
     case 'selAll': S.setSel(maskFromPath(d.W, d.H, g => g.rect(0, 0, d.W, d.H)), 'Tümünü seç'); break;
     case 'selNone': if (f.sel) S.setSel(null, 'Seçimi kaldır'); break;
     case 'selInvert': { const before = selSnap(f); invertMask(f, d.W, d.H); pushSel(f, before, 'Seçimi ters çevir'); break; }
     case 'selGun': S.setSel(cloneCanvas(d.tpl[d.side].mask), 'Silahı seç'); break;
     case 'selLayer': if (!isPixel(L)) { toast('Piksel katmanı seç.'); return; } S.setSel(cloneCanvas(L.canvas), 'Saydamlığı seç'); break;
-    case 'selGrow': case 'selShrink': case 'selFeather': { if (!f.sel) { toast('Önce bir seçim yap.'); return; } const v = await dialog({ title: { selGrow: 'Seçimi genişlet', selShrink: 'Seçimi daralt', selFeather: 'Seçimi yumuşat' }[c], fields: [{ key: 'r', label: 'Miktar (px)', type: 'range', min: 1, max: 200, value: 10 }] }); if (!v) return;
+    case 'selGrow': case 'selShrink': case 'selFeather': { if (!f.sel) { toast('Önce bir seçim yap.'); return; } const v = await dialog({ title: { selGrow: 'Seçimi genişlet', selShrink: 'Seçimi daralt', selFeather: 'Seçimi yumuşat' }[c], fields: [{ key: 'r', label: 'Miktar (px)', type: 'range', min: 1, max: 200, value: pxDoc(10) }] }); if (!v) return;
       S.setSel(morphMask(f.sel, c === 'selShrink' ? -v.r : v.r, c === 'selFeather'), { selGrow: 'Genişlet', selShrink: 'Daralt', selFeather: 'Yumuşat' }[c]); break; }
     case 'zoomIn': S.view.zoomAt(1.25, S.view.cw / 2, S.view.ch / 2); break; case 'zoomOut': S.view.zoomAt(0.8, S.view.cw / 2, S.view.ch / 2); break;
     case 'zoomFit': S.view.fit(); break;
@@ -383,24 +508,40 @@ S.cmd = async (c) => {
     case 'viewRotReset': S.view.setRotation(0); break; case 'viewRotL': S.view.setRotation(S.view.rot - Math.PI / 2); break; case 'viewRotR': S.view.setRotation(S.view.rot + Math.PI / 2); break; case 'zoom100': S.view.setZoom(1); break;
     case 'viewLines': setView('lines', !S.view.opts.lines); break; case 'viewShade': setView('shade', !S.view.opts.shade); break; case 'viewParts': setView('parts', !S.view.opts.parts); break; case 'viewDim': setView('dim', !S.view.opts.dim); break;
     case 'view3d': toggle3d(); break;
+    case 'perf:auto': case 'perf:normal': case 'perf:hafif': await setPerfSetting(c.slice(5)); break; case 'perfInfo': await perfDialog(); break;
     case 'help': helpDialog(); break; case 'lang:tr': case 'lang:en': case 'lang:ru': case 'lang:de': await changeLang(c.slice(5)); break; case 'keymap': await keymapDialog(); break;
     case 'checkUpdate': { S.manualUpdate = true; const r = await api.update.check(); if (r.state === 'dev') toast('Geliştirme sürümünde güncelleme denetlenmez.'); else if (r.state === 'unavailable') toast('Güncelleyici bulunamadı.'); else if (r.state === 'error') toast('Güncelleme denetlenemedi: ' + r.message, 4000); else toast('Güncelleme denetleniyor…'); break; } case 'shortcuts': helpDialog('shortcuts'); break;
     case 'openGuns': api.shell.open(await api.guns.dir()); break;
     case 'requestClose': await requestClose(); break;
   }
 };
-api.onMenu((c, arg) => { if (c === 'openPath') openProject(arg); else S.cmd(c); });
+// opening a file replaces the open document: unsaved changes are never dropped without asking
+async function okToReplace() { return !(S.doc && S.doc.dirty) || await confirmBox('Aç', 'Kaydedilmemiş değişiklikler kaybolacak. Devam edilsin mi?', 'Devam'); }
+// a file given at start (double-clicked .kskin) waits until the start is done: the home screen shown at the end of the start would close it again
+let started = false, pendingOpen = null;
+// a file handed over while a dialog is open (or a drag runs) waits too, and opens once the dialog has closed
+api.onMenu(async (c, arg) => { if (c === 'openPath') { if (!started) { pendingOpen = arg; return; } if ($('#modalRoot').children.length) { if (!pendingOpen) toast('Önce açık pencereyi kapat; dosya sonra açılacak.', 5000); pendingOpen = arg; return; } if (dragging()) { pendingOpen = arg; runPendingOpen(); return; } if (!(await okToReplace())) return; openProject(arg); } else S.cmd(c); });
+let pendingTimer = null;
+function runPendingOpen() { clearTimeout(pendingTimer); if (!started || !pendingOpen) return;
+  /* a moment later: the code that closed the dialog may open the next one (or a native save box) right away */
+  pendingTimer = setTimeout(async () => { if (!pendingOpen || $('#modalRoot').children.length) return; if (dragging()) { runPendingOpen(); return; } const p = pendingOpen; pendingOpen = null; if (await okToReplace()) await openProject(p); }, 400); }
+new MutationObserver(() => { if (!$('#modalRoot').children.length) runPendingOpen(); }).observe($('#modalRoot'), { childList: true });
 function setView(k, v) { S.view.opts[k] = v; const id = { lines: '#vLines', shade: '#vShade', parts: '#vParts', dim: '#vDim' }[k]; if (id) $(id).checked = v; S.view.redraw(); S.view.redrawOver(); saveSettings(); }
 for (const [id, k] of [['#vLines', 'lines'], ['#vShade', 'shade'], ['#vParts', 'parts'], ['#vDim', 'dim']]) $(id).onchange = (e) => setView(k, e.target.checked);
 $$('.side-tab').forEach(b => b.onclick = () => setSide(b.dataset.side));
 
 // ---------- pointer input ----------
 const viewEl = $('#view'); let spaceDown = false, panning = null, activePointer = null, altPick = false;
+// one pointer at a time: a palm or second finger during a stroke is ignored (a pointer whose capture is gone no longer counts)
+const otherPointer = (e) => activePointer != null && e.pointerId !== activePointer && viewEl.hasPointerCapture(activePointer);
+// a drag is running on the canvas (or a stroke on the 3D model): tools, sides and document commands wait until it ends
+const dragging = () => (activePointer != null && viewEl.hasPointerCapture(activePointer)) || !!p3s;
 viewEl.addEventListener('pointerdown', (e) => {
-  if (!S.doc || $('#modalRoot').children.length) return; viewEl.setPointerCapture(e.pointerId); activePointer = e.pointerId; let p = S.view.toDoc(e.offsetX, e.offsetY);
+  if (!S.doc || $('#modalRoot').children.length || otherPointer(e)) return; viewEl.setPointerCapture(e.pointerId); activePointer = e.pointerId; let p = S.view.toDoc(e.offsetX, e.offsetY);
   const R = S.view.rulerPx(); if (R && e.button === 0 && (e.offsetY < R || e.offsetX < R) && !S.view.rot) { S.view.opts.guides = true; S.guideDrag = { dir: e.offsetY < R ? 'h' : 'v', pos: e.offsetY < R ? p[1] : p[0] }; return; }
-  const G = S.doc.guides; if (e.button === 0 && G && S.view.opts.guides && (S.tool.id === 'move' || e.ctrlKey)) { const tol = 4 / S.view.scale; let hit = null; G.v.forEach((x, i) => { if (Math.abs(p[0] - x) < tol) hit = { dir: 'v', i }; }); G.h.forEach((y, i) => { if (Math.abs(p[1] - y) < tol) hit = { dir: 'h', i }; });
-    if (hit) { const arr = hit.dir === 'v' ? G.v : G.h; const pos = arr.splice(hit.i, 1)[0]; S.guideDrag = { dir: hit.dir, pos }; return; } }
+  /* Ctrl drags a guide only for tools that have no Ctrl action of their own (straight line, anchor editing) */
+  const G = S.doc.guides; if (e.button === 0 && G && S.view.opts.guides && (S.tool.id === 'move' || (e.ctrlKey && !['brush', 'eraser', 'clone', 'smudge', 'dodge', 'burn', 'pen'].includes(S.tool.id)))) { const tol = 4 / S.view.scale; let hit = null; G.v.forEach((x, i) => { if (Math.abs(p[0] - x) < tol) hit = { dir: 'v', i }; }); G.h.forEach((y, i) => { if (Math.abs(p[1] - y) < tol) hit = { dir: 'h', i }; });
+    if (hit) { const arr = hit.dir === 'v' ? G.v : G.h; const pos = arr.splice(hit.i, 1)[0]; S.guideDrag = { dir: hit.dir, pos, orig: pos, fromDoc: true }; return; } }
   if (S.tool.snaps && !e.altKey) p = S.view.snap(p);
   if (e.button === 1 || spaceDown || (e.button === 0 && S.tool.id === 'hand')) { panning = [e.offsetX, e.offsetY]; S.setCursor('grabbing'); return; }
   if (e.button === 2) return;
@@ -409,7 +550,7 @@ viewEl.addEventListener('pointerdown', (e) => {
   S.tool.down && S.tool.down(e, p);
 });
 viewEl.addEventListener('pointermove', (e) => {
-  if (!S.doc) return; let p = S.view.toDoc(e.offsetX, e.offsetY); S.view.mouse = [e.offsetX, e.offsetY];
+  if (!S.doc || otherPointer(e)) return; let p = S.view.toDoc(e.offsetX, e.offsetY); S.view.mouse = [e.offsetX, e.offsetY];
   if (S.guideDrag) { const q = S.view.snap(p); S.guideDrag.pos = Math.round(S.guideDrag.dir === 'v' ? q[0] : q[1]); S.view.redrawOver(); return; }
   if (S.tool.snaps && !e.altKey && e.buttons) p = S.view.snap(p);
   $('#stPos').textContent = `x ${Math.round(p[0])}  y ${Math.round(p[1])}`;
@@ -417,9 +558,14 @@ viewEl.addEventListener('pointermove', (e) => {
   if (altPick) { S.tools.eyedropper.move(e, p); return; }
   if (S.tool.move) S.tool.move(e, p); S.view.redrawOver();
 });
-const endPointer = (e) => { if (S.guideDrag) { const gd = S.guideDrag, d = S.doc, R = S.view.rulerPx(); S.guideDrag = null; const overRuler = R && (e.offsetY < R || e.offsetX < R); if (!overRuler && gd.pos >= 0 && gd.pos <= (gd.dir === 'v' ? d.W : d.H)) { d.guides = d.guides || { v: [], h: [] }; d.guides[gd.dir].push(gd.pos); markDirty(); } S.view.redrawOver(); return; }
-  if (panning) { panning = null; setCursorForTool(); if (spaceDown) S.setCursor('grab'); return; } if (altPick) { altPick = false; return; } if (S.tool.up && S.doc) S.tool.up(e, S.view.toDoc(e.offsetX, e.offsetY)); activePointer = null; };
+// a guide dragged back onto the ruler is removed (and the document is changed); a cancelled drag puts a document guide back where it was
+const endPointer = (e) => { if (otherPointer(e)) return; activePointer = null;
+  if (S.guideDrag) { const gd = S.guideDrag, d = S.doc, R = S.view.rulerPx(); S.guideDrag = null; if (!d) return; const overRuler = R && (e.offsetY < R || e.offsetX < R); d.guides = d.guides || { v: [], h: [] };
+    if (e.type !== 'pointerup') { if (gd.fromDoc) d.guides[gd.dir].push(gd.orig); } else if (!overRuler && gd.pos >= 0 && gd.pos <= (gd.dir === 'v' ? d.W : d.H)) { d.guides[gd.dir].push(gd.pos); markDirty(); } else if (gd.fromDoc) markDirty(); S.view.redrawOver(); return; }
+  if (panning) { panning = null; setCursorForTool(); if (spaceDown) S.setCursor('grab'); return; } if (altPick) { altPick = false; return; } if (S.tool.up && S.doc) S.tool.up(e, S.view.toDoc(e.offsetX, e.offsetY)); };
 viewEl.addEventListener('pointerup', endPointer); viewEl.addEventListener('pointercancel', endPointer);
+/* capture lost without an up or a cancel (the drag pointer still counts as active): the drag is ended here (a dragged guide goes back), so nothing stays "down" */
+viewEl.addEventListener('lostpointercapture', (e) => { if (e.pointerId === activePointer) endPointer(e); });
 viewEl.addEventListener('pointerleave', () => { S.view.mouse = null; S.view.redrawOver(); });
 viewEl.addEventListener('contextmenu', (e) => { e.preventDefault(); if (!S.doc) return; const p = S.view.toDoc(e.offsetX, e.offsetY);
   contextMenu(e.clientX, e.clientY, [{ label: 'Bu parçayı seç', fn: () => { const m = partMaskAt(p); if (m) S.applySel(m, 'new', 'Parça seç'); } }, { label: 'Parçayı seçime ekle', fn: () => { const m = partMaskAt(p); if (m) S.applySel(m, 'add', 'Parça ekle'); } }, { label: 'Seçimi kaldır', fn: () => S.cmd('selNone') }, '-',
@@ -433,23 +579,32 @@ S.onViewChange = () => { $('#stZoom').textContent = Math.round(S.view.scale * 10
 let TOOL_KEYS = {}; function rebuildToolKeys() { TOOL_KEYS = {}; for (const t of Object.values(S.tools)) if (typeof t.key === 'string' && t.key && !t.hidden) (TOOL_KEYS[t.key.toLowerCase()] = TOOL_KEYS[t.key.toLowerCase()] || []).push(t.id); } rebuildToolKeys();
 window.addEventListener('keydown', (e) => {
   if ($('#modalRoot').children.length || isTyping() || !S.doc || $('#editor').hidden) return;
+  /* no tool switch, side switch or edit in the middle of a drag (the stroke would be lost); Tab must not move the focus either. Escape still reaches the tool (it drops a Ctrl straight line or a freehand lasso), except Free Transform, whose Escape cancels the float under the handle drag */
+  if (dragging()) { if (e.key === 'Escape' && S.tool.id !== 'transform' && S.tool.onKey && S.tool.onKey(e)) { e.preventDefault(); return; } if (e.key === 'Tab') e.preventDefault(); return; }
   if (S.tool.onKey && S.tool.onKey(e)) { e.preventDefault(); return; }
   if (S.float && (e.key === 'Enter')) { S.commitFloat(S.float.kind === 'move' ? 'Taşı' : 'Serbest dönüştür'); e.preventDefault(); return; }
   if (S.float && e.key === 'Escape') { S.cancelFloat(); e.preventDefault(); return; }
   if (e.key === ' ' && !spaceDown) { spaceDown = true; S.setCursor('grab'); S.hideCursor = true; e.preventDefault(); return; }
   if (e.key === 'Tab') { e.preventDefault(); S.cmd('toggleSide'); return; }
   if (e.key === '\\') { e.preventDefault(); S.cmd('maskEdit'); return; }
-  if (e.ctrlKey || e.metaKey) return;
-  const k = e.key.toLowerCase();
-  if (k === 'delete' || k === 'backspace') { const d = S.doc, L = d.layer; if (!L || L.locked) return; if (!d.face.sel) { toast('Silmek için önce seçim yap (ya da katmanı sil).'); return; } const tok = beginPixels(L); const g = L.ctx; g.save(); g.globalCompositeOperation = 'destination-out'; g.drawImage(d.face.sel, 0, 0); g.restore(); L.touch(); S.commit(endPixels(tok, 'Sil')); return; }
+  /* AltGr arrives as Ctrl + Alt: on Turkish Q / German keyboards [ ] { } are AltGr keys (only those pass, so Ctrl+Alt shortcuts never pick a tool) */
+  if ((e.ctrlKey || e.metaKey) && !(e.getModifierState && e.getModifierState('AltGraph') && '[]{}'.includes(e.key))) return;
+  /* Turkish Q: the key printed I types the dotless ı */
+  const k = e.key === 'ı' || e.key === 'İ' ? 'i' : e.key.toLowerCase();
+  // Delete works on the mask while the mask is edited (hiding there, like the eraser); a pending transform is applied first
+  if (k === 'delete' || k === 'backspace') { const d = S.doc, L = d.layer; if (!L || L.locked) return; if (!d.face.sel) { toast('Silmek için önce seçim yap (ya da katmanı sil).'); return; } if (S.float) S.commitFloat(S.float.kind === 'move' ? 'Taşı' : 'Serbest dönüştür'); const T = S.maskTarget() || L; const tok = beginPixels(T); const g = T.ctx; g.save(); g.globalCompositeOperation = 'destination-out'; g.drawImage(d.face.sel, 0, 0); g.restore(); T.touch(); S.commit(endPixels(tok, 'Sil')); return; }
   if (k.startsWith('arrow') && S.tool.id === 'move') { const s = e.shiftKey ? 10 : 1; const dx = k === 'arrowleft' ? -s : k === 'arrowright' ? s : 0, dy = k === 'arrowup' ? -s : k === 'arrowdown' ? s : 0; S.tools.move.nudge(dx, dy); e.preventDefault(); return; }
-  if (k === '[' || k === ']') { const o = S.opts[S.tool.id]; if (!o) return; if (e.shiftKey) { const b = S.brushOf(S.tool.id); if (b.kind === 'round') { b.hardness = clamp((b.hardness ?? 1) + (k === ']' ? 0.25 : -0.25)); toast('Sertlik %' + Math.round(b.hardness * 100)); } } else if (o.size != null) { o.size = clamp(Math.round(o.size * (k === ']' ? 1.15 : 1 / 1.15) + (k === ']' ? 1 : -1)), 1, 1500); } buildOptions(S); S.view.redraw(); return; }
+  /* [ ] size, Shift+[ ] hardness (Shift+[ types { on US keyboards, AltGr gives { } directly on Turkish Q) */
+  const br = k === '[' || k === '{' ? -1 : k === ']' || k === '}' ? 1 : 0;
+  if (br) { const o = S.opts[S.tool.id]; if (!o) return; if (e.shiftKey || k === '{' || k === '}') { const b = S.brushOf(S.tool.id); if (b.kind === 'round') { b.hardness = clamp((b.hardness ?? 1) + br * 0.25); toast('Sertlik %' + Math.round(b.hardness * 100)); } } else if (o.size != null) { o.size = clamp(Math.round(o.size * (br > 0 ? 1.15 : 1 / 1.15) + br), 1, 1500); } buildOptions(S); S.view.redraw(); return; }
   if (/^[0-9]$/.test(k)) { const o = S.opts[S.tool.id]; if (o && o.opacity != null) { o.opacity = k === '0' ? 100 : +k * 10; buildOptions(S); toast('Opaklık %' + o.opacity); } return; }
   if (k === 'x') { S.swapColors(); return; } if (k === 'd') { S.defaultColors(); return; }
   if (k === 'escape') { if (S.doc.face.sel) S.cmd('selNone'); return; }
   const ids = TOOL_KEYS[k]; if (ids) { let id = ids[0]; if (ids.includes(S.tool.id)) id = e.shiftKey ? ids[(ids.indexOf(S.tool.id) + 1) % ids.length] : S.tool.id; else { const grp = TOOL_ORDER.find(g => Array.isArray(g) && g.includes(ids[0])); if (grp && S.groupPick && S.groupPick[grp[0]] && ids.includes(S.groupPick[grp[0]])) id = S.groupPick[grp[0]]; } S.setTool(id); }
 });
 window.addEventListener('keyup', (e) => { if (e.key === ' ') { spaceDown = false; setCursorForTool(); } });
+// focus lost while Space is held (Alt+Tab, a native dialog): its keyup never comes, so the hand would stick to every click
+window.addEventListener('blur', () => { if (spaceDown) { spaceDown = false; setCursorForTool(); } panning = null; altPick = false; });
 
 // ---------- drag & drop ----------
 const stage = $('#stage');
@@ -459,13 +614,17 @@ stage.addEventListener('drop', async (e) => { e.preventDefault(); stage.classLis
 document.addEventListener('dragover', (e) => e.preventDefault()); document.addEventListener('drop', async (e) => { e.preventDefault(); if (S.doc) return; const paths = [...e.dataTransfer.files].map(f => api.filePath(f)); const kp = paths.find(p => p.toLowerCase().endsWith('.kskin')); if (kp) openProject(kp); });
 
 // ---------- 3D preview ----------
-let P3 = null, p3timer = null; const maps3d = {};
-async function ensure3d() { if (P3) return P3; const { Preview3D } = await import('./preview3d.js'); P3 = new Preview3D($('#p3canvasWrap')); return P3; }
-async function toggle3d(force) { const el = $('#preview3d'); const on = force ?? el.hidden; if (on && S.doc && S.doc.meta.custom) { toast('3D önizleme sadece silah skinlerinde var.'); return; } if (on && el.hidden && force === undefined) await offerMirror('3d'); el.hidden = !on; if (!on) { P3 && P3.show(false); return; } const p = await ensure3d(); p.show(true); if (S.doc && p.gunId !== S.doc.meta.id) { p.setGun(S.doc.meta, await api.guns.model(S.doc.meta.id)); p.gunId = S.doc.meta.id; maps3d.rev = {}; } update3d(true); }
+let P3 = null, p3timer = null, p3init = null, p3seq = 0; const maps3d = {};
+// no usable WebGL (no GPU, a blocked driver): new Preview3D throws, P3 stays null and the caller keeps the panel closed
+async function ensure3d() { if (P3) return P3; if (!p3init) p3init = (async () => { try { const { Preview3D } = await import('./preview3d.js'); P3 = new Preview3D($('#p3canvasWrap')); P3._aa = PERF.aa3d !== false; /* a rebuilt preview keeps the chosen light */ const ev = $('#p3env').value; if (ev && ev !== 'studio') try { P3.setEnv(ev); } catch (e) { console.warn('3D light', e); } } catch (e) { console.error('3D preview', e); P3 = null; } finally { p3init = null; } return P3; })(); return p3init; }
+// the panel is shown only once the preview exists; a later call (open or close) wins over one still waiting
+async function toggle3d(force) { const el = $('#preview3d'); const on = force ?? el.hidden; if (on && S.doc && S.doc.meta.custom) { toast('3D önizleme sadece silah skinlerinde var.'); return; } const seq = ++p3seq; if (on && el.hidden && force === undefined) await offerMirror('3d'); if (!on) { el.hidden = true; P3 && P3.show(false); return; }
+  const p = await ensure3d(); if (seq !== p3seq) return; if (S.doc && S.doc.meta.custom) { el.hidden = true; return; } if (!p) { el.hidden = true; toast('3D önizleme bu bilgisayarda açılamıyor (WebGL yok).', 5000); return; }
+  el.hidden = false; p.show(true); if (S.doc && p.gunId !== S.doc.meta.id) { const m = S.doc.meta; p.setGun(m, await api.guns.model(m.id)); p.gunId = m.id; maps3d.rev = {}; } update3d(true); }
 // the 3D preview works on maps at most 2048 px wide (about 9x less to compose and upload than the full texture),
 // only for the face that changed, and waits until painting pauses
 S.schedule3d = () => { if (!P3 || $('#preview3d').hidden) return; clearTimeout(p3timer); p3timer = setTimeout(() => { if (S.live) { S.schedule3d(); return; } (window.requestIdleCallback || setTimeout)(() => update3d(), { timeout: 400 }); }, 350); };
-function update3d(all) { if (!P3 || !S.doc) return; const d = S.doc; maps3d.rev = maps3d.rev || {}; const k = Math.min(1, 2048 / d.W), w = Math.round(d.W * k), hh = Math.round(d.H * k);
+function update3d(all) { if (!P3 || !S.doc) return; const d = S.doc; maps3d.rev = maps3d.rev || {}; const k = Math.min(1, PERF.max3d / d.W), w = Math.round(d.W * k), hh = Math.round(d.H * k);
   const changed = []; syncMirror();
   for (const s of ['L', 'R']) { if (!all && maps3d.rev[s] === S.faceRev[s] && maps3d[s]) continue; changed.push(s); const col = flattenFace(d, s, '#5b606a', k), mm = materialMaps(d, s, k);
     const tgt = maps3d[s] && maps3d[s].color.width === w && maps3d[s].color.height === hh ? maps3d[s] : (maps3d[s] = { color: canvas(w, hh), mtl: canvas(w, hh), hei: canvas(w, hh), emi: canvas(w, hh) });
@@ -477,8 +636,9 @@ function sideNoAsk(s) { if (!S.doc || S.doc.side === s) return; S.doc.side = s; 
 function hitToDoc(hit) { const d = S.doc, m = d.meta, side = hit.n.x >= 0 ? 'L' : 'R', u = (m.z[0] - hit.p.z) / (m.z[0] - m.z[1]), v = (m.y[1] - hit.p.y) / (m.y[1] - m.y[0]); return { side, p: [(side === 'L' ? u : 1 - u) * d.W, v * d.H] }; }
 const fakeEv = (dp, e) => { const [sx, sy] = S.view.toScr(dp[0], dp[1]); return { offsetX: sx, offsetY: sy, pointerType: e.pointerType || 'mouse', pressure: e.pressure || 0.5, buttons: 1, detail: 1, shiftKey: false, altKey: false, ctrlKey: false, getCoalescedEvents: () => [] }; };
 let p3s = null, p3live = 0;
-function update3dLive() { if (!P3 || !S.doc || !S.live || performance.now() - p3live < 110) return; p3live = performance.now(); const d = S.doc, s = d.side, k = Math.min(1, 2048 / d.W); if (!maps3d[s]) return;
-  const col = flattenFace(d, s, '#5b606a', k, S.live), g = maps3d[s].color.getContext('2d'); g.clearRect(0, 0, col.width, col.height); g.drawImage(col, 0, 0); P3.setMaps(maps3d, [s]); }
+function update3dLive() { if (!P3 || !S.doc || !S.live || performance.now() - p3live < 110) return; p3live = performance.now(); const d = S.doc, s = d.side, k = Math.min(1, PERF.max3d / d.W); if (!maps3d[s]) return;
+  /* the map may still have the size of an earlier mode (or document): the live colour is fitted to it */
+  const col = flattenFace(d, s, '#5b606a', k, S.live), c = maps3d[s].color, g = c.getContext('2d'); g.clearRect(0, 0, c.width, c.height); g.drawImage(col, 0, 0, c.width, c.height); P3.setMaps(maps3d, [s]); }
 function wire3dPaint() { const dom = P3.renderer.domElement; if (dom._wired) return; dom._wired = true;
   dom.addEventListener('pointerdown', (e) => { if (!P3.paintMode || e.button !== 0 || !S.doc) return; const hit = P3.pick(e.clientX, e.clientY); if (!hit) return; e.preventDefault(); try { dom.setPointerCapture(e.pointerId); } catch (err) { /* synthetic events */ }
     if (!['brush', 'eraser', 'clone', 'dodge', 'burn', 'smudge'].includes(S.tool.id)) S.setTool('brush'); const h3 = hitToDoc(hit); sideNoAsk(h3.side); p3s = { side: h3.side }; S.tool.down(fakeEv(h3.p, e), h3.p); update3dLive(); });
@@ -487,9 +647,10 @@ function wire3dPaint() { const dom = P3.renderer.domElement; if (dom._wired) ret
   const end = () => { if (!p3s) return; p3s = null; S.tool.up(); maps3d.rev = {}; S.schedule3d(); }; dom.addEventListener('pointerup', end); dom.addEventListener('pointercancel', end); }
 $('#p3paint').onclick = (e) => { if (!P3) return; P3.setPaintMode(!P3.paintMode); e.currentTarget.classList.toggle('on', P3.paintMode); wire3dPaint(); toast(P3.paintMode ? '3D boyama açık: sol tık boyar, sağ tık döndürür.' : '3D boyama kapalı.'); };
 $('#p3render').onclick = async () => { if (!P3) return; const v = await dialog({ title: '3D Render', fields: [{ key: 'size', label: 'Boyut', type: 'select', value: '1920x1080', options: [['1920x1080', 'Full HD — 1920 × 1080'], ['2560x1440', '2K — 2560 × 1440'], ['3840x2160', '4K — 3840 × 2160'], ['2048x2048', 'Kare — 2048 × 2048']] }, { key: 'bg', label: 'Arka plan', type: 'select', value: 'dark', options: [['dark', 'Koyu'], ['light', 'Açık'], ['transparent', 'Saydam (PNG)']] }] }); if (!v) return;
-  const [w, hh] = v.size.split('x').map(Number); const p = await api.dlg.save({ defaultPath: `${S.doc.meta.id}_render.png`, filters: [{ name: 'PNG', extensions: ['png'] }] }); if (!p) return; toast('Render alınıyor…'); await api.fs.write(p, await P3.renderStill(w, hh, v.bg)); toast('Kaydedildi: ' + p.split(/[\\/]/).pop()); };
+  const [w, hh] = v.size.split('x').map(Number); const p = await api.dlg.save({ defaultPath: `${S.doc.meta.id}_render.png`, filters: [{ name: 'PNG', extensions: ['png'] }] }); if (!p) return; toast('Render alınıyor…');
+  try { await api.fs.write(p, await P3.renderStill(w, hh, v.bg)); toast('Kaydedildi: ' + p.split(/[\\/]/).pop()); } catch (err) { toast(`Render alınamadı: ${err.message}`, 4000); } };
 $('#p3video').onclick = async () => { if (!P3) return; const v = await dialog({ title: 'Döner Tabla Videosu', fields: [{ key: 'sec', label: 'Süre (sn)', type: 'range', min: 3, max: 20, value: 6 }, { key: 'size', label: 'Boyut', type: 'select', value: '1920x1080', options: [['1280x720', '720p'], ['1920x1080', '1080p'], ['1080x1080', 'Kare 1080'], ['1080x1920', 'Dikey (telefon) 1080 × 1920']] }, { key: 'fps', label: 'Kare hızı', type: 'select', value: '30', options: [['30', '30 fps'], ['60', '60 fps']] }, { key: 'bg', label: 'Arka plan', type: 'select', value: 'dark', options: [['dark', 'Koyu'], ['light', 'Açık']] }] }); if (!v) return;
-  const [w, hh] = v.size.split('x').map(Number); toast('Video kaydediliyor… (' + v.sec + ' sn)', v.sec * 1000 + 2000); try { const out = await P3.recordTurntable({ seconds: +v.sec, w, h: hh, fps: +v.fps, bg: v.bg }); const p = await api.dlg.save({ defaultPath: `${S.doc.meta.id}_doner_tabla.${out.ext}`, filters: [{ name: out.ext.toUpperCase(), extensions: [out.ext] }] }); if (p) { await api.fs.write(p, out.buf); toast('Kaydedildi: ' + p.split(/[\\/]/).pop()); } } catch (err) { toast('Video alınamadı: ' + err.message, 4000); } };
+  const [w, hh] = v.size.split('x').map(Number); toast(`Video kaydediliyor… (${v.sec} sn)`, v.sec * 1000 + 12000); try { const out = await P3.recordTurntable({ seconds: +v.sec, w, h: hh, fps: +v.fps, bg: v.bg }); const p = await api.dlg.save({ defaultPath: `${S.doc.meta.id}_doner_tabla.${out.ext}`, filters: [{ name: out.ext.toUpperCase(), extensions: [out.ext] }] }); if (p) { await api.fs.write(p, out.buf); toast('Kaydedildi: ' + p.split(/[\\/]/).pop()); } } catch (err) { toast(err && err.message === 'WebGL yok' ? '3D önizleme bu bilgisayarda açılamıyor (WebGL yok).' : 'Video alınamadı: ' + err.message, err && err.message === 'WebGL yok' ? 5000 : 4000); } };
 $('#btn3d').onclick = () => toggle3d(); $('#p3close').onclick = () => toggle3d(false); $('#p3reset').onclick = () => P3 && P3.reset(); $('#p3fps').onclick = () => P3 && P3.fps(); $('#p3env').onchange = (e) => P3 && P3.setEnv(e.target.value);
 { const box = $('#preview3d'), head = $('.p3-head', box), rz = $('.p3-resize', box); let drag = null;
   head.addEventListener('pointerdown', (e) => { if (e.target.closest('button,select')) return; const r = box.getBoundingClientRect(), pr = box.parentElement.getBoundingClientRect(); drag = { mode: 'move', x: e.clientX, y: e.clientY, l: r.left - pr.left, t: r.top - pr.top }; head.setPointerCapture(e.pointerId); });
@@ -498,37 +659,65 @@ $('#btn3d').onclick = () => toggle3d(); $('#p3close').onclick = () => toggle3d(f
   head.addEventListener('pointermove', mv); rz.addEventListener('pointermove', mv); head.addEventListener('pointerup', () => drag = null); rz.addEventListener('pointerup', () => drag = null); }
 
 // ---------- files ----------
-async function saveProject(as, forcePath) { const d = S.doc; if (S.float) S.commitFloat('Taşı'); let p = forcePath || d.path; if (!forcePath && (as || !p)) { p = await api.dlg.save({ defaultPath: `${d.meta.id}_skin.kskin`, filters: [{ name: 'Kontra Skin projesi', extensions: ['kskin'] }] }); if (!p) return false; }
-  toast('Kaydediliyor…', 8000); syncMirror(); const json = await serialize(d, { fg: S.fg, bg: S.bg, guides: d.guides || null, mirrorLink: d.mirrorLink ? { from: d.mirrorLink.from, to: d.mirrorLink.to } : null }); await api.fs.write(p, await api.gz.pack(json)); d.path = p; d.dirty = false; updateTitle(); addRecent(p); if (!SELFTEST) clearAutosave(); toast('Kaydedildi: ' + p.split(/[\\/]/).pop()); return true; }
-async function openProject(p) { try { toast('Açılıyor…', 8000); const json = await api.gz.unpack(await api.fs.read(p)); const pj = JSON.parse(json); const meta = pj.gun === 'custom' ? pj.meta : await api.guns.meta(pj.gun); const { doc, extra } = await deserialize(json, meta, await api.guns.dir()); doc.path = p; doc.edits = { L: 1, R: 1 }; if (extra.guides) doc.guides = extra.guides; if (extra.mirrorLink) doc.mirrorLink = { ...extra.mirrorLink }; setDoc(doc); if (extra.fg) S.setFg(extra.fg); addRecent(p); toast('Açıldı: ' + p.split(/[\\/]/).pop()); }
-  catch (e) { console.error(e); toast('Açılamadı: ' + e.message, 4000); } }
+async function saveProject(as, forcePath) { const d = S.doc; if (S.float) S.commitFloat('Taşı');
+  // the file on disk is full resolution but the open copy was scaled down (Hafif mode): never overwrite it silently
+  if (!as && !forcePath && d.path && d.fullResSource) { const v = await dialog({ title: 'Tam çözünürlüklü proje', ok: 'Devam', cancel: 'Vazgeç', fields: [
+      { type: 'info', label: 'Bu proje dosyası tam çözünürlükte kaydedilmişti; açık belge onun küçültülmüş hâli. Üstüne yazarsan dosyadaki ayrıntı kalıcı olarak azalır. Önerilen: farklı bir adla kaydet.' },
+      { key: 'over', label: 'Yine de aynı dosyanın üstüne yaz', type: 'check', value: false }] }); if (!v) return false; if (!v.over) as = true; }
+  // Save As starts at the current file (a scaled-down copy of a full-resolution file: at a new name beside it, old name + _hafif); a plain image is offered under its own name (not "custom_skin" for every image)
+  let p = forcePath || d.path; if (!forcePath && (as || !p)) { p = await api.dlg.save({ defaultPath: d.path && d.fullResSource ? d.path.replace(/(\.kskin)?$/i, '_hafif.kskin') : d.path || (d.meta.custom ? `${fileSafe(d.meta.name)}.kskin` : `${d.meta.id}_skin.kskin`), filters: [{ name: 'Kontra Skin projesi', extensions: ['kskin'] }] }); if (!p) return false;
+    /* Save As picked the full-resolution file itself: the same question as for Ctrl+S */
+    const same = (a, b) => String(a).replace(/\//g, '\\').toLowerCase() === String(b).replace(/\//g, '\\').toLowerCase();
+    if (d.path && d.fullResSource && same(p, d.path) && !(await confirmBox('Tam çözünürlüklü proje', 'Seçtiğin dosya tam çözünürlükte kaydedilmiş projenin kendisi; açık belge onun küçültülmüş hâli. Üstüne yazarsan dosyadaki ayrıntı kalıcı olarak azalır. Yine de üstüne yazılsın mı?', 'Üstüne yaz'))) return false; }
+  toast('Kaydediliyor…', 8000); syncMirror(); const c0 = d.changes || 0;
+  try { const json = await serialize(d, { fg: S.fg, bg: S.bg, guides: d.guides || null, mirrorLink: d.mirrorLink ? { from: d.mirrorLink.from, to: d.mirrorLink.to } : null }); await api.fs.write(p, await api.gz.pack(json)); }
+  catch (e) { console.error(e); toast(`Kaydedilemedi: ${e.message}`, 6000); return false; }
+  /* an edit made while the file was being written is not in it: the document stays unsaved (and its autosave is kept) */
+  d.path = p; d.fileRes = d.minRes = d.res || 1; d.dirty = (d.changes || 0) !== c0; d.fullResSource = false; updateTitle(); addRecent(p); if (!SELFTEST && !d.dirty) clearAutosave().catch(e => api.log('autosave', e && e.message)); toast('Kaydedildi: ' + p.split(/[\\/]/).pop()); return true; }
+// a name usable as a Windows file name
+const fileSafe = (s) => String(s || 'Adsız').replace(/[\\/:*?"<>|]/g, '_');
+// the weapon template of a project; one that is not installed (e.g. a set the public build leaves out) gets a clear message instead of the raw IPC error
+async function gunMeta(id) { try { return await api.guns.meta(id); } catch (e) { api.log('guns.meta', id, e && e.message); const err = new Error(`"${id}" silah şablonu bu sürümde yüklü değil.`); err.noTemplate = true; throw err; } }
+async function openProject(p) { try { toast('Açılıyor…', 8000); const json = await api.gz.unpack(await api.fs.read(p)); const pj = JSON.parse(json); const meta = pj.gun === 'custom' ? pj.meta : await gunMeta(pj.gun); const { doc, extra } = await deserialize(json, meta, await api.guns.dir()); doc.path = p; doc.edits = { L: 1, R: 1 }; applyExtra(doc, extra); doc.fileRes = fileResOf(extra, doc); doc.minRes = Math.min(doc.fileRes, doc.res ?? 1); doc.fullResSource = fullResOf(doc); setDoc(doc); if (extra.fg) S.setFg(extra.fg); if (extra.bg) S.setBg(extra.bg); addRecent(p);
+    if (extra._scale < 1) toast('Bu proje tam çözünürlükte kaydedilmiş. Hafif modda yarım çözünürlükte açıldı; dosyadaki ayrıntıyı korumak için Farklı Kaydet kullan.', 8000);
+    else if (extra._scale > 1) toast('Bu proje Hafif modda (yarım çözünürlük) kaydedilmiş; tam boyuta büyütülerek açıldı.', 6000);
+    else toast('Açıldı: ' + p.split(/[\\/]/).pop()); }
+  catch (e) { console.error(e); toast('Açılamadı: ' + e.message, e && e.noTemplate ? 8000 : 4000); } }
 function addRecent(p) { S.recent = [p, ...(S.recent || []).filter(x => x !== p)].slice(0, 8); saveSettings(); }
 async function exportMaps(dirArg) {
   const d = S.doc; if (S.float) S.commitFloat('Taşı'); if (!dirArg) await offerMirror('export'); const dir = dirArg || await api.dlg.dir({ title: 'Dokuların kaydedileceği klasörü seç' }); if (!dir) return; toast('Dışa aktarılıyor…', 20000);
   const base = dir.replace(/[\\/]+$/, '') + '\\'; const SN = { L: 'SOL', R: 'SAG' };
-  for (const s of ['L', 'R']) { const col = flattenFace(d, s), mm = materialMaps(d, s);
+  // maps are always written at the template's full size; a Hafif mode (half size) document is scaled up layer by layer
+  const k = d.meta.custom ? 1 : d.meta.W / d.W;
+  // a file that cannot be written (read-only folder, open in another program, disk full) is reported instead of failing silently
+  try {
+  for (const s of ['L', 'R']) { const col = fullSize(flattenFace(d, s, '#5b606a', k), d), m0 = materialMaps(d, s, k), mm = { mtl: fullSize(m0.mtl, d), hei: fullSize(m0.hei, d), emi: fullSize(m0.emi, d) };
     await api.fs.write(base + `skin_${SN[s]}.png`, await canvasToPngBytes(col)); await api.fs.write(base + `mtl_${SN[s]}.png`, await canvasToPngBytes(mm.mtl));
     await api.fs.write(base + `yukseklik_${SN[s]}.png`, await canvasToPngBytes(mm.hei)); await api.fs.write(base + `isima_${SN[s]}.png`, await canvasToPngBytes(mm.emi));
     await api.fs.write(base + `skin_bulanik_${SN[s]}.png`, await canvasToPngBytes(blurMap(col, d.tpl[s].mask, 16))); }
   // Blender script + the model as OBJ, so the folder works on its own
   const m = d.meta; let py = await api.app.text('blender/skin_uygula.py');
-  py = py.replaceAll('__GUN_NAME__', m.name).replaceAll('__ID__', m.id.toUpperCase()).replace('__MODEL__', `weapon_${m.id}.obj`).replace('__U_Z__', `(${m.z[0]}, ${m.z[1]})`).replace('__V_Y__', `(${m.y[0]}, ${m.y[1]})`).replace('__ASPECT__', (d.H / d.W).toFixed(4));
-  await api.fs.writeText(base + 'blender_uygula.py', py); await api.fs.writeText(base + `weapon_${m.id}.obj`, objText(await api.guns.model(m.id))); await api.fs.writeText(base + 'bilgi.json', JSON.stringify({ ...m, app: 'Kontra Skin Studio', exported: new Date().toISOString() }, null, 2));
+  py = py.replaceAll('__GUN_NAME__', m.name).replaceAll('__ID__', m.id.toUpperCase()).replace('__MODEL__', `weapon_${m.id}.obj`).replace('__U_Z__', `(${m.z[0]}, ${m.z[1]})`).replace('__V_Y__', `(${m.y[0]}, ${m.y[1]})`).replace('__ASPECT__', (m.H / m.W).toFixed(4));
+  await api.fs.writeText(base + 'blender_uygula.py', py); await api.fs.writeText(base + `weapon_${m.id}.obj`, objText(await api.guns.model(m.id))); await api.fs.writeText(base + 'bilgi.json', JSON.stringify({ ...m, app: 'Iris', exported: new Date().toISOString() }, null, 2));
+  } catch (e) { console.error(e); toast(`Dışa aktarılamadı: ${e.message}`, 6000); return; }
   toast('Dışa aktarıldı → ' + dir, 4000); if (!dirArg) api.shell.open(dir);
 }
 function objText(buf) { const dv = new DataView(buf), nv = dv.getUint32(0, true), ni = dv.getUint32(4, true); let o = 12; const P = new Float32Array(buf, o, nv * 3); o += nv * 12; const N = new Int8Array(buf, o, nv * 3); o += nv * 3; o += (4 - (nv * 3) % 4) % 4; const I = new Uint32Array(buf.slice(o, o + ni * 4));
   const out = ['# Iris export (Valve CS2 weapon geometry)']; for (let i = 0; i < nv; i++) out.push(`v ${P[i * 3].toFixed(5)} ${P[i * 3 + 1].toFixed(5)} ${P[i * 3 + 2].toFixed(5)}`); for (let i = 0; i < nv; i++) out.push(`vn ${(N[i * 3] / 127).toFixed(4)} ${(N[i * 3 + 1] / 127).toFixed(4)} ${(N[i * 3 + 2] / 127).toFixed(4)}`);
   for (let i = 0; i < ni; i += 3) out.push(`f ${I[i] + 1}//${I[i] + 1} ${I[i + 1] + 1}//${I[i + 1] + 1} ${I[i + 2] + 1}//${I[i + 2] + 1}`); return out.join('\n'); }
-function blurMap(col, mask, B) { const W = col.width, H = col.height, w = Math.ceil(W / B), hh = Math.ceil(H / B); const t = canvas(W, H), tg = t.getContext('2d'); tg.drawImage(col, 0, 0); tg.globalCompositeOperation = 'destination-in'; tg.drawImage(mask, 0, 0);
+function blurMap(col, mask, B) { const W = col.width, H = col.height, w = Math.ceil(W / B), hh = Math.ceil(H / B); const t = canvas(W, H), tg = t.getContext('2d'); tg.drawImage(col, 0, 0); tg.globalCompositeOperation = 'destination-in'; tg.drawImage(mask, 0, 0, W, H);
   const s = canvas(w, hh), sg = s.getContext('2d', { willReadFrequently: true }); sg.imageSmoothingQuality = 'high'; sg.drawImage(t, 0, 0, w, hh); const id = sg.getImageData(0, 0, w, hh), p = id.data;
   for (let pass = 0; pass < 40; pass++) { let any = false; const q = new Uint8ClampedArray(p); for (let y = 0; y < hh; y++) for (let x = 0; x < w; x++) { const i = (y * w + x) * 4; if (q[i + 3] > 40) continue; let r = 0, g = 0, b = 0, n = 0; for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const xx = x + dx, yy = y + dy; if (xx < 0 || yy < 0 || xx >= w || yy >= hh) continue; const j = (yy * w + xx) * 4; if (q[j + 3] > 40) { r += q[j]; g += q[j + 1]; b += q[j + 2]; n++; } } if (n) { p[i] = r / n; p[i + 1] = g / n; p[i + 2] = b / n; p[i + 3] = 255; any = true; } } if (!any) break; }
   for (let i = 3; i < p.length; i += 4) p[i] = 255; sg.putImageData(id, 0, 0); return s; }
-async function requestClose() { if (S.doc && S.doc.dirty) { const r = await api.dlg.ask({ type: 'question', buttons: ['Kaydet', 'Kaydetme', 'İptal'].map(tr), defaultId: 0, cancelId: 2, title: 'Iris', message: tr('Değişiklikler kaydedilsin mi?') }); if (r === 2) return; if (r === 0 && !(await saveProject(false))) return; } if (!SELFTEST) await clearAutosave(); api.win.close(); }
+async function requestClose() { if (S.doc && S.doc.dirty) { const r = await api.dlg.ask({ type: 'question', buttons: ['Kaydet', 'Kaydetme', 'İptal'].map(tr), defaultId: 0, cancelId: 2, title: 'Iris', message: tr('Değişiklikler kaydedilsin mi?') }); if (r === 2) return; if (r === 0 && !(await saveProject(false))) return; }
+  /* an unanswered recovery question keeps its backup; settings still waiting in the debounce are written before the window goes */
+  if (!SELFTEST && !S.recoveryPending) await clearAutosave().catch(e => api.log('autosave', e && e.message)); await flushSettings(); api.win.close(); }
 
 // ---------- home / documents ----------
 let GUNS = [];
 async function showHome() {
-  $('#editor').hidden = true; $('#home').hidden = false; if (P3) toggle3d(false); S.doc = null; updateTitle();
+  /* the closed document's history, canvases and 3D maps are released (the largest avoidable memory on the home screen) */
+  $('#editor').hidden = true; $('#home').hidden = false; toggle3d(false); if (S.doc) { dropDocState(); delete maps3d.L; delete maps3d.R; maps3d.rev = {}; } S.doc = null; updateTitle();
   if (!GUNS.length) GUNS = await api.guns.list(); const dir = await api.guns.dir(); const q = ($('#gunSearch').value || '').toLowerCase();
   const grid = $('#gunGrid'); grid.innerHTML = ''; const cats = ['Tüfek', 'Keskin Nişancı', 'Tabanca', 'Hafif Makineli', 'Pompalı', 'Ağır Makineli', 'Bıçak', 'Diğer'];
   // one block per template set: CS2 first, then each extra set (e.g. CB Models 2026) under its own heading
@@ -536,14 +725,19 @@ async function showHome() {
   for (const st of sets) { const inSet = GUNS.filter(g => (g.set || '') === st); if (st) { const sn = (inSet[0] && inSet[0].setName) || st; if (inSet.some(g => !q || g.name.toLowerCase().includes(q) || g.id.includes(q))) grid.append(h('div', { class: 'set-title', 'data-noi18n': '' }, sn)); }
   for (const c of cats) { const list = inSet.filter(g => g.category === c && (!q || g.name.toLowerCase().includes(q) || g.id.includes(q))); if (!list.length) continue;
     grid.append(h('div', { class: 'cat-title' }, c), h('div', { class: 'cat-grid' }, list.map(g => h('div', { class: 'gun-card', onclick: () => newDoc(g.id) }, h('div', { class: 'im' }, h('img', { src: fileUrl(`${dir}/${g.id}/thumb.png`), loading: 'lazy' })), h('b', {}, g.name), h('small', {}, `${g.W} × ${g.H} px · iki yüz`))))); } }
-  const rc = $('#recent'); rc.innerHTML = ''; if ((S.recent || []).length) { rc.append(h('span', { style: 'color:#9a9ea8;margin-right:4px' }, 'Son projeler:')); for (const p of S.recent) rc.append(h('span', { class: 'rc', title: p, onclick: () => openProject(p) }, p.split(/[\\/]/).pop())); }
+  const rc = $('#recent'); rc.innerHTML = ''; if ((S.recent || []).length) { rc.append(h('span', { style: 'color:var(--dim);margin-right:4px' }, 'Son projeler:')); for (const p of S.recent) rc.append(h('span', { class: 'rc', title: p, 'data-noi18n': '', onclick: () => openProject(p) }, p.split(/[\\/]/).pop())); }
 }
 $('#gunSearch').oninput = () => showHome(); $('#homeOpen').onclick = () => S.cmd('open'); $('#homeNewImage').onclick = () => S.cmd('newImage');
 async function newDoc(id) { toast('Şablon yükleniyor…', 6000); const meta = await api.guns.meta(id); const doc = new Doc(meta, await api.guns.dir()); await doc.loadTemplates(); doc.initBlank(); setDoc(doc); toast(`${meta.name} hazır. İpucu: W ile silahın bir parçasına tıkla.`, 3500); }
+// the document name in the status bar (and on the tab of a plain image): a name the user typed or a file name is never translated
+function showDocName(d) { const own = !!d.meta.custom && d.meta.name !== 'Adsız', nm = () => h('span', own ? { 'data-noi18n': '' } : {}, d.meta.name);
+  $('#stDoc').replaceChildren(nm(), ` · ${d.W} × ${d.H} px`); if (d.meta.custom) $('#docName').replaceChildren(nm(), `  ·  ${d.W} × ${d.H} px`); else $('#docName').textContent = ''; }
+// what belongs to the closed document goes with it: a stroke in progress, undo history, float, mask editing, multi-selection, the stroke scratch canvases
+function dropDocState() { if (S.tool && S.tool.abort) S.tool.abort(); S.hist.clear(); S.float = null; S.live = null; S.maskEdit = false; S.multi = null; S.guideDrag = null; clearTimeout(mirrorTimer); Stroke.release(); }
 function setDoc(doc) {
-  S.doc = doc; S.hist.clear(); S.float = null; S.live = null; S.faceRev = { L: 1, R: 1 }; $('#home').hidden = true; $('#editor').hidden = false;
-  $$('.side-tab').forEach(b => b.classList.toggle('on', b.dataset.side === doc.side)); $('#stDoc').textContent = `${doc.meta.name} · ${doc.W} × ${doc.H} px`;
-  $('#editor').classList.toggle('custom', !!doc.meta.custom); refreshSideTabs(); $('#docName').textContent = doc.meta.custom ? `${doc.meta.name}  ·  ${doc.W} × ${doc.H} px` : '';
+  dropDocState(); S.doc = doc; S.faceRev = { L: 1, R: 1 }; $('#home').hidden = true; $('#editor').hidden = false;
+  $$('.side-tab').forEach(b => b.classList.toggle('on', b.dataset.side === doc.side)); showDocName(doc);
+  $('#editor').classList.toggle('custom', !!doc.meta.custom); refreshSideTabs(); if (S.tool && S.tool.id === 'transform') S.setTool(S.prevTool || 'move');
   if (doc.meta.custom) { if (P3 && !$('#preview3d').hidden) toggle3d(false); if (S.opts.wand.mode === 'part') S.opts.wand.mode = 'color'; if (S.opts.bucket.target === 'part') S.opts.bucket.target = 'color'; buildOptions(S); }
   for (const [id, k] of [['#vLines', 'lines'], ['#vShade', 'shade'], ['#vParts', 'parts'], ['#vDim', 'dim']]) $(id).checked = !!S.view.opts[k];
   requestAnimationFrame(() => { S.view.resize(); S.view.fit(); }); buildLayers(S); buildHistory(S); updateTitle(); if (P3 && !$('#preview3d').hidden) toggle3d(true);
@@ -590,7 +784,7 @@ function nameParts(st, side, keep, cat = '') {
 }// where the stock starts on guns whose stock is one mesh with the body (fraction of the gun length from the muzzle)
 const STOCK_CUT = { awp: 83, ak47: 73, ssg08: 74, scar20: 76, g3sg1: 77, galilar: 72, m4a4: 75, m4a1_silencer: 78, famas: 70, aug: 72, sg556: 74, nova: 70, xm1014: 72, mag7: 75, sawedoff: 70, mp5sd: 76, ump45: 74, bizon: 74, mp7: 70, mp9: 74, p90: 72, mac10: 80, m249: 76, negev: 74 };
 async function splitByParts() {
-  const d = S.doc, f = d.face, L = d.layer; if (d.meta.custom) { toast('Parçalara ayırma silah skinlerinde çalışır.'); return; } if (!L || L.locked) { toast('Katman kilitli.'); return; } if (L.text) { toast('Metin katmanı: önce Rasterleştir.'); return; }
+  const d = S.doc, f = d.face, L = d.layer; if (d.meta.custom) { toast('Parçalara ayırma silah skinlerinde çalışır.'); return; } if (!L || L.locked) { toast('Katman kilitli.'); return; } if (!isPixel(L)) { toast('Bu işlem piksel katmanları için.'); return; } if (L.text) { toast('Metin katmanı: önce Rasterleştir.'); return; }
   if (S.float) S.commitFloat('Taşı'); const st = partStats(d, d.side); const minN = st.total * 0.003, bigCount = st.parts.filter(p => p.n >= minN).length, pistolCat = d.meta.category === 'Tabanca', knifeCat = d.meta.category === 'Bıçak';
   const v = await dialog({ title: 'Silah Parçalarına Ayır — ' + L.name, width: 560, fields: [
     { type: 'info', label: `"${L.name}" katmanı silahın parçalarına göre ayrı katmanlara bölünecek (ör. Dipçik, Gövde, Namlu, Şarjör). Her parça kendi katmanında olur; renk, desen, malzeme ve efektleri ayrı ayrı verebilirsin. Bu yüzde ${st.parts.length} parça bulundu.` },
@@ -627,21 +821,34 @@ S.splitByParts = splitByParts; S.partStats = partStats; S.nameParts = nameParts;
 // ---------- autosave & crash recovery ----------
 const AUTOSAVE_EVERY = 3 * 60 * 1000; let lastAutoKey = '', lastAutoAt = 0, autosaving = false;
 const autoPaths = async () => { const u = (await api.user.path()) + '\\autosave'; return { file: u + '\\son_calisma.kskin', info: 'autosave.json' }; };
-async function autosaveNow() { const d = S.doc; if (!d || autosaving || S.live || S.float) return; autosaving = true;
-  try { const p = await autoPaths(), json = await serialize(d, { fg: S.fg, bg: S.bg, guides: d.guides || null, autosave: true, mirrorLink: d.mirrorLink ? { from: d.mirrorLink.from, to: d.mirrorLink.to } : null }); await api.fs.write(p.file, await api.gz.pack(json));
+// S.autosaveHold: a backup that could not be recovered (template missing) and not be copied stays untouched this session
+async function autosaveNow() { const d = S.doc; if (!d || autosaving || S.live || S.float || S.autosaveHold) return; autosaving = true;
+  try { const p = await autoPaths(), json = await serialize(d, { fg: S.fg, bg: S.bg, guides: d.guides || null, autosave: true, fullResSource: !!d.fullResSource, fileRes: d.fileRes || null, minRes: d.minRes ?? null, mirrorLink: d.mirrorLink ? { from: d.mirrorLink.from, to: d.mirrorLink.to } : null }); await api.fs.write(p.file, await api.gz.pack(json));
     await api.user.writeJson(p.info, { time: Date.now(), name: d.path ? d.path.split(/[\\/]/).pop() : (d.meta.custom ? d.meta.name : d.meta.name + ' skin'), path: d.path || null }); lastAutoAt = Date.now(); } catch (e) { api.log('autosave', e.message); } finally { autosaving = false; } }
-async function clearAutosave() { const p = await autoPaths(); await api.fs.del(p.file); await api.user.writeJson(p.info, null); lastAutoKey = ''; }
+async function clearAutosave() { if (S.autosaveHold) return; const p = await autoPaths(); await api.fs.del(p.file); await api.user.writeJson(p.info, null); lastAutoKey = ''; }
 setInterval(() => { if (SELFTEST || !S.doc || !S.doc.dirty || Date.now() - lastAutoAt < AUTOSAVE_EVERY) return; const key = S.hist.pos + ':' + S.faceRev.L + ':' + S.faceRev.R; if (key === lastAutoKey) return; lastAutoKey = key;
   (window.requestIdleCallback || setTimeout)(() => autosaveNow(), { timeout: 2000 }); }, 20000);
 async function offerRecovery() { const p = await autoPaths(), info = await api.user.readJson(p.info, null); if (!info || !(await api.fs.exists(p.file))) return;
-  const mins = Math.max(1, Math.round((Date.now() - info.time) / 60000)); const ok = await dialog({ title: 'Kaydedilmemiş çalışma bulundu', ok: 'Kurtar', cancel: 'Sil', fields: [{ type: 'info', label: `Uygulama son kapanışta düzgün kapanmamış. "${info.name}" çalışmasının ${mins} dakika önceki otomatik yedeği var. Kurtarılsın mı?` }] });
-  if (!ok) { await clearAutosave(); return; } try { const json = await api.gz.unpack(await api.fs.read(p.file)), pj = JSON.parse(json), meta = pj.gun === 'custom' ? pj.meta : await api.guns.meta(pj.gun); const { doc, extra } = await deserialize(json, meta, await api.guns.dir());
-    doc.path = info.path; doc.dirty = true; doc.edits = { L: 1, R: 1 }; if (extra.guides) doc.guides = extra.guides; if (extra.mirrorLink) doc.mirrorLink = { ...extra.mirrorLink }; setDoc(doc); doc.dirty = true; updateTitle(); toast('Çalışma kurtarıldı. Ctrl+S ile kaydetmeyi unutma.', 4000); } catch (e) { toast('Kurtarılamadı: ' + e.message, 4000); } }
+  const mins = Math.max(1, Math.round((Date.now() - info.time) / 60000)); S.recoveryPending = true; let ok;
+  try { ok = await dialog({ title: 'Kaydedilmemiş çalışma bulundu', ok: 'Kurtar', cancel: 'Sil', fields: [{ type: 'info', label: `Uygulama son kapanışta düzgün kapanmamış. "${info.name}" çalışmasının ${mins} dakika önceki otomatik yedeği var. Kurtarılsın mı?` }] });
+    // Esc or a click beside the box also answers null: the only copy of the work is deleted only after a second, explicit yes
+    if (!ok) { if (await confirmBox('Yedeği sil', 'Otomatik yedek kalıcı olarak silinsin mi? Silmezsen bir sonraki açılışta yine sorulur.', 'Sil')) await clearAutosave(); return; } } finally { S.recoveryPending = false; }
+  let raw = null, gun = null;
+  try { raw = await api.fs.read(p.file); const json = await api.gz.unpack(raw), pj = JSON.parse(json); gun = pj.gun; const meta = pj.gun === 'custom' ? pj.meta : await gunMeta(pj.gun); const { doc, extra } = await deserialize(json, meta, await api.guns.dir());
+    /* the resolution of the file at info.path (autosaves before fileRes: the old full-resolution flag, else the backup's own resolution); the content went through the backup's resolution too */
+    const bres = fileResOf(extra, doc); doc.path = info.path; doc.dirty = true; doc.edits = { L: 1, R: 1 }; applyExtra(doc, extra); doc.fileRes = typeof extra.fileRes === 'number' ? extra.fileRes : (extra.fullResSource || extra._scale < 1) ? 1 : bres;
+    doc.minRes = Math.min(typeof extra.minRes === 'number' ? extra.minRes : bres, bres, doc.res ?? 1); doc.fullResSource = fullResOf(doc); setDoc(doc); doc.dirty = true; if (extra.fg) S.setFg(extra.fg); if (extra.bg) S.setBg(extra.bg); updateTitle(); toast('Çalışma kurtarıldı. Ctrl+S ile kaydetmeyi unutma.', 4000); }
+  catch (e) { if (!(e && e.noTemplate && raw)) { toast('Kurtarılamadı: ' + e.message, 4000); return; }
+    // the weapon template is not installed: the backup is never deleted. It is kept as a project file of its own (listed under Son projeler, opens once the template is back),
+    // so autosave goes on as usual; if that copy cannot be written, the backup stays where it is and nothing overwrites or deletes it this session
+    const dir = p.file.replace(/[\\/][^\\/]+$/, ''), keep = `${dir}\\${fileSafe(gun)}_yedek_${Date.now()}.kskin`;
+    try { await api.fs.write(keep, raw); addRecent(keep); await clearAutosave(); if (!S.doc && !$('#home').hidden) showHome(); toast(`Kurtarılamadı: ${e.message} Yedek bir proje dosyası olarak saklandı (Son projeler listesinde); şablon yüklenince oradan açabilirsin.`, 10000); }
+    catch (e2) { api.log('recovery keep', e2 && e2.message); S.recoveryPending = true; S.autosaveHold = true; toast(`Kurtarılamadı: ${e.message} Yedek silinmedi; bir sonraki açılışta yine sorulur.`, 10000); } } }
 // ---------- updates ----------
 api.onUpdate((u) => { const st = $('#stUpdate'); if (!st) return;
   if (u.state === 'available') { st.textContent = `Güncelleme indiriliyor (v${u.version})…`; st.hidden = false; }
   else if (u.state === 'progress') { st.textContent = `Güncelleme indiriliyor… %${u.percent}`; st.hidden = false; }
-  else if (u.state === 'ready') { st.innerHTML = ''; st.append(h('span', {}, `Yeni sürüm hazır (v${u.version}) ` ), h('button', { class: 'btn small accent', onclick: async () => { if (S.doc && S.doc.dirty && !(await saveProject(false))) return; api.update.install(); } }, 'Yeniden başlat ve güncelle')); st.hidden = false; }
+  else if (u.state === 'ready') { st.innerHTML = ''; st.append(h('span', {}, `Yeni sürüm hazır (v${u.version}) ` ), h('button', { class: 'btn small accent', onclick: async () => { if (S.doc && S.doc.dirty && !(await saveProject(false))) return; await flushSettings(); api.update.install(); } }, 'Yeniden başlat ve güncelle')); st.hidden = false; }
   else if (u.state === 'error' && S.manualUpdate) { toast('Güncelleme denetlenemedi: ' + u.message, 4000); S.manualUpdate = false; }
   else if (u.state === 'none' && S.manualUpdate) { toast('En son sürümü kullanıyorsun.'); S.manualUpdate = false; } });
 // ---------- shortcut customisation ----------
@@ -653,16 +860,19 @@ const CMD_KEYS = [['new', 'Yeni skin', 'CmdOrCtrl+N'], ['newImage', 'Yeni boş r
 const accelFromEvent = (e) => { const k = e.key.length === 1 ? e.key.toUpperCase() : ({ ArrowUp: 'Up', ArrowDown: 'Down', ArrowLeft: 'Left', ArrowRight: 'Right', ' ': 'Space' }[e.key] || e.key); if (['Control', 'Shift', 'Alt', 'Meta'].includes(k)) return null; return [e.ctrlKey || e.metaKey ? 'CmdOrCtrl' : '', e.altKey ? 'Alt' : '', e.shiftKey ? 'Shift' : '', k].filter(Boolean).join('+'); };
 const pretty = (a) => (a || '—').replace('CmdOrCtrl', 'Ctrl');
 async function keymapDialog() { const km = JSON.parse(JSON.stringify(S.keymap || { tools: {}, cmds: {} })); const body = h('div', { style: 'display:grid;grid-template-columns:1fr 1fr;gap:18px' });
-  const capture = (btn, onKey) => { btn.onclick = () => { btn.textContent = 'Tuşa bas…'; const k = (e) => { e.preventDefault(); e.stopPropagation(); if (e.key === 'Escape') { onKey(undefined); } else { const a = onKey(e); if (a === false) return; } document.removeEventListener('keydown', k, true); }; document.addEventListener('keydown', k, true); }; };
+  // only one button listens at a time, and the listener never outlives the dialog (it would swallow the next key in the app)
+  let stopCap = null; const capture = (btn, onKey) => { btn.onclick = () => { if (stopCap) stopCap(true); btn.textContent = 'Tuşa bas…'; const stop = (reset) => { window.removeEventListener('keydown', k, true); if (stopCap === stop) stopCap = null; if (reset) onKey(undefined); };
+    /* on window in the capture phase: it runs before the dialog's own key handler, so Esc cancels only this capture, not the whole dialog */
+    const k = (e) => { e.preventDefault(); e.stopImmediatePropagation(); if (e.key === 'Escape') { onKey(undefined); } else { const a = onKey(e); if (a === false) return; } stop(false); }; stopCap = stop; window.addEventListener('keydown', k, true); }; };
   const toolBox = h('div', {}, h('b', {}, 'Araçlar (tek tuş)')), cmdBox = h('div', {}, h('b', {}, 'Komutlar'));
   for (const t of Object.values(S.tools)) { if (t.hidden) continue; const cur = km.tools[t.id] ?? t.key ?? ''; const b = h('button', { class: 'btn small', style: 'min-width:70px' }, cur || '—');
-    capture(b, (e) => { if (!e) { b.textContent = cur || '—'; return; } if (e.key.length !== 1 || e.ctrlKey || e.altKey) return false; km.tools[t.id] = e.key.toUpperCase(); b.textContent = km.tools[t.id]; });
+    capture(b, (e) => { if (!e) { b.textContent = (km.tools[t.id] ?? cur) || '—'; return; } if (e.key.length !== 1 || e.ctrlKey || e.altKey) return false; km.tools[t.id] = (e.key === 'ı' || e.key === 'İ' ? 'i' : e.key).toUpperCase(); b.textContent = km.tools[t.id]; });
     toolBox.append(h('div', { class: 'row two', style: 'grid-template-columns:1fr 80px' }, h('label', {}, t.name), b)); }
   for (const [c, label, def] of CMD_KEYS) { const cur = c in km.cmds ? km.cmds[c] : def; const b = h('button', { class: 'btn small', style: 'min-width:130px' }, pretty(cur));
-    capture(b, (e) => { if (!e) { b.textContent = pretty(cur); return; } const a = accelFromEvent(e); if (!a) return false; km.cmds[c] = a; b.textContent = pretty(a); });
+    capture(b, (e) => { if (!e) { b.textContent = pretty(c in km.cmds ? km.cmds[c] : cur); return; } const a = accelFromEvent(e); if (!a) return false; km.cmds[c] = a; b.textContent = pretty(a); });
     cmdBox.append(h('div', { class: 'row two', style: 'grid-template-columns:1fr 140px' }, h('label', {}, label), b)); }
   body.append(toolBox, cmdBox);
-  const v = await dialog({ title: 'Kısayolları Özelleştir', width: 760, body, fields: [{ type: 'info', label: 'Bir düğmeye tıkla, sonra yeni tuşa bas (Esc: vazgeç). Araçlar tek harf, komutlar Ctrl / Shift / Alt ile olabilir.' }, { key: 'reset', label: 'Hepsini varsayılana döndür', type: 'check', value: false }] }); if (!v) return;
+  const v = await dialog({ title: 'Kısayolları Özelleştir', width: 760, body, fields: [{ type: 'info', label: 'Bir düğmeye tıkla, sonra yeni tuşa bas (Esc: vazgeç). Araçlar tek harf, komutlar Ctrl / Shift / Alt ile olabilir.' }, { key: 'reset', label: 'Hepsini varsayılana döndür', type: 'check', value: false }] }); if (stopCap) stopCap(false); if (!v) return;
   S.keymap = v.reset ? { tools: {}, cmds: {} } : km; applyKeymap(); saveSettings(); toast('Kısayollar kaydedildi.'); }
 function applyKeymap() { const km = S.keymap || { tools: {}, cmds: {} }; for (const t of Object.values(S.tools)) { if (t._defKey === undefined) t._defKey = t.key; t.key = km.tools[t.id] ?? t._defKey; } rebuildToolKeys(); buildToolbar(S); sendMenu(); }
 async function changeLang(code) { S.lang = code; S.menuLabels = await setLang(code, api.app.text); $('#homeLang').value = currentLang(); sendMenu(); updateTitle(); saveSettings(); if (S.doc) { buildLayers(S); buildOptions(S); } }
@@ -675,8 +885,9 @@ async function exportRoblox(dirArg, studsArg) { const d = S.doc; if (d.meta.cust
       { key: 'studs', label: 'Silah boyu (stud)', type: 'number', value: defLen, min: 0.2, max: 50, step: 0.1 }, { key: 'size', label: 'Doku boyutu', type: 'select', value: '1024', options: [['1024', '1024 px (en net)'], ['512', '512 px (hafif)']] }] }); if (!v) return; studs = +v.studs; size = +v.size; }
   const dir = dirArg || await api.dlg.dir({ title: 'Roblox dosyalarının kaydedileceği klasör' }); if (!dir) return; toast('Roblox için hazırlanıyor…', 15000); await new Promise(r => setTimeout(r, 30));
   const A = buildAtlas(d, size), base = dir.replace(/[\\/]+$/, '') + '\\' + d.meta.id; const obj = robloxObj(await api.guns.model(d.meta.id), d.meta, A.lay, studs);
-  for (const [k, c] of [['ColorMap', A.col], ['MetalnessMap', A.met], ['RoughnessMap', A.rou], ['NormalMap', A.nor]]) await api.fs.write(`${base}_${k}.png`, await canvasToPngBytes(c));
-  await api.fs.writeText(base + '_roblox.obj', obj.text); await api.fs.writeText(dir.replace(/[\\/]+$/, '') + '\\ROBLOX_KURULUM.txt', ROBLOX_README(d.meta, obj.parts, studs));
+  try { for (const [k, c] of [['ColorMap', A.col], ['MetalnessMap', A.met], ['RoughnessMap', A.rou], ['NormalMap', A.nor]]) await api.fs.write(`${base}_${k}.png`, await canvasToPngBytes(c));
+    await api.fs.writeText(base + '_roblox.obj', obj.text); await api.fs.writeText(dir.replace(/[\\/]+$/, '') + '\\ROBLOX_KURULUM.txt', ROBLOX_README(d.meta, obj.parts, studs)); }
+  catch (e) { console.error(e); toast(`Dışa aktarılamadı: ${e.message}`, 6000); return; }
   toast(`Roblox dosyaları hazır: ${obj.parts} parça, ${obj.tris} üçgen.`, 4000); if (!dirArg) api.shell.open(dir); return obj; }
 S.exportRoblox = exportRoblox; S.autosaveNow = autosaveNow; S.offerRecovery = offerRecovery; S.clearAutosave = clearAutosave; S.applyKeymap = applyKeymap;
 // ---------- gradient presets (editable, saved in settings) ----------
@@ -709,52 +920,57 @@ async function pathCmd(c) { const d = S.doc, f = d.face, P = f.path; if (c !== '
   if (c === 'pathDelete') { f.path = null; S.view.redrawOver(); return; }
   if (c === 'pathToSel') { S.applySel(maskFromPath(d.W, d.H, g => tracePath(g, { ...P, closed: true })), 'new', 'Yoldan seçim'); return; }
   if (c === 'pathShape') { S.addLayer('Şekil (yol)', (N) => { const g = N.ctx; g.beginPath(); tracePath(g, { ...P, closed: true }); g.fillStyle = S.fg; g.fill(); }, { label: 'Yoldan şekil katmanı' }); return; }
-  if (c === 'pathText') { const o = S.opts.text, poly = samplePath(P); const t = await textDialog({ str: 'KONTRA', font: o.font, size: o.size, color: S.fg, bold: o.bold, italic: o.italic, spacing: 0, align: 'center', x: P.pts[0].x, y: P.pts[0].y, path: poly }); if (!t || !t.str.trim()) return;
+  if (c === 'pathText') { const o = S.opts.text, poly = samplePath(P); const t = await textDialog({ str: 'KONTRA', font: o.font, size: textSize(), color: S.fg, bold: o.bold, italic: o.italic, spacing: 0, align: 'center', x: P.pts[0].x, y: P.pts[0].y, path: poly }); if (!t || !t.str.trim()) return;
     S.addLayer(t.str.slice(0, 24) + ' (yol)', (N) => { N.text = { ...t, path: poly }; renderText(N); }, { label: 'Yola metin' }); return; }
   if (!L || !isPixel(L) || L.locked) { toast('Bir boya katmanı seç.'); return; }
   const tok = beginPixels(L), g = L.ctx; g.save(); if (d.face.sel) { /* keep inside the selection */ } g.beginPath();
   if (c === 'pathFill') { tracePath(g, { ...P, closed: true }); g.fillStyle = S.fg; g.fill(); } else { tracePath(g, P); g.lineWidth = S.opts.pen.width; g.lineJoin = 'round'; g.lineCap = 'round'; g.strokeStyle = S.fg; g.stroke(); }
   g.restore(); L.touch(); S.commit(endPixels(tok, c === 'pathFill' ? 'Yolu doldur' : 'Yol konturu')); }
 // ---------- plain images (any size, no weapon) ----------
-const MAX_SIDE = 8192;
+const maxSide = () => (PERF.mode === 'hafif' ? 4096 : 8192);   /* Hafif mode: smaller plain images too */
 function createImageDoc({ name, W, H, bgColor = '#ffffff', image = null }) {
   const meta = { id: 'custom', custom: true, name: name || 'Adsız', W, H }; const doc = new Doc(meta, null); doc.blankTemplates(); doc.initImage(image ? null : bgColor);
-  if (image) { const L = doc.faces.L.layers[0]; L.name = name; L.ctx.imageSmoothingQuality = 'high'; L.ctx.drawImage(image, 0, 0, W, H); L.touch(); }
+  if (image) { const L = doc.faces.L.layers[0]; L.name = name; L.ownName = true; L.ctx.imageSmoothingQuality = 'high'; L.ctx.drawImage(image, 0, 0, W, H); L.touch(); }
   setDoc(doc); return doc;
 }
 async function newImageDialog() {
   const presets = [['custom', 'Özel ölçü'], ['1920x1080', 'Full HD — 1920 × 1080'], ['3840x2160', '4K — 3840 × 2160'], ['2560x1440', 'QHD — 2560 × 1440'], ['1080x1080', 'Kare — 1080 × 1080'], ['2048x2048', '2048 × 2048'], ['4096x4096', '4096 × 4096'], ['1080x1920', 'Dikey (telefon) — 1080 × 1920'], ['1280x720', 'Küçük kapak — 1280 × 720'], ['2480x3508', 'A4, 300 dpi — 2480 × 3508'], ['512x512', 'Simge — 512 × 512']];
   const v = await dialog({ title: 'Yeni Boş Resim', width: 520, fields: [
     { key: 'name', label: 'Ad', type: 'text', value: 'Adsız' }, { key: 'preset', label: 'Hazır ölçü', type: 'select', value: '1920x1080', options: presets },
-    { key: 'W', label: 'Genişlik (px)', type: 'number', value: 1920, min: 1, max: MAX_SIDE }, { key: 'H', label: 'Yükseklik (px)', type: 'number', value: 1080, min: 1, max: MAX_SIDE },
+    { key: 'W', label: 'Genişlik (px)', type: 'number', value: 1920, min: 1, max: maxSide() }, { key: 'H', label: 'Yükseklik (px)', type: 'number', value: 1080, min: 1, max: maxSide() },
     { key: 'bg', label: 'Arka plan', type: 'select', value: 'white', options: [['white', 'Beyaz'], ['transparent', 'Saydam'], ['black', 'Siyah'], ['fg', 'Ön plan rengi'], ['bgc', 'Arka plan rengi']] },
-    { type: 'info', label: `En fazla ${MAX_SIDE} × ${MAX_SIDE} px. Sonradan Görüntü → Görüntü Boyutu / Tuval Boyutu ile değiştirebilirsin.` }],
+    { type: 'info', label: `En fazla ${maxSide()} × ${maxSide()} px. Sonradan Görüntü → Görüntü Boyutu / Tuval Boyutu ile değiştirebilirsin.` }],
     onChange: (vv) => { if (vv.preset && vv.preset !== 'custom' && vv._last !== vv.preset) { const [w, hh] = vv.preset.split('x').map(Number); vv.W = w; vv.H = hh; vv._last = vv.preset; const rows = document.querySelectorAll('.modal .row'); rows[2].querySelector('input').value = w; rows[3].querySelector('input').value = hh; } } });
-  if (!v) return; const W = clamp(Math.round(+v.W), 1, MAX_SIDE), H = clamp(Math.round(+v.H), 1, MAX_SIDE);
+  if (!v) return; const W = clamp(Math.round(+v.W), 1, maxSide()), H = clamp(Math.round(+v.H), 1, maxSide());
   const bg = { white: '#ffffff', black: '#000000', transparent: null, fg: S.fg, bgc: S.bg }[v.bg];
   if (S.doc && S.doc.dirty && !(await confirmBox('Yeni resim', 'Açık belgedeki kaydedilmemiş değişiklikler kaybolacak. Devam edilsin mi?', 'Devam'))) return;
   createImageDoc({ name: v.name || 'Adsız', W, H, bgColor: bg }); toast(`${W} × ${H} px boş resim hazır.`);
 }
-async function openImageAsDoc(p) { try { const img = await imageFromBytes(await api.fs.read(p), mimeOf(p)); let W = img.width, H = img.height; const k = Math.min(1, MAX_SIDE / Math.max(W, H)); if (k < 1) { W = Math.round(W * k); H = Math.round(H * k); toast(`Resim çok büyüktü, ${W} × ${H} px'e küçültüldü.`, 3500); }
+async function openImageAsDoc(p) { try { const img = await imageFromBytes(await api.fs.read(p), mimeOf(p)); let W = img.width, H = img.height; const k = Math.min(1, maxSide() / Math.max(W, H)); if (k < 1) { W = Math.round(W * k); H = Math.round(H * k); toast(`Resim çok büyüktü, ${W} × ${H} px'e küçültüldü.`, 3500); }
   createImageDoc({ name: p.split(/[\\/]/).pop().replace(/\.[^.]+$/, ''), W, H, image: img }); } catch (e) { toast('Resim açılamadı: ' + e.message, 3500); } }
 async function exportImage() {
   const d = S.doc; if (S.float) S.commitFloat('Taşı');
   const v = await dialog({ title: 'Resim Olarak Kaydet', fields: [{ key: 'fmt', label: 'Biçim', type: 'select', value: 'png', options: [['png', 'PNG (saydamlık korunur)'], ['jpeg', 'JPG (küçük dosya)'], ['webp', 'WebP']] }, { key: 'q', label: 'Kalite (JPG / WebP)', type: 'range', min: 40, max: 100, value: 92 },
     ...(d.meta.custom ? [] : [{ type: 'info', label: `Şu anki yüz (${d.side === 'L' ? 'sol' : 'sağ'}) kaydedilir.` }])] }); if (!v) return;
-  const ext = v.fmt === 'jpeg' ? 'jpg' : v.fmt, base = d.meta.custom ? d.meta.name : `${d.meta.id}_${d.side === 'L' ? 'SOL' : 'SAG'}`;
+  const ext = v.fmt === 'jpeg' ? 'jpg' : v.fmt, base = d.meta.custom ? fileSafe(d.meta.name) : `${d.meta.id}_${d.side === 'L' ? 'SOL' : 'SAG'}`;
   const p = await api.dlg.save({ defaultPath: `${base}.${ext}`, filters: [{ name: ext.toUpperCase(), extensions: [ext] }] }); if (!p) return;
-  const c = flattenFaceAlpha(d, d.side); let out = c; if (v.fmt === 'jpeg') { out = canvas(c.width, c.height); const g = out.getContext('2d'); g.fillStyle = d.meta.custom ? '#ffffff' : '#5b606a'; g.fillRect(0, 0, c.width, c.height); g.drawImage(c, 0, 0); }
-  const buf = await new Promise(res => out.toBlob(b => b.arrayBuffer().then(res), 'image/' + v.fmt, v.q / 100)); await api.fs.write(p, buf); toast('Kaydedildi: ' + p.split(/[\\/]/).pop());
+  /* a Hafif weapon document is composed layer by layer at the template's full size (like Dışa Aktar), not enlarged afterwards */
+  const c = fullSize(flattenFaceAlpha(d, d.side, d.meta.custom ? 1 : d.meta.W / d.W), d); let out = c; if (v.fmt === 'jpeg') { out = canvas(c.width, c.height); const g = out.getContext('2d'); g.fillStyle = d.meta.custom ? '#ffffff' : '#5b606a'; g.fillRect(0, 0, c.width, c.height); g.drawImage(c, 0, 0); }
+  /* toBlob gives null when encoding fails (out of memory): the promise must still settle, and a failed write is reported */
+  try { const buf = await new Promise((res, rej) => out.toBlob(b => b ? b.arrayBuffer().then(res, rej) : rej(new Error('PNG oluşturulamadı.')), 'image/' + v.fmt, v.q / 100)); await api.fs.write(p, buf); }
+  catch (e) { console.error(e); toast(`Kaydedilemedi: ${e.message}`, 6000); return; }
+  toast('Kaydedildi: ' + p.split(/[\\/]/).pop());
 }
 // image size (resample every layer) / canvas size (grow or crop around an anchor); plain images only
 async function resizeDoc(kind) {
   const d = S.doc; if (!d.meta.custom) { toast('Skin şablonlarının boyutu sabittir (silahın dokusuna göre). Boş resimlerde kullanılabilir.', 3500); return; } if (S.float) S.commitFloat('Taşı');
-  const ratio = d.W / d.H; const fields = [{ key: 'W', label: 'Genişlik (px)', type: 'number', value: d.W, min: 1, max: MAX_SIDE }, { key: 'H', label: 'Yükseklik (px)', type: 'number', value: d.H, min: 1, max: MAX_SIDE }];
+  // an image made in Normal mode may be larger than the Hafif limit: it is never shrunk just because the limit fell
+  const ratio = d.W / d.H, mxW = Math.max(maxSide(), d.W), mxH = Math.max(maxSide(), d.H); const fields = [{ key: 'W', label: 'Genişlik (px)', type: 'number', value: d.W, min: 1, max: mxW }, { key: 'H', label: 'Yükseklik (px)', type: 'number', value: d.H, min: 1, max: mxH }];
   if (kind === 'image') fields.push({ key: 'keep', label: 'Oranı koru', type: 'check', value: true }); else fields.push({ key: 'anchor', label: 'Sabit nokta', type: 'select', value: 'c', options: [['c', 'Orta'], ['tl', 'Sol üst'], ['t', 'Üst orta'], ['tr', 'Sağ üst'], ['l', 'Sol orta'], ['r', 'Sağ orta'], ['bl', 'Sol alt'], ['b', 'Alt orta'], ['br', 'Sağ alt']] });
   let lastW = d.W, lastH = d.H;
   const v = await dialog({ title: kind === 'image' ? 'Görüntü Boyutu' : 'Tuval Boyutu', fields, onChange: (vv) => { if (kind !== 'image' || !vv.keep) return; const rows = document.querySelectorAll('.modal .row');
     if (+vv.W !== lastW) { vv.H = Math.max(1, Math.round(vv.W / ratio)); rows[1].querySelector('input').value = vv.H; } else if (+vv.H !== lastH) { vv.W = Math.max(1, Math.round(vv.H * ratio)); rows[0].querySelector('input').value = vv.W; } lastW = +vv.W; lastH = +vv.H; } });
-  if (!v) return; const NW = clamp(Math.round(+v.W), 1, MAX_SIDE), NH = clamp(Math.round(+v.H), 1, MAX_SIDE); if (NW === d.W && NH === d.H) return;
+  if (!v) return; const NW = clamp(Math.round(+v.W), 1, mxW), NH = clamp(Math.round(+v.H), 1, mxH); if (NW === d.W && NH === d.H) return;
   const a = v.anchor || 'c', ox = a.includes('l') ? 0 : a.includes('r') ? NW - d.W : Math.round((NW - d.W) / 2), oy = a.includes('t') ? 0 : a.includes('b') ? NH - d.H : Math.round((NH - d.H) / 2);
   const kx = NW / d.W, ky = NH / d.H; const before = { W: d.W, H: d.H, meta: d.meta, tpl: d.tpl, layers: [] }, after = { W: NW, H: NH, meta: { ...d.meta, W: NW, H: NH }, layers: [] };
   before.masks = []; after.masks = [];
@@ -763,7 +979,7 @@ async function resizeDoc(kind) {
     if (kind === 'image') g.drawImage(L.canvas, 0, 0, NW, NH); else g.drawImage(L.canvas, ox, oy);
     const t = L.text ? (kind === 'image' ? { ...L.text, x: L.text.x * kx, y: L.text.y * ky, size: Math.max(1, Math.round(L.text.size * Math.sqrt(kx * ky))) } : { ...L.text, x: L.text.x + ox, y: L.text.y + oy }) : null; after.layers.push([L, c, g, t]); }
   const put = (st) => { d.W = st.W; d.H = st.H; d.meta = st.meta; for (const s of ['L', 'R']) { d.faces[s].w = st.W; d.faces[s].h = st.H; d.faces[s].sel = null; d.faces[s].selRev++; } for (const [L, c, g, t] of st.layers) { L.canvas = c; L.ctx = g; L.text = t; L.touch(); } for (const [L, m] of st.masks || []) { L.mask = m; L.touch(); } for (const s of ['L', 'R']) for (const L of d.faces[s].layers) { L.w = st.W; L.h = st.H; }
-    if (st.tpl) d.tpl = st.tpl; else { d.blankTemplates(); st.tpl = d.tpl; } $('#stDoc').textContent = `${d.meta.name} · ${d.W} × ${d.H} px`; $('#docName').textContent = `${d.meta.name}  ·  ${d.W} × ${d.H} px`; S.view.invalidate(); S.view.fit(); };
+    if (st.tpl) d.tpl = st.tpl; else { d.blankTemplates(); st.tpl = d.tpl; } showDocName(d); S.view.invalidate(); S.view.fit(); };
   put(after); S.commit({ label: kind === 'image' ? 'Görüntü boyutu' : 'Tuval boyutu', bytes: NW * NH * 4 * before.layers.length, undo() { put(before); }, redo() { put(after); } });
 }
 S.createImageDoc = createImageDoc;
@@ -771,12 +987,14 @@ S.newDoc = newDoc; S.setDoc = setDoc; S.setSide = setSide; S.exportTo = (dir) =>
 
 // ---------- start ----------
 (async () => {
-  await loadSettings(); document.body.dataset.theme = S.theme || 'medium'; S.view.themeChanged();
-  S.brushes = [...defaultBrushes(), ...(await loadUserBrushes())]; S.patterns = [...defaultPatterns(), ...(await loadUserPatterns())]; S.pattern = S.patterns[0];
+  await loadSettings(); await initPerf(); document.body.dataset.theme = S.theme || 'medium'; S.view.themeChanged();
+  S.brushes = [...defaultBrushes(), ...(SELFTEST ? [] : await loadUserBrushes())]; S.patterns = [...defaultPatterns(), ...(SELFTEST ? [] : await loadUserPatterns())]; /* tests never see the user's own brushes */ S.pattern = S.patterns[0];
   buildToolbar(S); buildOptions(S); buildColor(S); buildBrushPanel(S); buildHistory(S); setCursorForTool();
   { const sel = $('#homeLang'); for (const [c, n] of LANGS) sel.append(h('option', { value: c }, n)); sel.onchange = () => changeLang(sel.value); S.menuLabels = await setLang(SELFTEST ? 'tr' : (S.lang || 'en'), api.app.text); /* first start: English */ sel.value = currentLang(); }
   applyKeymap();
-  await showHome(); if (!SELFTEST) offerRecovery();
+  /* started only after the recovery question: a file opened meanwhile waits for it instead of being dropped by its dialog */
+  await showHome(); if (!SELFTEST) await offerRecovery().catch(e => api.log('recovery', e && e.message)); started = true;
+  if (pendingOpen) { const p = pendingOpen; pendingOpen = null; if (await okToReplace()) await openProject(p); }
   if (SELFTEST) { try { const mod = await import(ST_MODE === '1' ? './selftest.js' : `./${ST_MODE.replace(/[^\w-]/g, '')}.js`); (mod.runSelfTest || mod.run)(S).catch(e => { api.log('SELFTEST ERROR', e && e.stack || e); api.test.done(1); }); } catch (e) { api.log('SELFTEST ERROR', e && e.stack || e); api.test.done(1); } }
 })();
 window.addEventListener('error', (e) => { api.log('ERROR', e.message, e.filename, e.lineno); });

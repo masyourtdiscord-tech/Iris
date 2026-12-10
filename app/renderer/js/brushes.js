@@ -57,33 +57,45 @@ export function tipFromImage(img, { invert = true, useAlpha = 'auto', maxSize = 
   for (let i = 0; i < p.length; i += 4) { const lum = (p[i] * 0.3 + p[i + 1] * 0.59 + p[i + 2] * 0.11); let a = alphaMode ? p[i + 3] : (invert ? 255 - lum : lum); if (alphaMode && !hasAlpha) a = 255; p[i] = p[i + 1] = p[i + 2] = 255; p[i + 3] = a; }
   g.putImageData(d, 0, 0); return squareTip(c);
 }
-function squareTip(c) { const s = Math.max(c.width, c.height), o = canvas(s, s); o.getContext('2d').drawImage(c, (s - c.width) / 2, (s - c.height) / 2); return o; }
+function squareTip(c, max = Infinity) { const s = Math.max(c.width, c.height); if (s <= max) { const o = canvas(s, s); o.getContext('2d').drawImage(c, (s - c.width) / 2, (s - c.height) / 2); return o; }
+  // larger than max: scaled down into a max x max square (every stroke and every colour-dynamics tint copies the tip)
+  const k = max / s, o = canvas(max, max), g = o.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(c, (s - c.width) / 2 * k, (s - c.height) / 2 * k, c.width * k, c.height * k); return o; }
+// imported / loaded tips above this size are scaled down; an .abr file may add at most ABR_MAX_TIPS tips and ABR_MAX_PIXELS tip pixels in all
+const TIP_MAX = 1024, ABR_MAX_TIPS = 1000, ABR_MAX_PIXELS = 128e6;
 
 // ---------- Photoshop .abr (v6 / v10 sampled brushes; v1 / v2 computed and sampled brushes) ----------
+// robust against truncated or hostile files: every header read is bounds-checked (DataView throws past the end and the
+// brush is skipped), pixel data is checked to be present before anything is allocated, and the tip count and size are capped
 export function parseABR(buf) {
-  const dv = new DataView(buf); let p = 0; const out = [];
+  if (ArrayBuffer.isView(buf)) buf = buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
+  const dv = new DataView(buf), L = buf.byteLength; let p = 0, px = 0; const out = []; if (L < 4) return out;
   const u16 = () => { const v = dv.getUint16(p); p += 2; return v; }, i16 = () => { const v = dv.getInt16(p); p += 2; return v; }, u32 = () => { const v = dv.getUint32(p); p += 4; return v; }, i32 = () => { const v = dv.getInt32(p); p += 4; return v; }, u8 = () => dv.getUint8(p++);
   const str4 = () => { const s = String.fromCharCode(u8(), u8(), u8(), u8()); return s; };
-  const rle = (w, hh, depth) => { const lens = []; for (let y = 0; y < hh; y++) lens.push(u16()); const bpp = depth >> 3, out8 = new Uint8Array(w * hh); let o = 0; const row = new Uint8Array(w * bpp);
+  const rle = (w, hh, depth) => { if (p + hh * 2 > L) throw new RangeError('abr'); const lens = []; for (let y = 0; y < hh; y++) lens.push(u16()); const bpp = depth >> 3, out8 = new Uint8Array(w * hh); let o = 0; const row = new Uint8Array(w * bpp);
     for (let y = 0; y < hh; y++) { const end = p + lens[y]; let k = 0; while (p < end && k < row.length) { let n = dv.getInt8(p++); if (n >= 0) { n++; for (let j = 0; j < n && k < row.length; j++) row[k++] = u8(); } else if (n > -128) { n = 1 - n; const v = u8(); for (let j = 0; j < n && k < row.length; j++) row[k++] = v; } } p = end;
       for (let x = 0; x < w; x++) out8[o++] = row[x * bpp]; } return out8; };
-  const toTip = (w, hh, data) => { const c = canvas(w, hh), g = c.getContext('2d'), id = g.createImageData(w, hh); for (let i = 0; i < w * hh; i++) { id.data[i * 4] = id.data[i * 4 + 1] = id.data[i * 4 + 2] = 255; id.data[i * 4 + 3] = data[i]; } g.putImageData(id, 0, 0); return squareTip(c); };
+  const toTip = (w, hh, data) => { const c = canvas(w, hh), g = c.getContext('2d'), id = g.createImageData(w, hh), d = new Uint32Array(id.data.buffer); for (let i = 0; i < w * hh; i++) d[i] = ((data[i] << 24) | 0xffffff) >>> 0; g.putImageData(id, 0, 0); return squareTip(c, TIP_MAX); };
+  // uncompressed samples: the high byte of each sample; the data must be in the file before the array is made
+  const raw = (w, hh, depth) => { const bpp = depth >> 3; if (p + w * hh * bpp > L) throw new RangeError('abr'); const data = new Uint8Array(w * hh); for (let i = 0; i < w * hh; i++) data[i] = dv.getUint8(p + i * bpp); return data; };
+  // one sampled brush from its bounds on; false once the tip count / pixel budget is spent (parsing stops)
+  const body = () => { const top = i32(), left = i32(), bottom = i32(), right = i32(), depth = i16(), comp = u8(); const w = right - left, hh = bottom - top;
+    if (!(w > 0 && hh > 0 && w < 6000 && hh < 6000) || (depth !== 8 && depth !== 16)) return true;
+    const s = Math.min(TIP_MAX, Math.max(w, hh)); if (out.length >= ABR_MAX_TIPS || px + s * s > ABR_MAX_PIXELS) return false;
+    out.push(toTip(w, hh, comp ? rle(w, hh, depth) : raw(w, hh, depth))); px += s * s; return true; };
   const version = u16();
   if (version === 6 || version === 10) {
     const sub = u16();
-    while (p + 12 <= buf.byteLength) { const sig = str4(), key = str4(), size = u32(); if (sig !== '8BIM') break; if (key !== 'samp') { p += size; while (p % 4) p++; continue; }
-      const end = p + size;
-      while (p < end - 4) { const bsize = u32(); let bend = bsize; while (bend % 4) bend++; const next = p + bend;
-        try { p += sub === 1 ? 47 : 301; const top = i32(), left = i32(), bottom = i32(), right = i32(), depth = i16(), comp = u8(); const w = right - left, hh = bottom - top;
-          if (w > 0 && hh > 0 && w < 6000 && hh < 6000) { let data; if (comp) data = rle(w, hh, depth); else { const bpp = depth >> 3; data = new Uint8Array(w * hh); for (let i = 0; i < w * hh; i++) { data[i] = dv.getUint8(p + i * bpp); } }
-            out.push(toTip(w, hh, data)); } } catch (e) { /* skip a broken brush */ }
+    while (p + 12 <= L) { const sig = str4(), key = str4(), size = u32(); if (sig !== '8BIM') break; if (key !== 'samp') { p += size; while (p % 4) p++; continue; }
+      const end = p + size; let more = true;
+      while (more && p < end - 4 && p + 4 <= L) { const bsize = u32(); let bend = bsize; while (bend % 4) bend++; const next = p + bend;
+        try { p += sub === 1 ? 47 : 301; more = body(); } catch (e) { /* skip a broken brush */ }
         p = next; }
       break; }
   } else if (version === 1 || version === 2) {
     const count = u16();
-    for (let b = 0; b < count && p < buf.byteLength; b++) { const type = u16(), size = u32(), next = p + size;
-      try { if (type === 2) { p += 4; p += 2; if (version === 2) { const n = u32(); p += n * 2; } p += 1 + 1 + 1 + 1; const top = i32(), left = i32(), bottom = i32(), right = i32(), depth = i16(), comp = u8(); const w = right - left, hh = bottom - top;
-          if (w > 0 && hh > 0 && w < 6000 && hh < 6000) { const data = comp ? rle(w, hh, depth) : new Uint8Array(buf.slice(p, p + w * hh)); out.push(toTip(w, hh, data)); } } } catch (e) { }
+    for (let b = 0; b < count && p + 6 <= L; b++) { const type = u16(), size = u32(), next = p + size;
+      // sampled brush: misc (4), spacing (2), v2 name (u32 count + UTF-16), antialiasing (1), short bounds (4 x 2), then the long bounds
+      try { if (type === 2) { p += 4; p += 2; if (version === 2) { const n = u32(); p += n * 2; } p += 1 + 8; if (!body()) break; } } catch (e) { }
       p = next; }
   }
   return out;
@@ -115,13 +127,18 @@ export function defaultPatterns() {
 export function patternFromImage(img, max = 1024) { const s = Math.min(1, max / Math.max(img.width, img.height)); const c = canvas(Math.max(1, Math.round(img.width * s)), Math.max(1, Math.round(img.height * s))); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); return c; }
 
 // ---------- persistence of the user's own brushes and patterns ----------
+// working tip canvas -> the stored tipPng it was scaled down from at load (older versions saved tips above TIP_MAX); saving writes
+// that original back unchanged so loading never degrades brushes.json. Keyed by the canvas: a brush whose tip is replaced
+// (re-import, new tip) misses the map and is saved from its current tip; a settings-only edit keeps the same canvas and the original
+const loadedTipPng = new WeakMap();
 export async function saveUserBrushes(list) {
-  const out = []; for (const b of list.filter(b => !b.builtin)) { const { tip, ...rest } = b; out.push({ ...rest, tipPng: bytesToB64(await canvasToPngBytes(tip)) }); }
+  const out = []; for (const b of list.filter(b => !b.builtin)) { const { tip, ...rest } = b; out.push({ ...rest, tipPng: loadedTipPng.get(tip) || bytesToB64(await canvasToPngBytes(tip)) }); }
   await window.api.user.writeJson('brushes.json', out);
 }
 export async function loadUserBrushes() {
-  const arr = await window.api.user.readJson('brushes.json', []); const out = [];
-  for (const b of arr) { try { const img = await imageFromBytes(b64ToBytes(b.tipPng)); const c = canvas(img.width, img.height); c.getContext('2d').drawImage(img, 0, 0); const { tipPng, ...rest } = b; out.push({ ...rest, tip: c }); } catch (e) { } }
+  const arr = await window.api.user.readJson('brushes.json', []); const out = []; if (!Array.isArray(arr)) return out;
+  // tips saved by older versions (unlimited .abr tips) are scaled down to TIP_MAX here for painting only; the stored original is kept (loadedTipPng)
+  for (const b of arr) { try { const img = await imageFromBytes(b64ToBytes(b.tipPng)); let c = canvas(img.width, img.height); c.getContext('2d').drawImage(img, 0, 0); if (Math.max(c.width, c.height) > TIP_MAX) { c = squareTip(c, TIP_MAX); loadedTipPng.set(c, b.tipPng); } const { tipPng, ...rest } = b; out.push({ ...rest, tip: c }); } catch (e) { } }
   return out;
 }
 export async function saveUserPatterns(list) {
@@ -129,7 +146,7 @@ export async function saveUserPatterns(list) {
   await window.api.user.writeJson('patterns.json', out);
 }
 export async function loadUserPatterns() {
-  const arr = await window.api.user.readJson('patterns.json', []); const out = [];
+  const arr = await window.api.user.readJson('patterns.json', []); const out = []; if (!Array.isArray(arr)) return out;
   for (const p of arr) { try { const img = await imageFromBytes(b64ToBytes(p.png)); const c = canvas(img.width, img.height); c.getContext('2d').drawImage(img, 0, 0); out.push({ id: p.id, name: p.name, tile: c }); } catch (e) { } }
   return out;
 }

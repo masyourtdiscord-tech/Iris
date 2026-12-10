@@ -3,6 +3,7 @@ const { app, BrowserWindow, Menu, ipcMain, dialog, shell, nativeImage } = requir
 const path = require('node:path');
 const fs = require('node:fs');
 const zlib = require('node:zlib');
+const os = require('node:os');
 
 const ROOT = path.join(__dirname, '..');
 // in the installed app the templates sit next to app.asar (asarUnpack), so Explorer can open them too
@@ -10,23 +11,51 @@ const GUNS = (() => { const p = path.join(ROOT, 'assets', 'guns'); const un = p.
 // --selftest runs the full self test; --selftest=<name> runs app/renderer/js/<name>.js (a focused check)
 const ST_ARG = process.argv.find(a => a === '--selftest' || a.startsWith('--selftest=')), SELFTEST = !!ST_ARG, ST_MODE = ST_ARG ? (ST_ARG.split('=')[1] || '1') : '';
 // user data lives in %APPDATA%\Iris Skin Studio; settings, brushes and backups of the old name move over once
+// self tests use their own profile (the normal one + "-selftest") so they never touch the user's settings or autosave;
+// --userdata=DIR picks the profile explicitly (several test runs side by side)
+const UD_ARG = (process.argv.find(a => a.startsWith('--userdata=')) || '').slice('--userdata='.length).replace(/^"|"$/g, '');
 { const ad = app.getPath('appData'), nu = path.join(ad, 'Iris Skin Studio'), old = path.join(ad, 'Kontra Skin Studio');
-  try { if (!fs.existsSync(nu) && fs.existsSync(old)) fs.cpSync(old, nu, { recursive: true, filter: (s) => !/^[\\/](Cache|Code Cache|GPUCache|Dawn\w*|GrShaderCache|ShaderCache|blob_storage|Crashpad|selftest|Local Storage|Session Storage|Network|Shared Dictionary|SharedStorage)([\\/]|$)/i.test(s.slice(old.length)) }); } catch (e) { console.warn('migrate', e.message); }
-  app.setPath('userData', nu); }
-// performance: use the discrete GPU on laptops, keep 2D canvases and rasterisation on the GPU even on blocklisted drivers
-app.commandLine.appendSwitch('force_high_performance_gpu');
-app.commandLine.appendSwitch('ignore-gpu-blocklist');
-app.commandLine.appendSwitch('enable-gpu-rasterization');
-app.commandLine.appendSwitch('enable-zero-copy');
-app.commandLine.appendSwitch('enable-accelerated-2d-canvas');
+  const ud = UD_ARG ? path.resolve(UD_ARG) : SELFTEST ? nu + '-selftest' : nu;
+  if (ud === nu) try { if (!fs.existsSync(nu) && fs.existsSync(old)) fs.cpSync(old, nu, { recursive: true, filter: (s) => !/^[\\/](Cache|Code Cache|GPUCache|Dawn\w*|GrShaderCache|ShaderCache|blob_storage|Crashpad|selftest|Local Storage|Session Storage|Network|Shared Dictionary|SharedStorage)([\\/]|$)/i.test(s.slice(old.length)) }); } catch (e) { console.warn('migrate', e.message); }
+  try { fs.mkdirSync(ud, { recursive: true }); } catch (e) { console.warn('userData', e.message); }
+  app.setPath('userData', ud); }
+// weak-PC testing: --lowend = Hafif mode without a GPU (the worst case); --nogpu = software rendering only;
+// --igpu = run on the integrated GPU of a laptop; --perf=normal|hafif forces the performance mode
+const LOWEND = process.argv.includes('--lowend'), NOGPU = LOWEND || process.argv.includes('--nogpu'), IGPU = process.argv.includes('--igpu');
+const PERF_RAW = ((process.argv.find(a => a.startsWith('--perf=')) || '').split('=')[1] || '').toLowerCase(), PERF_ARG = PERF_RAW === 'normal' || PERF_RAW === 'hafif' ? PERF_RAW : (LOWEND ? 'hafif' : '');
+if (NOGPU) app.disableHardwareAcceleration();
+else {
+  // performance: use the discrete GPU on laptops, keep 2D canvases and rasterisation on the GPU even on blocklisted drivers
+  // (accelerated 2D canvas is Chromium's default whenever GPU compositing works; ignore-gpu-blocklist keeps it on blocklisted drivers.
+  // The old enable-accelerated-2d-canvas switch no longer exists in Chromium, so it is not passed.)
+  app.commandLine.appendSwitch(IGPU ? 'force_low_power_gpu' : 'force_high_performance_gpu');
+  app.commandLine.appendSwitch('ignore-gpu-blocklist');
+  app.commandLine.appendSwitch('enable-gpu-rasterization');
+  app.commandLine.appendSwitch('enable-zero-copy');
+}
+// where there is no usable GPU (--nogpu, or Chromium falling back after GPU crashes) WebGL runs on SwiftShader (CPU);
+// Chromium 139+ no longer does that by itself, this switch keeps it (the app only shows its own local pages)
+app.commandLine.appendSwitch('enable-unsafe-swiftshader');
+// one window per profile: a second start (double-clicking a .kskin) hands its file to the running app instead of
+// sharing the profile (the two would overwrite and delete each other's autosave); self tests may run side by side
+// (only the installed app takes the lock: a development start with "npm start" must still open next to an installed Iris)
+const LOCK = SELFTEST || !app.isPackaged || app.requestSingleInstanceLock();
+if (!LOCK) app.quit();
 let win;
 
-function send(cmd, arg) { if (win) win.webContents.send('menu', cmd, arg); }
+function send(cmd, arg) { if (win && !win.isDestroyed()) win.webContents.send('menu', cmd, arg); }
 
-let ACCEL = {}, LABELS = {};
+// PERF_SET: the performance setting the renderer reported (auto / normal / hafif), shown as the checked radio item
+let ACCEL = {}, LABELS = {}, PERF_SET = 'auto';
 function buildMenu() {
   // user shortcut overrides (ACCEL) and translated labels (LABELS, keyed by the Turkish label) come from the renderer
-  const m = (label, cmd, accelerator, extra = {}) => ({ label: LABELS[label] || label, accelerator: cmd in ACCEL ? (ACCEL[cmd] || undefined) : accelerator, click: () => send(cmd), ...extra });
+  // each accelerator is given to one item only: a user's own shortcut wins over another command's default (and over the hidden Ctrl+Y)
+  const norm = (a) => String(a).toLowerCase().replace(/commandorcontrol|cmdorctrl|command|cmd|control/g, 'ctrl').split('+').sort().join('+');
+  const own = {}, used = new Set(); for (const c of Object.keys(ACCEL)) if (ACCEL[c]) own[norm(ACCEL[c])] = c;
+  const pick = (cmd, a) => { if (!a) return undefined; const n = norm(a); if (used.has(n) || (n in own && own[n] !== cmd)) return undefined; used.add(n); return a; };
+  const m = (label, cmd, accelerator, extra = {}) => ({ label: LABELS[label] || label, accelerator: pick(cmd, cmd in ACCEL ? ACCEL[cmd] : accelerator), click: () => send(cmd), ...extra });
+  // performance radio items: the click also remembers the choice, so the check mark survives a menu rebuild even if the renderer never reports it
+  const pm = (label, k) => m(label, 'perf:' + k, null, { type: 'radio', checked: PERF_SET === k, click: () => { send('perf:' + k); setImmediate(buildMenu); } });
   const sep = { type: 'separator' };
   const tpl = [
     { label: 'Dosya', submenu: [
@@ -75,12 +104,14 @@ function buildMenu() {
       m('Görünümü Döndür: Sıfırla', 'viewRotReset', null), m('Görünümü 90° Sola', 'viewRotL', null), m('Görünümü 90° Sağa', 'viewRotR', null), sep,
       m('Şablon Çizgileri', 'viewLines', 'CmdOrCtrl+H'), m('Gölge (Biçim)', 'viewShade', null), m('Parça Renkleri', 'viewParts', null), m('Silah Dışını Karart', 'viewDim', null), sep,
       { label: 'Tema', submenu: [m('Orta gri (Photoshop klasik)', 'theme:medium', null), m('Koyu', 'theme:dark', null), m('Açık', 'theme:light', null)] },
+      { label: 'Performans', submenu: [pm('Otomatik (bilgisayara göre)', 'auto'), pm('Normal (tam çözünürlük)', 'normal'), pm('Hafif (zayıf bilgisayar, yarım çözünürlük)', 'hafif'), sep, m('Performans Bilgisi…', 'perfInfo', null)] },
       { label: 'Dil / Language', submenu: [['tr', 'Türkçe'], ['en', 'English'], ['ru', 'Русский'], ['de', 'Deutsch']].map(([c, n]) => ({ label: n, click: () => send('lang:' + c) })) }, sep,
       m('3D Önizleme', 'view3d', 'F3'), { role: 'togglefullscreen', label: 'Tam Ekran' }, { role: 'toggleDevTools', label: 'Geliştirici Araçları' } ] },
     { label: 'Yardım', submenu: [ m('Kılavuz', 'help', 'F1'), m('Klavye Kısayolları', 'shortcuts', null), m('Kısayolları Özelleştir…', 'keymap', null), sep, m('Güncellemeleri Denetle', 'checkUpdate', null), m('Şablon Klasörünü Aç', 'openGuns', null) ] },
   ];
   const tr = (items) => items.map(it => { if (it.submenu) it.submenu = tr(it.submenu); if (it.role && it.label) it.label = LABELS[it.label] || it.label; else if (it.label && !it.click && LABELS[it.label]) it.label = LABELS[it.label]; return it; });
-  Menu.setApplicationMenu(Menu.buildFromTemplate(tr(tpl)));
+  // a broken custom shortcut must not leave the app with an old or empty menu: build once more with the default shortcuts
+  try { Menu.setApplicationMenu(Menu.buildFromTemplate(tr(tpl))); } catch (e) { console.warn('menu', e.message); if (Object.keys(ACCEL).length) { const keep = ACCEL; ACCEL = {}; try { buildMenu(); } finally { ACCEL = keep; } } }
 }
 
 function createWindow() {
@@ -91,10 +122,22 @@ function createWindow() {
   });
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'), { query: SELFTEST ? { selftest: ST_MODE } : {} });
   win.once('ready-to-show', () => { if (SELFTEST) win.showInactive(); else { win.maximize(); win.show(); } });
+  // a self test drives the page with synthetic events; a real click landing on its window closed a test dialog once, so real mouse input is ignored
+  if (SELFTEST) win.setIgnoreMouseEvents(true);
   win.on('close', (e) => { if (win.__forceClose) return; e.preventDefault(); send('requestClose'); });
-  const fileArg = process.argv.find(a => a.toLowerCase().endsWith('.kskin'));
+  win.on('closed', () => { win = null; });
+  // the page process died (out of memory on a weak PC, a GPU driver crash): without this the window could never be closed
+  // (requestClose goes to a dead page) and a self test would hang forever
+  win.webContents.on('render-process-gone', async (_e, d) => { if (!d || d.reason === 'clean-exit') return; console.error('renderer gone', d.reason, d.exitCode);
+    if (SELFTEST) { console.log('SELFTEST DONE', 1); app.exit(1); return; }
+    const w = win; if (!w || w.isDestroyed()) return; w.__forceClose = true; if (!w.isVisible()) w.show();
+    const r = await dialog.showMessageBox(w, { type: 'error', title: 'Iris', message: L('Iris beklenmedik biçimde durdu (bellek yetmemiş olabilir).'), detail: L('Yeniden başlatınca son otomatik yedeği geri yükleyebilirsin.'), buttons: [L('Yeniden Başlat'), L('Kapat')], defaultId: 0, cancelId: 1, noLink: true }).catch(() => ({ response: 1 }));
+    if (w.isDestroyed()) return; if (r.response === 0) { w.__forceClose = false; w.webContents.reload(); } else w.close(); });
+  const fileArg = kskinArg(process.argv, process.cwd());
   if (fileArg) win.webContents.once('did-finish-load', () => send('openPath', fileArg));
 }
+// a .kskin on the command line (Explorer double-click, or a second start); switches such as --userdata=... are skipped
+function kskinArg(argv, cwd) { const a = (argv || []).slice(1).find(s => typeof s === 'string' && !s.startsWith('--') && s.toLowerCase().endsWith('.kskin')); return a ? path.resolve(cwd || process.cwd(), a) : null; }
 
 // ---------- IPC ----------
 // templates whose folder is missing (e.g. a set left out of a checkout) are simply not listed
@@ -105,36 +148,53 @@ ipcMain.handle('guns:model', (_e, id) => { const b = zlib.gunzipSync(fs.readFile
 
 // native dialogs get their texts translated with the interface dictionary
 const L = (s) => (typeof s === 'string' && LABELS[s]) || s;
-const trOpts = (o = {}) => ({ ...o, title: L(o.title), message: L(o.message), detail: L(o.detail), buttons: o.buttons && o.buttons.map(L), filters: o.filters && o.filters.map(f => ({ ...f, name: L(f.name) })) });
+const trOpts = (o0) => { const o = o0 || {}; return { ...o, title: L(o.title), message: L(o.message), detail: L(o.detail), buttons: o.buttons && o.buttons.map(L), filters: o.filters && o.filters.map(f => ({ ...f, name: L(f.name) })) }; };
 ipcMain.handle('dlg:open', async (_e, opts) => { const r = await dialog.showOpenDialog(win, trOpts(opts)); return r.canceled ? null : r.filePaths; });
 ipcMain.handle('dlg:save', async (_e, opts) => { const r = await dialog.showSaveDialog(win, trOpts(opts)); return r.canceled ? null : r.filePath; });
 ipcMain.handle('dlg:dir', async (_e, opts) => { const r = await dialog.showOpenDialog(win, { ...trOpts(opts), properties: ['openDirectory', 'createDirectory'] }); return r.canceled ? null : r.filePaths[0]; });
 ipcMain.handle('dlg:ask', async (_e, opts) => (await dialog.showMessageBox(win, trOpts(opts))).response);
 
 ipcMain.handle('fs:read', (_e, p) => { const b = fs.readFileSync(p); return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength); });
-ipcMain.handle('fs:write', (_e, p, data) => { fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, Buffer.from(data)); return true; });
-ipcMain.handle('fs:writeText', (_e, p, s) => { fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, s, 'utf8'); return true; });
+// files are written to a temp file next to the target and then renamed over it: writeFileSync empties the old file first, so a full
+// disk or a crash mid-write used to destroy the previous project / autosave / settings; if the rename is refused (the target is open
+// in another program) the file is written in place as before
+function writeSafe(p, data, enc) { fs.mkdirSync(path.dirname(p), { recursive: true }); const tmp = p + '.' + process.pid + '.tmp';
+  try { fs.writeFileSync(tmp, data, enc); } catch (e) { try { fs.rmSync(tmp, { force: true }); } catch { } throw e; }
+  try { fs.renameSync(tmp, p); } catch { try { fs.writeFileSync(p, data, enc); } finally { try { fs.rmSync(tmp, { force: true }); } catch { } } } }
+ipcMain.handle('fs:write', (_e, p, data) => { writeSafe(p, Buffer.from(data)); return true; });
+ipcMain.handle('fs:writeText', (_e, p, s) => { writeSafe(p, s, 'utf8'); return true; });
 ipcMain.handle('fs:exists', (_e, p) => fs.existsSync(p));
 ipcMain.handle('fs:delete', (_e, p) => { try { fs.rmSync(p, { force: true }); return true; } catch { return false; } });
 ipcMain.handle('menu:set', (_e, accel, labels) => { ACCEL = accel || {}; LABELS = labels || {}; buildMenu(); return true; });
+// the renderer reports the performance setting (auto / normal / hafif) so the Performans menu checks the right item
+ipcMain.handle('menu:perf', (_e, setting) => { const k = setting && typeof setting === 'object' ? setting.setting : setting; if (!['auto', 'normal', 'hafif'].includes(k)) return false; if (k !== PERF_SET) { PERF_SET = k; buildMenu(); } return true; });
 // ---- automatic updates (installed app only; releases on GitHub) ----
 let updater = null;
-function setupUpdater() { if (!app.isPackaged || SELFTEST) return; try { updater = require('electron-updater').autoUpdater; } catch { return; }
+function setupUpdater() { if (!app.isPackaged || SELFTEST) return;
+  // the private "full" build (tools/dist.mjs --full, with extra template sets) never updates itself: an update would replace it with the public build
+  try { if (require('../package.json').irisFull) return; } catch { /* no package.json: carry on */ }
+  try { updater = require('electron-updater').autoUpdater; } catch { return; }
   updater.autoDownload = true; updater.autoInstallOnAppQuit = true;
-  const up = (state, extra = {}) => { if (win) win.webContents.send('update', { state, ...extra }); };
+  const up = (state, extra = {}) => { if (win && !win.isDestroyed()) win.webContents.send('update', { state, ...extra }); };
   updater.on('update-available', (i) => up('available', { version: i.version })); updater.on('update-not-available', () => up('none'));
   updater.on('download-progress', (p) => up('progress', { percent: Math.round(p.percent) })); updater.on('update-downloaded', (i) => up('ready', { version: i.version })); updater.on('error', (e) => up('error', { message: String(e && e.message || e) }));
   setTimeout(() => updater.checkForUpdates().catch(() => {}), 8000); }
 ipcMain.handle('update:check', async () => { if (!updater) return { state: app.isPackaged ? 'unavailable' : 'dev' }; try { const r = await updater.checkForUpdates(); return { state: 'checking', version: r && r.updateInfo && r.updateInfo.version }; } catch (e) { return { state: 'error', message: e.message }; } });
 ipcMain.handle('update:install', () => { if (updater) { if (win) win.__forceClose = true; updater.quitAndInstall(); } });
 ipcMain.handle('app:version', () => app.getVersion());
+// hardware facts for the performance mode, and the app's memory use (all its processes) for the perf tests
+// (os.cpus() can come back empty on some systems; availableParallelism never reports 0)
+ipcMain.handle('sys:info', () => ({ totalmem: os.totalmem(), cpus: (os.cpus() || []).length || (os.availableParallelism ? os.availableParallelism() : 1), forcePerf: PERF_ARG, nogpu: NOGPU, igpu: IGPU }));
+// getAppMetrics: memory.workingSetSize and memory.privateBytes (Windows only) are in kilobytes; a missing field counts as 0
+ipcMain.handle('sys:mem', () => { const m = app.getAppMetrics() || [], kb = (p, f) => { const v = Number(p && p.memory && p.memory[f]); return Number.isFinite(v) && v > 0 ? v : 0; }, mb = (t, f = 'workingSetSize') => Math.round(m.filter(p => !t || p.type === t).reduce((a, p) => a + kb(p, f), 0) / 1024);
+  return { total: mb(), renderer: mb('Tab'), gpu: mb('GPU'), browser: mb('Browser'), private: mb(null, 'privateBytes') }; });
 ipcMain.handle('gz:pack', (_e, s) => { const b = zlib.gzipSync(Buffer.from(s, 'utf8'), { level: 6 }); return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength); });
 ipcMain.handle('gz:unpack', (_e, data) => zlib.gunzipSync(Buffer.from(data)).toString('utf8'));
 ipcMain.handle('user:path', () => app.getPath('userData'));
 ipcMain.handle('app:text', (_e, rel) => fs.readFileSync(path.join(__dirname, rel), 'utf8'));
 ipcMain.handle('app:root', () => ROOT);
 ipcMain.handle('user:readJson', (_e, name, fallback) => { const p = path.join(app.getPath('userData'), name); try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch { return fallback; } });
-ipcMain.handle('user:writeJson', (_e, name, obj) => { const p = path.join(app.getPath('userData'), name); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, JSON.stringify(obj)); return true; });
+ipcMain.handle('user:writeJson', (_e, name, obj) => { const p = path.join(app.getPath('userData'), name); writeSafe(p, JSON.stringify(obj)); return true; });
 ipcMain.handle('shell:open', (_e, p) => shell.openPath(p));
 ipcMain.handle('win:title', (_e, t) => { if (win) win.setTitle(t); });
 ipcMain.handle('win:close', () => { if (win) { win.__forceClose = true; win.close(); } });
@@ -145,5 +205,7 @@ ipcMain.handle('test:capture', async (_e, p) => { const img = await win.webConte
 ipcMain.handle('test:done', (_e, code) => { console.log('SELFTEST DONE', code); app.exit(code || 0); });
 ipcMain.on('log', (_e, ...a) => console.log('[renderer]', ...a));
 
-app.whenReady().then(() => { buildMenu(); createWindow(); setupUpdater(); });
+// a second start: bring this window forward and hand it the .kskin the second start was given
+app.on('second-instance', (_e, argv, cwd) => { if (!win || win.isDestroyed()) return; if (win.isMinimized()) win.restore(); win.show(); win.focus(); const f = kskinArg(argv, cwd); if (f) send('openPath', f); });
+app.whenReady().then(() => { if (!LOCK) return; buildMenu(); createWindow(); setupUpdater(); });
 app.on('window-all-closed', () => app.quit());

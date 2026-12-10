@@ -57,9 +57,14 @@ export function makeTools(S) {
       cursorRadius: () => o.size / 2,
       overlay(g, v) { if (!line) return; const [ax, ay] = v.toScr(...line.a), [bx, by] = v.toScr(...line.b); g.save(); g.lineCap = 'round'; g.strokeStyle = 'rgba(0,0,0,.55)'; g.lineWidth = Math.max(3, o.size * v.scale) + 2; g.beginPath(); g.moveTo(ax, ay); g.lineTo(bx, by); g.stroke(); g.strokeStyle = mode === 'erase' ? 'rgba(255,255,255,.6)' : S.fg; g.globalAlpha = 0.75; g.lineWidth = Math.max(1, o.size * v.scale); g.stroke(); g.restore(); },
       down(e, [x, y]) {
-        if (e.ctrlKey && !e.altKey) { if (!editable()) return; line = { a: [x, y], b: [x, y], p: pressureOf(e), e }; S.view.redrawOver(); return; }
+        /* a line left over from a drag that never got its pointerup (tool switched, capture lost) must not hijack this one */
+        if (line) { line = null; S.view.redrawOver(); }
+        if (e.ctrlKey && !e.altKey) { if (!editable()) return; if (mode === 'clone' && !S.cloneSrc) { toast('Önce Alt + tık ile kaynak noktası seç.'); return; } line = { a: [x, y], b: [x, y], p: pressureOf(e), pt: e.pointerType }; S.view.redrawOver(); return; }
         this.begin(e, [x, y]);
       },
+      onKey(e) { if (line && e.key === 'Escape') { line = null; S.view.redrawOver(); return true; } },
+      /* ends whatever is in progress (for a tool switch in the middle of a drag): drops a pending Ctrl line, commits a stroke */
+      abort() { if (line) { line = null; S.view.redrawOver(); } if (st) this.up(); },
       begin(e, [x, y]) {
         if (mode === 'clone' && e.altKey) { S.cloneSrc = [x, y]; S.cloneOff = null; toast('Kaynak noktası seçildi. Şimdi boyayarak kopyala.'); return; }
         if (!editable()) return; if (mode === 'clone' && !S.cloneSrc) { toast('Önce Alt + tık ile kaynak noktası seç.'); return; }
@@ -74,21 +79,21 @@ export function makeTools(S) {
         if (!mt && (o.sym === 'face' || o.sym === 'both') && !doc().meta.custom) { const D = doc(), of = D.faces[D.side === 'L' ? 'R' : 'L'], OL = of.layer;
           if (OL && (OL.kind || 'pixel') === 'pixel' && !OL.locked && !OL.text) { st2 = new Stroke({ ...st.__opts, doc: D, layer: OL, mask: null, slot: '2' }); st2.mirrorX = st.mirrorX; st2.flipX = true; } }
         S.live = mt ? { layer: layer(), canvas: layer().canvas, mask: st.live } : st.liveLayer;
-        if (e.shiftKey && lastEnd) { addBoth(lastEnd[0], lastEnd[1], p); addBoth(x, y, p); }
+        if (e.shiftKey && lastEnd && lastEnd[2].deref() === doc() && lastEnd[3] === doc().side) { addBoth(lastEnd[0], lastEnd[1], p); addBoth(x, y, p); }
         else addBoth(x, y, p);
         sp = [x, y]; target = [x, y, p]; S.view.redraw();
       },
       move(e, [x, y]) {
-        if (line) { let bx = x, by = y; if (e.shiftKey) { const a = Math.atan2(y - line.a[1], x - line.a[0]), r = Math.hypot(x - line.a[0], y - line.a[1]), s = Math.round(a / (Math.PI / 4)) * (Math.PI / 4); bx = line.a[0] + Math.cos(s) * r; by = line.a[1] + Math.sin(s) * r; } line.b = [bx, by]; S.view.redrawOver(); return; }
+        if (line) { if (!e.buttons) { line = null; S.view.redrawOver(); return; } let bx = x, by = y; if (e.shiftKey) { const a = Math.atan2(y - line.a[1], x - line.a[0]), r = Math.hypot(x - line.a[0], y - line.a[1]), s = Math.round(a / (Math.PI / 4)) * (Math.PI / 4); bx = line.a[0] + Math.cos(s) * r; by = line.a[1] + Math.sin(s) * r; } line.b = [bx, by]; S.view.redrawOver(); return; }
         if (!st) return; const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [e]; const k = 1 - clamp(o.smoothing / 100) * 0.88;
         for (const ev of (evs.length ? evs : [e])) { const [dx, dy] = S.view.toDoc(ev.offsetX, ev.offsetY); target = [dx, dy, pressureOf(ev)]; sp = [sp[0] + (dx - sp[0]) * k, sp[1] + (dy - sp[1]) * k]; addBoth(sp[0], sp[1], target[2]); }
         S.view.redraw();
       },
       up() {
-        if (line) { const L0 = line; line = null; S.view.redrawOver(); if (Math.hypot(L0.b[0] - L0.a[0], L0.b[1] - L0.a[1]) < 1) return; const fe = { ...L0.e, ctrlKey: false, shiftKey: false }; this.begin(fe, L0.a); target = null; addBoth(L0.b[0], L0.b[1], L0.p); target = [L0.b[0], L0.b[1], L0.p]; }
+        if (line) { const L0 = line; line = null; S.view.redrawOver(); if (Math.hypot(L0.b[0] - L0.a[0], L0.b[1] - L0.a[1]) < 1) return; const fe = { ctrlKey: false, shiftKey: false, altKey: false, pointerType: L0.pt, pressure: L0.p }; this.begin(fe, L0.a); if (!st) return; target = null; addBoth(L0.b[0], L0.b[1], L0.p); target = [L0.b[0], L0.b[1], L0.p]; }
         if (!st) return; if (o.smoothing > 0 && target) addBoth(target[0], target[1], target[2]);
-        let item = st.end(name); lastEnd = target ? [target[0], target[1]] : null;
-        if (st2) { const it2 = st2.end(name), D = doc(), other = D.side === 'L' ? 'R' : 'L'; if (it2) { D.edits[other]++; S.faceRev[other]++; const a = item; item = a ? { label: name + ' (simetri)', bytes: a.bytes + it2.bytes, undo() { a.undo(); it2.undo(); }, redo() { a.redo(); it2.redo(); } } : it2; } st2 = null; }
+        let item = st.end(name); lastEnd = target ? [target[0], target[1], new WeakRef(doc()), doc().side] : null;
+        if (st2) { const it2 = st2.end(name), D = doc(), other = D.side === 'L' ? 'R' : 'L'; if (it2) { D.edits[other]++; S.faceRev[other]++; const a = item; item = a ? { label: `${name} (simetri)`, bytes: a.bytes + it2.bytes, undo() { a.undo(); it2.undo(); }, redo() { a.redo(); it2.redo(); } } : it2; } st2 = null; }
         st = null; S.live = null; if (item) S.commit(item); S.view.redraw();
       },
     };
@@ -114,7 +119,7 @@ export function makeTools(S) {
   T.lasso = { id: 'lasso', name: 'Kement', key: 'L', icon: 'lasso', snaps: true,
     opts: [{ k: 'kind', type: 'seg', options: [['free', 'Serbest'], ['poly', 'Çokgen']] }, { k: 'op', type: 'seg', options: [['new', 'Yeni'], ['add', 'Ekle'], ['sub', 'Çıkar'], ['int', 'Kesiştir']] }, { k: 'feather', label: 'Yumuşatma', type: 'number', min: 0, max: 200, unit: 'px' }],
     pts: null,
-    down(e, p) { if (S.opts.lasso.kind === 'poly') { if (!this.pts) { this.pts = [p]; this.op = selOp(e, S.opts.lasso.op); } const f = this.pts[0], [sx, sy] = S.view.toScr(...f), [mx, my] = S.view.toScr(...p);
+    down(e, p) { if (S.opts.lasso.kind === 'poly') { if (!this.pts) { /* the first click is the first corner only (pushing it twice let two clicks pass as a closable triangle) */ this.pts = [p]; this.op = selOp(e, S.opts.lasso.op); S.view.redrawOver(); return; } const f = this.pts[0], [sx, sy] = S.view.toScr(...f), [mx, my] = S.view.toScr(...p);
         if (this.pts.length > 2 && Math.hypot(sx - mx, sy - my) < 10) { this.close(); return; } this.pts.push(p); if (e.detail >= 2) this.close(); S.view.redrawOver(); return; }
       this.pts = [p]; this.op = selOp(e, S.opts.lasso.op); },
     move(e, p) { this.hover = p; if (this.pts && S.opts.lasso.kind === 'free' && e.buttons) this.pts.push(p); S.view.redrawOver(); },
@@ -129,8 +134,12 @@ export function makeTools(S) {
       { k: 'tol', label: 'Tolerans', type: 'range', min: 0, max: 255 }, { k: 'contig', label: 'Bitişik', type: 'check' }, { k: 'all', label: 'Tüm katmanlar', type: 'check' }],
     down(e, [x, y]) { const D = doc(), op = selOp(e, S.opts.wand.op); let m;
       if (S.opts.wand.mode === 'part' && !doc().meta.custom) { m = partMask(tpl(), D.W, D.H, x, y); if (!m) { toast('Burada silah yok.'); return; } S.applySel(m, op, 'Parça seç'); return; }
-      let src = S.opts.wand.all || layer().kind !== 'pixel' && layer().kind ? S.flatten() : layer().canvas; let data = readPixels(src);
-      if (src === layer().canvas && data[(Math.round(y) * D.W + Math.round(x)) * 4 + 3] === 0) { src = S.flatten(); data = readPixels(src); toast('Bu katman burada boş: tüm katmanlara bakılarak seçildi.'); }
+      /* outside the document nothing can be selected (floodMask would return null): skip the full-size pixel reads */
+      const fx = Math.floor(x), fy = Math.floor(y); if (fx < 0 || fy < 0 || fx >= D.W || fy >= D.H) return;
+      let src = S.opts.wand.all || layer().kind !== 'pixel' && layer().kind ? S.flatten() : layer().canvas;
+      /* the active layer is empty at the clicked pixel (the same pixel floodMask seeds from): use all layers; one 1x1 read decides, so the full image is read once */
+      if (src === layer().canvas && readPixels(src, fx, fy, 1, 1)[3] === 0) { src = S.flatten(); toast('Bu katman burada boş: tüm katmanlara bakılarak seçildi.'); }
+      const data = readPixels(src);
       const a = floodMask(data, D.W, D.H, x, y, S.opts.wand.tol, S.opts.wand.contig); if (!a) return; S.applySel(maskFromAlphaArray(D.W, D.H, a), op, 'Sihirli değnek'); } };
 
   // ---------- move & free transform ----------
@@ -193,7 +202,7 @@ export function makeTools(S) {
 
   // ---------- fill tools ----------
   T.gradient = { id: 'gradient', name: 'Degrade', key: 'G', icon: 'gradient', snaps: true,
-    opts: [{ k: 'kind', type: 'seg', options: [['linear', 'Doğrusal'], ['radial', 'Dairesel'], ['reflected', 'Yansımalı']] }, { k: 'colors', type: 'select', label: 'Renkler', options: () => S.gradients.map(g => [g.id, g.name]) }, { k: 'gedit', type: 'buttons', items: [['Degradeyi düzenle…', 'gradientEdit']] },
+    opts: [{ k: 'kind', type: 'seg', options: [['linear', 'Doğrusal'], ['radial', 'Dairesel'], ['reflected', 'Yansımalı']] }, { k: 'colors', type: 'select', label: 'Renkler', options: () => S.gradients.map(g => [g.id, g.name, !!g.user]) }, { k: 'gedit', type: 'buttons', items: [['Degradeyi düzenle…', 'gradientEdit']] },
       { k: 'opacity', label: 'Opaklık', type: 'range', min: 1, max: 100, unit: '%' }, { k: 'reverse', label: 'Ters', type: 'check' }, { k: 'partLock', label: 'Parçaya kilitle', type: 'check' }],
     down(e, p) { if (!editable()) return; this.a = p; this.b = p; }, move(e, p) { if (!this.a) return; let [x, y] = p; if (e.shiftKey) { const a = Math.atan2(y - this.a[1], x - this.a[0]), r = Math.hypot(x - this.a[0], y - this.a[1]), s = Math.round(a / (Math.PI / 4)) * (Math.PI / 4); x = this.a[0] + Math.cos(s) * r; y = this.a[1] + Math.sin(s) * r; } this.b = [x, y]; S.view.redrawOver(); },
     up() { if (!this.a) return; const [a, b] = [this.a, this.b]; this.a = null; if (Math.hypot(b[0] - a[0], b[1] - a[1]) < 2) return; const D = doc(), o = S.opts.gradient, L = layer();
@@ -205,7 +214,7 @@ export function makeTools(S) {
       g.fillStyle = gr; g.fillRect(0, 0, D.W, D.H); const m = effectiveMask(a[0], a[1], o.partLock); if (m) { g.globalCompositeOperation = 'destination-in'; g.drawImage(m, 0, 0); }
       const mt = S.maskTarget();
       if (mt) { const id = g.getImageData(0, 0, D.W, D.H), p = id.data; for (let i = 0; i < p.length; i += 4) { const a = (p[i] * 0.3 + p[i + 1] * 0.59 + p[i + 2] * 0.11) / 255 * p[i + 3]; p[i] = p[i + 1] = p[i + 2] = 255; p[i + 3] = a; } g.putImageData(id, 0, 0);
-        const tok = beginPixels(mt), mg = mt.ctx; mg.save(); mg.globalAlpha = o.opacity / 100; mg.globalCompositeOperation = 'destination-out'; if (m) mg.drawImage(m, 0, 0); else mg.fillRect(0, 0, D.W, D.H); mg.globalCompositeOperation = 'source-over'; mg.drawImage(t, 0, 0); mg.restore(); mt.touch(); S.commit(endPixels(tok, 'Maske degradesi')); return; }
+        const tok = beginPixels(mt), mg = mt.ctx; mg.save(); mg.globalAlpha = o.opacity / 100; mg.globalCompositeOperation = 'destination-out'; if (m) mg.drawImage(m, 0, 0); else mg.fillRect(0, 0, D.W, D.H); mg.globalCompositeOperation = 'lighter'; mg.drawImage(t, 0, 0); mg.restore(); mt.touch(); S.commit(endPixels(tok, 'Maske degradesi')); return; }
       const tok = beginPixels(L); const lg = L.ctx; lg.save(); lg.globalAlpha = o.opacity / 100; lg.globalCompositeOperation = L.lockAlpha ? 'source-atop' : 'source-over'; lg.drawImage(t, 0, 0); lg.restore(); L.touch(); S.commit(endPixels(tok, 'Degrade')); },
     overlay(g, v) { if (!this.a) return; const [ax, ay] = v.toScr(...this.a), [bx, by] = v.toScr(...this.b); g.strokeStyle = '#fff'; g.lineWidth = 2; g.beginPath(); g.moveTo(ax, ay); g.lineTo(bx, by); g.stroke(); g.fillStyle = S.fg; g.beginPath(); g.arc(ax, ay, 5, 0, 7); g.fill(); g.stroke(); g.fillStyle = S.bg; g.beginPath(); g.arc(bx, by, 5, 0, 7); g.fill(); g.stroke(); } };
 
@@ -220,7 +229,8 @@ export function makeTools(S) {
       const mt = S.maskTarget(); if (mt) { const tok = beginPixels(mt), mg = mt.ctx; mg.save(); mg.globalAlpha = o.opacity / 100;
         if (lum(S.fg) < 0.5) { mg.globalCompositeOperation = 'destination-out'; if (m) mg.drawImage(m, 0, 0); else mg.fillRect(0, 0, D.W, D.H); } else { if (m) { const t2 = canvas(D.W, D.H), t2g = t2.getContext('2d'); t2g.fillStyle = '#fff'; t2g.fillRect(0, 0, D.W, D.H); t2g.globalCompositeOperation = 'destination-in'; t2g.drawImage(m, 0, 0); mg.drawImage(t2, 0, 0); } else { mg.fillStyle = '#fff'; mg.fillRect(0, 0, D.W, D.H); } }
         mg.restore(); mt.touch(); S.commit(endPixels(tok, 'Maskeyi doldur')); return; }
-      const tok = beginPixels(L); fillThrough(L, m, { color: S.fg, pattern: o.source === 'pattern' ? S.pattern && S.pattern.tile : null, patScale: o.patScale / 100, opacity: o.opacity / 100, W: D.W, H: D.H }); S.commit(endPixels(tok, 'Boya kovası')); } };
+      /* patScale % is relative to the full-size texture: a Hafif document (res 0.5) draws the tile at half size in its own pixels */
+      const tok = beginPixels(L); fillThrough(L, m, { color: S.fg, pattern: o.source === 'pattern' ? S.pattern && S.pattern.tile : null, patScale: o.patScale / 100 * (D.res || 1), opacity: o.opacity / 100, W: D.W, H: D.H }); S.commit(endPixels(tok, 'Boya kovası')); } };
 
   T.eyedropper = { id: 'eyedropper', name: 'Damlalık', key: 'I', icon: 'eyedropper', opts: [{ k: 'sample', type: 'seg', options: [['all', 'Tüm katmanlar'], ['layer', 'Bu katman']] }, { k: 'avg', type: 'select', label: 'Örnek', options: [['1', 'Tek nokta'], ['3', '3×3 ortalama'], ['5', '5×5 ortalama']] }],
     down(e, p) { this.pick(e, p); }, move(e, p) { if (e.buttons) this.pick(e, p); },
@@ -243,7 +253,10 @@ export function makeTools(S) {
     up() { if (!this.a) return; const [a, b] = [this.a, this.b]; this.a = null; if (Math.hypot(b[0] - a[0], b[1] - a[1]) < 2) return; const o = S.opts.shape, D = doc();
       const draw = (g) => { this.path(g, a, b); if (o.fill && o.kind !== 'line') { g.fillStyle = S.fg; g.fill(); } if (o.stroke || o.kind === 'line') { g.lineWidth = o.width; g.lineJoin = 'round'; g.lineCap = 'round'; g.strokeStyle = o.fill && o.kind !== 'line' ? S.bg : S.fg; g.stroke(); } };
       if (o.newLayer) { S.addLayer('Şekil', (L) => draw(L.ctx)); }
-      else { const L = layer(), tok = beginPixels(L); L.ctx.save(); if (face().sel) { /* clip to the selection */ const t = canvas(D.W, D.H), tg = t.getContext('2d'); draw(tg); tg.globalCompositeOperation = 'destination-in'; tg.drawImage(face().sel, 0, 0); L.ctx.drawImage(t, 0, 0); } else draw(L.ctx); L.ctx.restore(); L.touch(); S.commit(endPixels(tok, 'Şekil')); } },
+      else { /* while a layer mask is being edited the shape goes into the mask (black hides, white shows), never into the layer's pixels */
+        const mt = S.maskTarget(), L = mt || layer(), tok = beginPixels(L); const t = canvas(D.W, D.H), tg = t.getContext('2d'); draw(tg); if (face().sel) { /* clip to the selection */ tg.globalCompositeOperation = 'destination-in'; tg.drawImage(face().sel, 0, 0); }
+        if (mt) { const mg = mt.ctx; mg.save(); mg.globalCompositeOperation = 'destination-out'; mg.drawImage(t, 0, 0); const id = tg.getImageData(0, 0, D.W, D.H), q = id.data; for (let i = 0; i < q.length; i += 4) { const al = (q[i] * 0.3 + q[i + 1] * 0.59 + q[i + 2] * 0.11) / 255 * q[i + 3]; q[i] = q[i + 1] = q[i + 2] = 255; q[i + 3] = al; } tg.putImageData(id, 0, 0); mg.globalCompositeOperation = 'lighter'; mg.drawImage(t, 0, 0); mg.restore(); mt.touch(); S.commit(endPixels(tok, 'Şekil')); return; }
+        L.ctx.save(); L.ctx.globalCompositeOperation = L.lockAlpha ? 'source-atop' : 'source-over'; L.ctx.drawImage(t, 0, 0); L.ctx.restore(); L.touch(); S.commit(endPixels(tok, 'Şekil')); } },
     overlay(g, v) { if (!this.a) return; g.save(); v.docXf(g); this.path(g, this.a, this.b); g.restore(); g.strokeStyle = '#4c8dff'; g.lineWidth = 1.5; g.setLineDash([4, 3]); g.stroke(); g.setLineDash([]); } };
 
   // ---------- pen (vector paths) ----------

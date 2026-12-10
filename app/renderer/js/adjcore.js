@@ -15,15 +15,19 @@ export const ADJ_FIELDS = {
   tint: [['c', 'Renk', 'color'], ['a', 'Güç', 0, 100]], bw: [], invert: [], posterize: [['n', 'Düzey', 2, 32]], threshold: [['t', 'Eşik düzeyi', 1, 254]],
 };
 export function adjFilter(type, v) {
+  // a value missing in a stored layer (older or hand-edited project) falls back to the default instead of NaN / an invalid filter
+  v = { ...ADJ_DEFAULTS[type], ...v };
   if (type === 'hs') return `hue-rotate(${v.h}deg) saturate(${1 + v.s / 100}) brightness(${1 + v.l / 100})`;
   if (type === 'bc') return `brightness(${1 + v.b / 100}) contrast(${1 + v.c / 100})`;
   if (type === 'bw') return 'grayscale(1)'; if (type === 'invert') return 'invert(1)';
   return null;
 }
 export function adjPixels(type, v, d) {
-  if (type === 'levels') { const lut = new Uint8ClampedArray(256); for (let i = 0; i < 256; i++) { const t = clamp((i - v.lo) / Math.max(1, v.hi - v.lo)); lut[i] = 255 * Math.pow(t, 100 / v.gm); } for (let i = 0; i < d.length; i += 4) { d[i] = lut[d[i]]; d[i + 1] = lut[d[i + 1]]; d[i + 2] = lut[d[i + 2]]; } }
+  v = { ...ADJ_DEFAULTS[type], ...v };
+  /* the number boxes do not enforce min: gamma <= 0 made Math.pow(1, Infinity) = NaN (white -> black), fewer than 2 posterize levels divided by zero (all black) */
+  if (type === 'levels') { const lut = new Uint8ClampedArray(256), e = 100 / Math.max(1, v.gm); for (let i = 0; i < 256; i++) { const t = clamp((i - v.lo) / Math.max(1, v.hi - v.lo)); lut[i] = 255 * Math.pow(t, e); } for (let i = 0; i < d.length; i += 4) { d[i] = lut[d[i]]; d[i + 1] = lut[d[i + 1]]; d[i + 2] = lut[d[i + 2]]; } }
   else if (type === 'balance') { for (let i = 0; i < d.length; i += 4) { const l = (d[i] + d[i + 1] + d[i + 2]) / 765, w = 4 * l * (1 - l) * 0.9 + 0.1; d[i] += v.r * w; d[i + 1] += v.g * w; d[i + 2] += v.b * w; } }
-  else if (type === 'posterize') { const k = 255 / (v.n - 1); for (let i = 0; i < d.length; i += 4) for (let c = 0; c < 3; c++) d[i + c] = Math.round(Math.round(d[i + c] / k) * k); }
+  else if (type === 'posterize') { const k = 255 / (Math.max(2, Math.round(v.n) || 2) - 1), lut = new Uint8ClampedArray(256); for (let i = 0; i < 256; i++) lut[i] = Math.round(Math.round(i / k) * k); for (let i = 0; i < d.length; i += 4) { d[i] = lut[d[i]]; d[i + 1] = lut[d[i + 1]]; d[i + 2] = lut[d[i + 2]]; } }
   else if (type === 'threshold') { for (let i = 0; i < d.length; i += 4) { const l = d[i] * 0.3 + d[i + 1] * 0.59 + d[i + 2] * 0.11; d[i] = d[i + 1] = d[i + 2] = l >= v.t ? 255 : 0; } }
-  else if (type === 'tint') { const [r, g, b] = hex2rgb(v.c), k = v.a / 100; for (let i = 0; i < d.length; i += 4) { const l = (d[i] * 0.3 + d[i + 1] * 0.59 + d[i + 2] * 0.11) / 255; const f = (c) => (l < 0.5 ? 2 * l * c : 255 - 2 * (1 - l) * (255 - c)); d[i] += (f(r) - d[i]) * k; d[i + 1] += (f(g) - d[i + 1]) * k; d[i + 2] += (f(b) - d[i + 2]) * k; } }
+  else if (type === 'tint') { const [r, g, b] = hex2rgb(v.c), k = v.a / 100; for (let i = 0; i < d.length; i += 4) { const l = (d[i] * 0.3 + d[i + 1] * 0.59 + d[i + 2] * 0.11) / 255, lo = l < 0.5; const tr = lo ? 2 * l * r : 255 - 2 * (1 - l) * (255 - r), tg = lo ? 2 * l * g : 255 - 2 * (1 - l) * (255 - g), tb = lo ? 2 * l * b : 255 - 2 * (1 - l) * (255 - b); d[i] += (tr - d[i]) * k; d[i + 1] += (tg - d[i + 1]) * k; d[i + 2] += (tb - d[i + 2]) * k; } }
 }

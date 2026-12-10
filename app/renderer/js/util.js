@@ -20,7 +20,8 @@ export function cloneCanvas(c) { const n = canvas(c.width, c.height); n.getConte
 export function loadImage(src) { return new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('Görsel yüklenemedi: ' + String(src).slice(0, 80))); i.src = src; }); }
 export function fileUrl(p) { return 'file:///' + p.replace(/\\/g, '/').split('/').map(encodeURIComponent).join('/').replace(/^([A-Za-z])%3A/, '$1:'); }
 export async function imageFromBytes(buf, mime = 'image/png') { const url = URL.createObjectURL(new Blob([buf], { type: mime })); try { return await loadImage(url); } finally { setTimeout(() => URL.revokeObjectURL(url), 2000); } }
-export function canvasToPngBytes(c) { return new Promise(res => c.toBlob(b => b.arrayBuffer().then(res), 'image/png')); }
+/* toBlob hands back null when the canvas cannot be encoded (zero size, or out of memory on a weak PC): reject instead of hanging forever */
+export function canvasToPngBytes(c) { return new Promise((res, rej) => c.toBlob(b => b ? b.arrayBuffer().then(res, rej) : rej(new Error('PNG oluşturulamadı.')), 'image/png')); }
 export function mimeOf(p) { const e = p.toLowerCase().split('.').pop(); return { jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif', bmp: 'image/bmp', png: 'image/png' }[e] || 'image/png'; }
 
 // colours
@@ -38,10 +39,14 @@ let tt; export function toast(msg, ms = 2200) { const t = document.getElementByI
 
 // modal dialog. fields: [{key, label, type: range|number|select|text|color|check|info, min, max, step, value, options}]
 // onChange(values) gives a live preview; resolves to values or null.
+// select options are [value, label] or [value, label, true]: true marks a name the user typed, which is never translated.
+// Dialogs stack: one opened from another sits on top (first in #modalRoot) and only the top one answers Enter / Escape.
 export function dialog({ title, fields = [], body = null, ok = 'Tamam', cancel = 'İptal', onChange = null, width = null }) {
   return new Promise((resolve) => {
     const vals = {}; const root = document.getElementById('modalRoot');
     const mb = h('div', { class: 'mb' });
+    /* number boxes: an empty or half-typed value keeps the last good one, the value is held to min / max, and the box keeps what is being typed until it is left */
+    const numOf = (f, s) => { const v = s === '' ? NaN : +s; return Number.isFinite(v) ? clamp(v, f.min ?? -Infinity, f.max ?? Infinity) : null; };
     for (const f of fields) {
       vals[f.key] = f.value;
       if (f.type === 'info') { mb.append(h('div', { class: 'hint' }, f.label)); continue; }
@@ -50,30 +55,37 @@ export function dialog({ title, fields = [], body = null, ok = 'Tamam', cancel =
         inp = h('input', { type: 'range', min: f.min, max: f.max, step: f.step || 1, value: f.value });
         num = h('input', { type: 'number', min: f.min, max: f.max, step: f.step || 1, value: f.value });
         inp.oninput = () => { num.value = inp.value; vals[f.key] = +inp.value; onChange && onChange(vals); };
-        num.oninput = () => { inp.value = num.value; vals[f.key] = +num.value; onChange && onChange(vals); };
+        num.oninput = () => { const v = numOf(f, num.value); if (v == null) return; inp.value = v; vals[f.key] = v; onChange && onChange(vals); };
+        num.onchange = () => { if (vals[f.key] != null) num.value = vals[f.key]; };
       } else if (f.type === 'select') {
-        inp = h('select', {}, f.options.map(o => h('option', { value: o[0], selected: o[0] === f.value }, o[1])));
+        inp = h('select', {}, f.options.map(o => h('option', { value: o[0], selected: String(o[0]) === String(f.value), 'data-noi18n': o[2] ? '' : null }, o[1])));
         inp.onchange = () => { vals[f.key] = inp.value; onChange && onChange(vals); };
       } else if (f.type === 'check') {
         inp = h('input', { type: 'checkbox', checked: !!f.value }); inp.onchange = () => { vals[f.key] = inp.checked; onChange && onChange(vals); };
       } else if (f.type === 'color') {
         inp = h('input', { type: 'color', value: f.value }); inp.oninput = () => { vals[f.key] = inp.value; onChange && onChange(vals); };
       } else {
-        inp = h('input', { type: f.type === 'number' ? 'number' : 'text', value: f.value, min: f.min, max: f.max, step: f.step });
-        inp.oninput = () => { vals[f.key] = f.type === 'number' ? +inp.value : inp.value; onChange && onChange(vals); };
+        const isNum = f.type === 'number';
+        inp = h('input', { type: isNum ? 'number' : 'text', value: f.value, min: f.min, max: f.max, step: f.step });
+        inp.oninput = () => { if (isNum) { const v = numOf(f, inp.value); if (v == null) return; vals[f.key] = v; } else vals[f.key] = inp.value; onChange && onChange(vals); };
+        if (isNum) inp.onchange = () => { if (vals[f.key] != null) inp.value = vals[f.key]; };
       }
       mb.append(h('div', { class: 'row' + (num ? '' : ' two') }, h('label', {}, f.label), inp, num));
     }
     if (body) mb.append(body);
-    const close = (v) => { root.innerHTML = ''; document.removeEventListener('keydown', key, true); resolve(v); };
-    const key = (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(null); } else if (e.key === 'Enter' && e.target.tagName !== 'TEXTAREA') { e.stopPropagation(); close(vals); } };
-    document.addEventListener('keydown', key, true);
-    const mf = h('div', { class: 'mf' });
+    const mf = h('div', { class: 'mf' }); let okBtn = null, done = false;
     if (cancel) mf.append(h('button', { class: 'btn', onclick: () => close(null) }, cancel));
-    if (ok) mf.append(h('button', { class: 'btn accent', onclick: () => close(vals) }, ok));
+    if (ok) mf.append(okBtn = h('button', { class: 'btn accent', onclick: () => close(vals) }, ok));
     const m = h('div', { class: 'modal', style: width ? `width:${width}px` : '' }, h('h3', {}, title), mb, mf);
-    root.innerHTML = ''; root.append(h('div', { class: 'back', onmousedown: (e) => { if (e.target.classList.contains('back')) close(null); } }, m));
-    const first = m.querySelector('input,select'); if (first) first.focus();
+    const back = h('div', { class: 'back', style: `z-index:${50 + root.children.length}`, onmousedown: (e) => { if (e.target === back) close(null); } }, m);
+    const close = (v) => { if (done) return; done = true; back.remove(); document.removeEventListener('keydown', key, true); resolve(v); };
+    /* Enter on a button inside the dialog is left to the button (İptal, body buttons); a dialog whose box someone else removed is closed as cancelled */
+    const key = (e) => { if (!back.isConnected) { close(null); return; } if (root.firstElementChild !== back) return;
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(null); }
+      else if (e.key === 'Enter' && !e.isComposing && e.target.tagName !== 'TEXTAREA' && !(e.target.tagName === 'BUTTON' && m.contains(e.target))) { e.preventDefault(); e.stopPropagation(); close(ok ? vals : null); } };
+    document.addEventListener('keydown', key, true);
+    root.prepend(back);
+    const first = m.querySelector('input,select'); if (first) { first.focus(); if (first.type === 'text') first.select(); } else if (okBtn) okBtn.focus();
     onChange && onChange(vals);
   });
 }

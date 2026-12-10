@@ -1,15 +1,34 @@
 // Self test (npm test): drives the real tools on a real template and saves screenshots to selftest/.
 import { loadImage, fileUrl, toast, readPixels } from './util.js';
 import { flattenFace } from './doc.js';
+import { PERF, applyMode, autoMode, gpuKind, gpuName } from './perf.js';
 
 export async function runSelfTest(S) {
   const api = window.api, appRoot = await api.app.root(), root = appRoot.includes('app.asar') ? await api.user.path() : appRoot, out = root + '\\selftest\\', log = (...a) => api.log('[test]', ...a);
   const wait = (ms) => new Promise(r => setTimeout(r, ms));
-  const shot = async (n) => { S.view.redraw(); await wait(500); await api.test.capture(out + n + '.png'); log('shot', n); };
+  // weak PC runs (--lowend / --nogpu): no GPU, so 3D and screenshots get longer waits; Hafif mode documents are half size
+  const NOGPU = !!(S.sys && S.sys.nogpu), SLOW = NOGPU ? 3 : 1;
+  // the hardware kind for the speed floors and the HIZ line: no GPU (--nogpu or a software renderer), an integrated GPU, or a discrete one
+  const SG = (S.sys && S.sys.gpu) || {}, HW = (NOGPU || SG.software) ? 'GPU yok' : (SG.integrated || (S.sys && S.sys.igpu)) ? 'dahili GPU' : 'ayrı GPU';
+  const waitFor = async (fn, ms = 10000, step = 25) => { const t0 = performance.now(); for (;;) { const v = fn(); if (v) return v; if (performance.now() - t0 > ms) return null; await wait(step); } };
+  // absolute document pixels (brush sizes, offsets) follow the document's resolution, so a half size document gets the same picture
+  const px = (v) => v * ((S.doc && S.doc.res) || 1);
+  // a run that hangs (a dialog that never comes) ends as a failure instead of never finishing
+  const watchdog = setTimeout(() => { log('ZAMAN AŞIMI: test bitmedi'); api.test.done(1); }, (NOGPU ? 60 : 20) * 60000);
+  // real mouse / wheel input over the canvas or the 3D view (someone moving the mouse during the run) must not mix into the scripted strokes
+  const blockReal = (e) => { if (e.isTrusted && e.target && e.target.closest && e.target.closest('#stage, #p3canvasWrap')) e.stopImmediatePropagation(); };
+  for (const t of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'wheel']) window.addEventListener(t, blockReal, true);
+  const shot = async (n) => { S.view.redraw(); await wait(500 * SLOW); await Promise.race([new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))), wait(1000)]); await api.test.capture(out + n + '.png'); log('shot', n); };
   const ev = (x, y, extra = {}) => { const [sx, sy] = S.view.toScr(x, y); return { offsetX: sx, offsetY: sy, pointerType: 'mouse', pressure: 0.5, buttons: 1, detail: 1, shiftKey: false, altKey: false, ctrlKey: false, getCoalescedEvents: () => [], ...extra }; };
   const gunPoint = (fx, fy) => { const d = S.doc, t = d.tpl[d.side]; for (let r = 0; r < 400; r += 4) for (let a = 0; a < 6.28; a += 0.5) { const x = Math.round(d.W * fx + Math.cos(a) * r), y = Math.round(d.H * fy + Math.sin(a) * r); if (x < 0 || y < 0 || x >= d.W || y >= d.H) continue; if (t.idData[y * d.W + x] >>> 24) return [x, y]; } return [d.W * fx, d.H * fy]; };
   const stroke = async (tool, pts) => { S.setTool(tool); const T = S.tools[tool]; T.down(ev(...pts[0]), pts[0]); for (const p of pts.slice(1)) { T.move(ev(...p), p); await wait(5); } T.up(ev(...pts[pts.length - 1]), pts[pts.length - 1]); };
   const check = (cond, msg) => { if (!cond) throw new Error('FAIL: ' + msg); log('ok', msg); };
+  // open the 3D preview and wait until it has drawn; null (with a log line) when 3D is not available (no WebGL)
+  const open3d = async (ms) => { try { await S.toggle3d(true); } catch (e) { log('3D açılamadı: ' + (e && e.message || e)); }
+    const P = S.p3(), el = document.querySelector('#preview3d'); if (!P || !P.renderer || !P.mesh || !el || el.hidden) { log('ATLANDI: 3D önizleme yok (WebGL yok ya da açılamadı), 3D adımları geçildi'); try { await S.toggle3d(false); } catch (e) { log('3D kapatılamadı: ' + (e && e.message || e)); } return null; }
+    await wait(ms * SLOW); await waitFor(() => !P.need, 20000 * SLOW); return P; };
+  // a dialog opened by promise p: wait until it is on screen (or p ended without one), fill it, press OK, wait for p
+  const viaDialog = async (p, setup) => { let done = false; Promise.resolve(p).then(() => { done = true; }, () => { done = true; }); await waitFor(() => done || document.querySelector('.modal .btn.accent'), 15000 * SLOW); await wait(100); if (setup) setup(); const b = document.querySelector('.modal .btn.accent'); if (b) b.click(); await p; await wait(100); };
 
   await shot('01_home');
   await S.newDoc('ak47'); await wait(900); await shot('02_ak_bos');
@@ -21,15 +40,15 @@ export async function runSelfTest(S) {
   S.tools.bucket.down(ev(...stockP), stockP); check(S.hist.items.length === 1, 'kova ile parça dolduruldu');
   // part select the magazine and paint a gold stripe confined to it
   const magP = gunPoint(0.42, 0.75); S.setTool('wand'); S.opts.wand.mode = 'part'; S.tools.wand.down(ev(...magP), magP); check(!!d.face.sel, 'parça seçildi');
-  S.cmd('layerNew'); await wait(50); S.fg = '#e8b23a'; S.opts.brush.size = 60; S.opts.brush.brushId = 'hard';
-  await stroke('brush', Array.from({ length: 40 }, (_, i) => [magP[0] - 300 + i * 15, magP[1] + Math.sin(i / 4) * 60]));
+  S.cmd('layerNew'); await wait(50); S.fg = '#e8b23a'; S.opts.brush.size = px(60); S.opts.brush.brushId = 'hard';
+  await stroke('brush', Array.from({ length: 40 }, (_, i) => [magP[0] - px(300) + i * px(15), magP[1] + Math.sin(i / 4) * px(60)]));
   d.layer.material = { type: 'gold', metal: 0.88, rough: 0.26, coat: 0.2, glow: 0, height: 0.5 };
   S.cmd('selNone'); await wait(50);
   // soft airbrush + eraser + smudge on a new layer
-  S.cmd('layerNew'); await wait(50); S.fg = '#d43a2f'; S.opts.brush.brushId = 'spray'; S.opts.brush.size = 160;
-  await stroke('brush', Array.from({ length: 30 }, (_, i) => [d.W * 0.2 + i * 40, d.H * 0.35 + Math.cos(i / 3) * 40]));
-  S.opts.eraser.size = 120; await stroke('eraser', Array.from({ length: 10 }, (_, i) => [d.W * 0.25 + i * 30, d.H * 0.35]));
-  await stroke('smudge', Array.from({ length: 10 }, (_, i) => [d.W * 0.4 + i * 20, d.H * 0.35 + i * 4]));
+  S.cmd('layerNew'); await wait(50); S.fg = '#d43a2f'; S.opts.brush.brushId = 'spray'; S.opts.brush.size = px(160);
+  await stroke('brush', Array.from({ length: 30 }, (_, i) => [d.W * 0.2 + i * px(40), d.H * 0.35 + Math.cos(i / 3) * px(40)]));
+  S.opts.eraser.size = px(120); await stroke('eraser', Array.from({ length: 10 }, (_, i) => [d.W * 0.25 + i * px(30), d.H * 0.35]));
+  await stroke('smudge', Array.from({ length: 10 }, (_, i) => [d.W * 0.4 + i * px(20), d.H * 0.35 + i * px(4)]));
   // text layer with a glow style
   S.addLayer('KONTRA', (L) => { L.text = { str: 'KONTRA', font: 'Bahnschrift', size: 160, color: '#ffffff', bold: true, italic: true, spacing: 6, align: 'left', x: d.W * 0.45, y: d.H * 0.18 }; const g = L.ctx; g.font = 'italic 700 160px "Bahnschrift"'; g.textBaseline = 'top'; g.fillStyle = '#fff'; g.fillText('KONTRA', d.W * 0.45, d.H * 0.18); }, { label: 'Metin' });
   d.layer.style = { glow: { on: true, size: 30, color: '#4c8dff', opacity: 0.9 }, stroke: { on: true, size: 4, color: '#000000', opacity: 1 } };
@@ -41,15 +60,22 @@ export async function runSelfTest(S) {
 
   // ---- speed: frames per second while painting, while hovering, and the 3D refresh time ----
   const frames = (n, perFrame) => new Promise(res => { let k = 0; const t0 = performance.now(); const step = () => { perFrame(k); if (++k >= n) { requestAnimationFrame(() => res(n / ((performance.now() - t0) / 1000))); return; } requestAnimationFrame(step); }; requestAnimationFrame(step); });
-  S.setTool('brush'); S.opts.brush.brushId = 'soft'; S.opts.brush.size = 120; S.opts.brush.smoothing = 0; S.fg = '#3fa34d'; const T = S.tools.brush, y0 = d.H * 0.4;
+  S.setTool('brush'); S.opts.brush.brushId = 'soft'; S.opts.brush.size = px(120); S.opts.brush.smoothing = 0; S.fg = '#3fa34d'; const T = S.tools.brush, y0 = d.H * 0.4;
   T.down(ev(d.W * 0.1, y0), [d.W * 0.1, y0]);
-  const fpsPaint = await frames(90, (k) => { for (let j = 0; j < 3; j++) { const x = d.W * 0.1 + (k * 3 + j) * 9, y = y0 + Math.sin((k * 3 + j) / 8) * 120; T.move(ev(x, y), [x, y]); } });
+  const fpsPaint = await frames(90, (k) => { for (let j = 0; j < 3; j++) { const x = d.W * 0.1 + (k * 3 + j) * px(9), y = y0 + Math.sin((k * 3 + j) / 8) * px(120); T.move(ev(x, y), [x, y]); } });
   T.up(ev(0, 0), [0, 0]);
   const fpsHover = await frames(90, (k) => { S.view.mouse = [200 + k * 4, 300]; S.view.redrawOver(); });
   const fpsZoom = await frames(60, (k) => { S.view.zoomAt(k % 2 ? 1.02 : 1 / 1.02, 600, 400); });
-  await S.toggle3d(true); await wait(1500); const t3 = performance.now(); S.faceRev.L++; S.__update3d && S.__update3d(); const ms3d = performance.now() - t3; await S.toggle3d(false);
-  log(`HIZ boyama ${fpsPaint.toFixed(0)} fps | gezinme ${fpsHover.toFixed(0)} fps | yakınlaştırma ${fpsZoom.toFixed(0)} fps | 3D güncelleme ${ms3d.toFixed(0)} ms | katman ${d.face.layers.length}`);
-  check(fpsPaint > 25, 'boyarken akıcı (> 25 fps)');
+  const vo = { ...S.view.opts }; S.view.opts.rulers = true; S.view.opts.grid = true; const fpsHoverRG = await frames(90, (k) => { S.view.mouse = [200 + k * 4, 300]; S.view.redrawOver(); }); Object.assign(S.view.opts, vo); S.view.redrawOver();
+  let ms3d = NaN; { const P = await open3d(1500); if (P) {
+    /* the 3D budgets of the mode: map width, pixel ratio, and no MSAA where aa3d is off (a GPU may refuse MSAA even when it is asked for, so only the off case is strict) */
+    const t = P.tex.cL, pr3 = P.renderer.getPixelRatio(), aa = (P.renderer.getContext().getContextAttributes() || {}).antialias;
+    check(t && t.image.width <= PERF.max3d && pr3 <= PERF.dpr3d, '3D doku ' + (t && t.image.width) + ' px (sınır ' + PERF.max3d + '), piksel oranı ' + pr3 + ' (sınır ' + PERF.dpr3d + ')');
+    check(PERF.aa3d || !aa, '3D kenar yumuşatma moda uygun (' + PERF.mode + ', ' + (aa ? 'açık' : 'kapalı') + ')');
+    const t3 = performance.now(); S.faceRev.L++; S.__update3d && S.__update3d(); ms3d = performance.now() - t3; } } await S.toggle3d(false);
+  log(`HIZ boyama ${fpsPaint.toFixed(0)} fps | gezinme ${fpsHover.toFixed(0)} fps (cetvel+ızgara ${fpsHoverRG.toFixed(0)}) | yakınlaştırma ${fpsZoom.toFixed(0)} fps | 3D güncelleme ${isNaN(ms3d) ? 'yok' : ms3d.toFixed(0) + ' ms'} | katman ${d.face.layers.length} | ${PERF.mode} | ${HW} (${gpuName(SG)})`);
+  // on a discrete GPU painting must be fluid (> 25 fps); elsewhere the value measures the hardware, so it is logged with a low floor: integrated GPU > 8, no GPU (software rendering) > 1
+  if (HW === 'ayrı GPU') check(fpsPaint > 25, 'boyarken akıcı (> 25 fps)'); else { const minFps = HW === 'dahili GPU' ? 8 : 1; check(fpsPaint > minFps, HW + ' ile boyama çalışıyor (' + fpsPaint.toFixed(1) + ' fps, alt sınır ' + minFps + ')'); }
 
   // place a photo (another weapon thumbnail) and free-transform it
   const img = await loadImage(fileUrl((await api.guns.dir()) + '/deagle/thumb.png')); await S.placeImage(img, 'Deagle foto');
@@ -62,11 +88,11 @@ export async function runSelfTest(S) {
   const n = S.hist.pos; S.cmd('undo'); await wait(50); check(S.hist.pos === n - 1, 'geri al'); S.cmd('redo'); await wait(50); check(S.hist.pos === n, 'yinele');
 
   // mirror to the right face and look at it
-  S.cmd('mirrorSide'); await wait(200); const okBtn = document.querySelector('.modal .btn.accent'); if (okBtn) okBtn.click(); await wait(400);
+  await viaDialog(S.cmd('mirrorSide')); await wait(300);
   check(d.faces.R.layers.length === d.faces.L.layers.length, 'sağ yüze aynalandı'); S.setSide('R'); await shot('05_sag_yuz'); S.setSide('L');
 
   // 3D preview
-  await S.toggle3d(true); await wait(2500); await shot('06_3d'); S.p3().fps(); await wait(800); await shot('07_3d_fps'); S.p3().reset();
+  { const P = await open3d(2500); if (P) { await shot('06_3d'); P.fps(); await wait(800 * SLOW); await waitFor(() => !P.need, 20000 * SLOW); await shot('07_3d_fps'); P.reset(); } }
 
   // export maps + save + reopen
   await S.exportTo(root + '\\selftest\\export'); for (const f of ['skin_SOL.png', 'skin_SAG.png', 'mtl_SOL.png', 'yukseklik_SOL.png', 'isima_SOL.png', 'skin_bulanik_SOL.png', 'blender_uygula.py', 'weapon_ak47.obj']) check(await api.fs.exists(root + '\\selftest\\export\\' + f), 'dışa aktarıldı ' + f);
@@ -79,13 +105,13 @@ export async function runSelfTest(S) {
 
   // another weapon: a pistol, quick stroke, then the home screen
   await S.newDoc('glock18'); await wait(700); const gp = gunPoint(0.5, 0.5); S.opts.brush.brushId = 'hard'; S.opts.brush.partLock = true; S.fg = '#39ff14';
-  await stroke('brush', Array.from({ length: 30 }, (_, i) => [gp[0] - 600 + i * 40, gp[1] + Math.sin(i / 3) * 120])); S.opts.brush.partLock = false;
+  await stroke('brush', Array.from({ length: 30 }, (_, i) => [gp[0] - px(600) + i * px(40), gp[1] + Math.sin(i / 3) * px(120)])); S.opts.brush.partLock = false;
   await shot('08_glock_parcaya_kilit');
   // only the left face painted: switching faces offers to mirror it onto the right face
-  const pr = S.setSide('R'); await wait(300); const q = document.querySelector('.modal h3'); check(q && q.textContent.includes('Diğer yüz boş'), 'diğer yüz sorusu çıktı');
+  const pr = S.setSide('R'); const q = await waitFor(() => document.querySelector('.modal h3'), 5000 * SLOW); check(q && q.textContent.includes('Diğer yüz boş'), 'diğer yüz sorusu çıktı');
   await shot('08b_diger_yuz_sorusu'); document.querySelector('.modal .btn.accent').click(); await pr; await wait(200);
   check(S.doc.side === 'R' && S.doc.faces.R.layers.length === S.doc.faces.L.layers.length, 'sağ yüz otomatik yapıldı'); await shot('08c_sag_otomatik'); S.setSide('L');
-  S.cmd('shortcuts'); await wait(300); await shot('09_kisayollar'); document.querySelector('.modal .btn.accent').click();
+  S.cmd('shortcuts'); await waitFor(() => document.querySelector('.modal .btn.accent'), 5000 * SLOW); await wait(100); await shot('09_kisayollar'); document.querySelector('.modal .btn.accent').click();
   // Photoshop .abr v6 reader on a synthetic file (one raw 40x30 brush and one RLE 8x2 brush)
   const { parseABR } = await import('./brushes.js');
   const parts = []; const u16 = (v) => { const b = new Uint8Array(2); new DataView(b.buffer).setUint16(0, v); return b; }, u32 = (v) => { const b = new Uint8Array(4); new DataView(b.buffer).setUint32(0, v); return b; }, i32 = (v) => { const b = new Uint8Array(4); new DataView(b.buffer).setInt32(0, v); return b; };
@@ -102,7 +128,6 @@ export async function runSelfTest(S) {
   const r2 = tips[1].getContext('2d').getImageData(0, 3, 8, 2).data; check(r2[3] === 200 && r2[7 * 4 + 3] === 4 && r2[8 * 4 + 3] === 255, '.abr RLE fırça doğru');
   // ---- effects, brush dynamics, new filters, plain images, themes ----
   const AD = await import('./adjust.js');
-  const viaDialog = async (p, setup) => { await wait(300); if (setup) setup(); const b = document.querySelector('.modal .btn.accent'); if (b) b.click(); await p; await wait(100); };
   await S.newDoc('awp'); await wait(700); const d3 = S.doc;
   S.addLayer('Altın yazı', (L) => { const g = L.ctx; g.fillStyle = '#c9a456'; g.font = '900 260px "Arial Black"'; g.textBaseline = 'top'; g.fillText('ROYAL', d3.W * 0.55, d3.H * 0.47); });
   d3.layer.style = JSON.parse(JSON.stringify(AD.STYLE_PRESETS[0][1])); d3.layer.touch();
@@ -112,19 +137,23 @@ export async function runSelfTest(S) {
   d3.layer.style = { stroke: { on: true, size: 10, color: '#ffffff', opacity: 1, pos: 'out' }, innerShadow: { on: true, color: '#000', opacity: 0.6, angle: 120, dist: 6, size: 10, blend: 'multiply' }, shadow: { on: true, color: '#000', opacity: 0.5, angle: 120, dist: 8, spread: 0, size: 12, blend: 'multiply' } }; d3.layer.touch();
   // chalk brush with colour dynamics and a carbon texture
   const B = S.brushes.find(b => b.id === 'chalk'); Object.assign(B, { hueJitter: 0.25, briJitter: 0.3, texture: 'carbon', texDepth: 0.8, texScale: 200 });
-  S.cmd('layerNew'); await wait(50); S.opts.brush.brushId = 'chalk'; S.opts.brush.size = 140; S.opts.brush.partLock = false; S.fg = '#d43a2f';
-  await stroke('brush', Array.from({ length: 40 }, (_, i) => [d3.W * 0.4 + i * 40, d3.H * 0.62 + Math.sin(i / 5) * 40]));
+  S.cmd('layerNew'); await wait(50); S.opts.brush.brushId = 'chalk'; S.opts.brush.size = px(140); S.opts.brush.partLock = false; S.fg = '#d43a2f';
+  await stroke('brush', Array.from({ length: 40 }, (_, i) => [d3.W * 0.4 + i * px(40), d3.H * 0.62 + Math.sin(i / 5) * px(40)]));
   // skin filters on the base layer: edge wear and grime
   S.select(0); await viaDialog(AD.runAdjust(S, 'wear')); check(S.hist.items.at(-1).label.startsWith('Kenar'), 'kenar aşınması uygulandı');
   await viaDialog(AD.runAdjust(S, 'grime')); check(S.hist.items.at(-1).label.startsWith('Kir'), 'kir uygulandı');
   await shot('10_efektler');
   // the Photoshop-like layer style window
-  S.select(d3.face.layers.findIndex(l => l.name === 'Altın yazı')); const lsP = AD.layerStyleDialog(S); await wait(300); await shot('10b_katman_stili'); document.querySelector('.modal .btn.accent').click(); await lsP;
+  S.select(d3.face.layers.findIndex(l => l.name === 'Altın yazı')); const lsP = AD.layerStyleDialog(S); await waitFor(() => document.querySelector('.modal .btn.accent'), 10000 * SLOW); await wait(100); await shot('10b_katman_stili'); document.querySelector('.modal .btn.accent').click(); await lsP;
   // split a layer into weapon parts (names guessed per gun)
   for (const gid of ['knife_bayonet', 'knife_karambit', 'knife_m9', 'knife_canis', 'knife_butterfly']) { await S.newDoc(gid); await wait(300); check(S.doc.meta.category === 'Bıçak' && S.doc.tpl.L.idData, 'bıçak şablonu ' + gid); log('PARCALAR', gid, S.nameParts(S.partStats(S.doc, 'L'), 'L', 6, 'Bıçak').map(p => p.name).join(', ')); }
   await shot('21_bicak_sablonu');
-  for (const gid of ['cb_ak47', 'cb_awp', 'cb_glock', 'cb_knife_karambit', 'cb_knife_m9']) { await S.newDoc(gid); await wait(300); check(S.doc.meta.set === 'cb' && S.doc.tpl.L.idData && S.doc.tpl.R.idData, 'CB şablonu ' + gid + ' (' + S.doc.meta.category + ')'); }
-  await shot('24_cb_sablonu'); { const list = await api.guns.list(); check(list.filter(g => g.set === 'cb').length === 40 && list.length >= 97, 'şablon listesi: ' + list.length + ' (CB ' + list.filter(g => g.set === 'cb').length + ')'); }
+  /* the CB set is a local add-on: it is not in the public repository or the public installer, so it is tested only where it is installed */
+  { const list = await api.guns.list(), cb = list.filter(g => g.set === 'cb').length;
+    if (cb) {
+      for (const gid of ['cb_ak47', 'cb_awp', 'cb_glock', 'cb_knife_karambit', 'cb_knife_m9']) { await S.newDoc(gid); await wait(300); check(S.doc.meta.set === 'cb' && S.doc.tpl.L.idData && S.doc.tpl.R.idData, 'CB şablonu ' + gid + ' (' + S.doc.meta.category + ')'); }
+      await shot('24_cb_sablonu'); check(cb === 40 && list.length >= 97, 'şablon listesi: ' + list.length + ' (CB ' + cb + ')');
+    } else { log('CB şablonları kurulu değil, CB denetimi atlandı'); check(list.length >= 57, 'şablon listesi: ' + list.length + ' (CB kurulu değil)'); } }
   for (const gid of ['ak47', 'awp', 'm4a4', 'glock18', 'deagle']) { await S.newDoc(gid); await wait(300); log('PARCALAR', gid, S.nameParts(S.partStats(S.doc, 'L'), 'L', 8, S.doc.meta.category).map(p => p.name).join(', ')); }
   await S.newDoc('awp'); await wait(400); S.select(0); await viaDialog(S.splitByParts()); const pl = S.doc.face.layers; check(pl.length >= 6, 'parçalara ayrıldı (' + pl.length + ' katman)');
   const hues = ['#d43a2f', '#ff7a1a', '#ffd23a', '#3fa34d', '#2a9df4', '#6a3fd0', '#ff4fa3', '#e9dcc0', '#1f6f5c', '#b03ad4'];
@@ -134,59 +163,86 @@ export async function runSelfTest(S) {
   { const { isGroup, isAdj } = await import('./doc.js'); const { readPixels } = await import('./util.js'); const f = S.doc.face;
     const G = f.layers.find(isGroup); check(!!G && f.layers.filter(l => l.parent === G.id).length >= 5, 'parçalar bir grupta toplandı');
     const stock = f.layers.find(l => l.name === 'Dipçik'); S.select(f.layers.indexOf(stock)); S.cmd('maskAdd'); await wait(50); check(!!stock.mask && S.maskEdit, 'maske eklendi');
-    const sp = gunPoint(0.9, 0.55); S.fg = '#000000'; S.opts.brush.brushId = 'hard'; S.opts.brush.size = 120; S.opts.brush.blendMode = 'source-over'; S.opts.brush.partLock = false; Object.assign(S.brushes.find(b => b.id === 'hard'), { hueJitter: 0, texture: null });
-    await stroke('brush', [[sp[0] - 200, sp[1]], [sp[0] + 200, sp[1]]]); check(readPixels(stock.mask, Math.round(sp[0]), Math.round(sp[1]), 1, 1)[3] < 20, 'maskeye siyah boyayınca gizlendi');
+    const sp = gunPoint(0.9, 0.55); S.fg = '#000000'; S.opts.brush.brushId = 'hard'; S.opts.brush.size = px(120); S.opts.brush.blendMode = 'source-over'; S.opts.brush.partLock = false; Object.assign(S.brushes.find(b => b.id === 'hard'), { hueJitter: 0, texture: null });
+    await stroke('brush', [[sp[0] - px(200), sp[1]], [sp[0] + px(200), sp[1]]]); check(readPixels(stock.mask, Math.round(sp[0]), Math.round(sp[1]), 1, 1)[3] < 20, 'maskeye siyah boyayınca gizlendi');
     S.maskEdit = false; S.select(f.layers.length - 1); const c0 = S.sampleColor(gunPoint(0.5, 0.6)[0], gunPoint(0.5, 0.6)[1]);
     const adjP = S.newAdjLayer('hs'); await viaDialog(adjP, () => { const inp = document.querySelectorAll('.modal .row input')[0]; inp.value = 120; inp.dispatchEvent(new Event('input')); });
     const AJ = f.layers.find(isAdj); check(!!AJ && AJ.adj.v.h === 120, 'ayarlama katmanı oluştu'); const c1 = S.sampleColor(gunPoint(0.5, 0.6)[0], gunPoint(0.5, 0.6)[1]); check(c0 !== c1, 'ayarlama katmanı rengi değiştirdi (' + c0 + ' → ' + c1 + ')');
     S.select(f.layers.indexOf(G)); S.setTool('move'); const before = readPixels(f.layers.find(l => l.name === 'Namlu').canvas, 0, 0, d.W || 6144, 1).length; void before;
     const nm = f.layers.find(l => l.name === 'Namlu'), probe = gunPoint(0.2, 0.42); const a0 = readPixels(nm.canvas, Math.round(probe[0]), Math.round(probe[1]), 1, 1)[3];
-    S.tools.move.down(ev(...probe), probe); S.tools.move.move(ev(probe[0], probe[1] + 300), [probe[0], probe[1] + 300]); S.tools.move.up(ev(0, 0), [0, 0]);
+    S.tools.move.down(ev(...probe), probe); S.tools.move.move(ev(probe[0], probe[1] + px(300)), [probe[0], probe[1] + px(300)]); S.tools.move.up(ev(0, 0), [0, 0]);
     const a1 = readPixels(nm.canvas, Math.round(probe[0]), Math.round(probe[1]), 1, 1)[3]; check(a0 > 0 && a1 === 0, 'grup taşındı'); S.cmd('undo'); await wait(50); check(readPixels(nm.canvas, Math.round(probe[0]), Math.round(probe[1]), 1, 1)[3] > 0, 'grup taşıma geri alındı');
     G.collapsed = false; S.refreshLayers(); await shot('15_grup_maske_ayar');
     await S.saveTo(root + '\\selftest\\gruplu.kskin'); await S.openProject(root + '\\selftest\\gruplu.kskin'); await wait(500); const f2 = S.doc.face;
     const G2 = f2.layers.find(isGroup); check(!!G2 && f2.layers.filter(l => l.parent === G2.id).length >= 5 && !!f2.layers.find(l => l.mask) && !!f2.layers.find(isAdj), 'grup, maske ve ayarlama kaydedilip açıldı');
     S.select(f2.layers.indexOf(G2)); S.cmd('layerUngroup'); await wait(50); check(!f2.layers.some(isGroup), 'grup çözüldü'); S.cmd('undo'); await wait(50); check(f2.layers.some(isGroup) && f2.layers.filter(l => l.parent != null).length >= 5, 'grup çözme geri alındı'); }
+  // ---- layer commands, selection commands and mask commands, each with its undo ----
+  { await S.newDoc('glock18'); await wait(300); const f = S.doc.face, n0 = f.layers.length, px1 = (L, x, y) => readPixels(L.canvas, x, y, 1, 1);
+    const U = S.addLayer('Üst', (L) => { L.ctx.fillStyle = '#ff0000'; L.ctx.fillRect(100, 100, 50, 50); L.ctx.fillStyle = '#0000ff'; L.ctx.fillRect(150, 100, 50, 50); });
+    await S.cmd('layerDup'); await wait(30); const Dp = S.doc.layer; check(f.layers.length === n0 + 2 && Dp !== U && Dp.name === 'Üst kopya' && px1(Dp, 120, 120)[0] > 200, 'katman çoğaltıldı');
+    await S.cmd('flipH'); await wait(30); check(px1(Dp, 120, 120)[2] > 200 && px1(Dp, 180, 120)[0] > 200 && px1(U, 120, 120)[0] > 200, 'yalnız seçili katman yatay çevrildi');
+    await S.cmd('layerMerge'); await wait(30); check(f.layers.length === n0 + 1 && S.doc.layer === U && px1(U, 120, 120)[2] > 200, 'aşağı birleştirildi');
+    await S.cmd('undo'); await wait(30); check(f.layers.length === n0 + 2 && f.layers.includes(Dp) && px1(U, 120, 120)[0] > 200 && px1(U, 120, 120)[2] < 60, 'birleştirme geri alındı');
+    S.select(f.layers.indexOf(Dp)); await S.cmd('layerDel'); await wait(30); check(f.layers.length === n0 + 1 && !f.layers.includes(Dp), 'katman silindi'); await S.cmd('undo'); await wait(30); check(f.layers.includes(Dp), 'silme geri alındı'); }
+  { const d = S.doc, f = d.face, cnt = (c) => { const p = readPixels(c); let n = 0; for (let i = 3; i < p.length; i += 4) if (p[i] > 127) n++; return n; };
+    await S.cmd('selGun'); await wait(30); const ng = cnt(f.sel); await S.cmd('selInvert'); await wait(30); const ni = cnt(f.sel);
+    check(ng > 0 && Math.abs(ng + ni - d.W * d.H) <= d.W * d.H * 0.002, 'seçim ters çevrildi (' + ng + ' + ' + ni + ')'); await S.cmd('undo'); await wait(30); check(cnt(f.sel) === ng, 'ters çevirme geri alındı');
+    const C = S.addLayer('Kesilecek', (L) => { L.ctx.fillStyle = '#00ff00'; L.ctx.fillRect(300, 300, 200, 100); }); await S.cmd('selLayer'); await wait(30); const nl = cnt(f.sel);
+    await S.cmd('layerViaCut'); await wait(30); const N = d.layer; check(nl === 20000 && N !== C && cnt(C.canvas) === 0 && cnt(N.canvas) === nl, 'seçim yeni katmana kesildi');
+    await S.cmd('undo'); await wait(30); check(cnt(C.canvas) === nl && !f.layers.includes(N), 'kesme geri alındı'); await S.cmd('selNone'); }
+  { const A = (c, x, y) => readPixels(c, x, y, 1, 1)[3]; const M = S.addLayer('Maskeli', (L) => { L.ctx.fillStyle = '#ffffff'; L.ctx.fillRect(0, 0, 400, 400); });
+    S.setTool('marquee'); S.opts.marquee.op = 'new'; S.opts.marquee.feather = 0; const a = [0, 0], b = [200, 400]; S.tools.marquee.down(ev(...a), a); S.tools.marquee.move(ev(...b), b); S.tools.marquee.up(ev(...b), b);
+    await S.cmd('maskFromSel'); await wait(30); check(!!M.mask && A(M.mask, 100, 100) > 200 && A(M.mask, 300, 100) < 20, 'seçimden maske'); await S.cmd('selNone'); S.maskEdit = false;
+    await S.cmd('maskInvert'); await wait(30); check(A(M.mask, 100, 100) < 20 && A(M.mask, 300, 100) > 200, 'maske ters çevrildi');
+    await S.cmd('maskToggle'); await wait(30); check(M.maskOn === false, 'maske kapatıldı'); await S.cmd('maskToggle'); await wait(30);
+    await S.cmd('maskApply'); await wait(30); check(!M.mask && A(M.canvas, 100, 100) === 0 && A(M.canvas, 300, 100) === 255, 'maske uygulandı');
+    await S.cmd('undo'); await wait(30); check(!!M.mask && A(M.canvas, 100, 100) === 255, 'maske uygulama geri alındı');
+    await S.cmd('maskDelete'); await wait(30); check(!M.mask, 'maske silindi'); await S.cmd('undo'); await wait(30); check(!!M.mask, 'maske silme geri alındı'); }
   // ---- perspective / warp, pen paths, text on a path, gradient presets ----
   { const { readPixels } = await import('./util.js'); await S.newDoc('ak47'); await wait(300); await S.toggle3d(false); const dd = S.doc;
-    S.addLayer('Kare', (L) => { L.ctx.fillStyle = '#ff4fa3'; L.ctx.fillRect(dd.W * 0.55, dd.H * 0.2, 500, 300); });
-    S.cmd('transformDistort'); await wait(50); check(S.float && S.float.mode === 'distort', 'perspektif modu'); S.float.q[1] = [S.float.q[1][0] + 300, S.float.q[1][1] - 150]; S.updateFloat(); S.commitFloat('Serbest dönüştür'); check(!S.float, 'perspektif uygulandı');
-    S.addLayer('Bükülen', (L) => { L.ctx.fillStyle = '#2a9df4'; L.ctx.fillRect(dd.W * 0.15, dd.H * 0.6, 900, 160); });
+    S.addLayer('Kare', (L) => { L.ctx.fillStyle = '#ff4fa3'; L.ctx.fillRect(dd.W * 0.55, dd.H * 0.2, px(500), px(300)); });
+    S.cmd('transformDistort'); await wait(50); check(S.float && S.float.mode === 'distort', 'perspektif modu'); S.float.q[1] = [S.float.q[1][0] + px(300), S.float.q[1][1] - px(150)]; S.updateFloat(); S.commitFloat('Serbest dönüştür'); check(!S.float, 'perspektif uygulandı');
+    S.addLayer('Bükülen', (L) => { L.ctx.fillStyle = '#2a9df4'; L.ctx.fillRect(dd.W * 0.15, dd.H * 0.6, px(900), px(160)); });
     S.cmd('transformWarp'); await wait(50); S.warpPreset('arc', 0.6); await wait(50);
     check(readPixels(S.live.canvas, Math.round(S.float.P[5][0]), Math.round(S.float.P[5][1]), 1, 1)[3] > 0, 'çarpıtma önizlemesi çiziliyor');
     await shot('16_carpitma'); S.commitFloat('Serbest dönüştür');
-    const lay = dd.layer; check(readPixels(lay.canvas, Math.round(dd.W * 0.15 + 450), Math.round(dd.H * 0.6 + 80 - 60), 1, 1)[3] > 0 || readPixels(lay.canvas, Math.round(dd.W * 0.15 + 450), Math.round(dd.H * 0.6 - 20), 1, 1)[3] > 0, 'çarpıtma uygulandı');
+    const lay = dd.layer; check(readPixels(lay.canvas, Math.round(dd.W * 0.15 + px(450)), Math.round(dd.H * 0.6 + px(80) - px(60)), 1, 1)[3] > 0 || readPixels(lay.canvas, Math.round(dd.W * 0.15 + px(450)), Math.round(dd.H * 0.6 - px(20)), 1, 1)[3] > 0, 'çarpıtma uygulandı');
     // pen: a curved path → text along it, fill, selection
     S.setTool('pen'); const P0 = [dd.W * 0.3, dd.H * 0.35], P1 = [dd.W * 0.5, dd.H * 0.25], P2 = [dd.W * 0.7, dd.H * 0.35];
-    S.tools.pen.down(ev(...P0), P0); S.tools.pen.up(); S.tools.pen.down(ev(...P1), P1); S.tools.pen.move(ev(P1[0] + 200, P1[1]), [P1[0] + 200, P1[1]]); S.tools.pen.up(); S.tools.pen.down(ev(...P2), P2); S.tools.pen.up(); S.tools.pen.onKey({ key: 'Enter' });
+    S.tools.pen.down(ev(...P0), P0); S.tools.pen.up(); S.tools.pen.down(ev(...P1), P1); S.tools.pen.move(ev(P1[0] + px(200), P1[1]), [P1[0] + px(200), P1[1]]); S.tools.pen.up(); S.tools.pen.down(ev(...P2), P2); S.tools.pen.up(); S.tools.pen.onKey({ key: 'Enter' });
     check(dd.face.path && dd.face.path.pts.length === 3 && dd.face.path.pts[1].ho, 'kalemle kavisli yol');
     const ptP = S.cmd('pathText'); await viaDialog(ptP, () => { document.querySelector('.modal textarea').value = 'KONTRA SKIN STUDIO'; }); check(!!dd.layer.text && dd.layer.text.path, 'yola metin yazıldı');
     S.cmd('layerNew'); await wait(30); S.fg = '#ffd23a'; await S.cmd('pathStroke'); check(S.hist.items.at(-1).label === 'Yol konturu', 'yol konturu');
     S.cmd('pathToSel'); await wait(30); check(!!dd.face.sel, 'yoldan seçim'); S.cmd('selNone');
     S.opts.gradient.colors = 'sunset'; S.setTool('gradient'); S.cmd('layerNew'); await wait(30); const ga = [dd.W * 0.05, dd.H * 0.9], gb = [dd.W * 0.4, dd.H * 0.9]; S.tools.gradient.down(ev(...ga), ga); S.tools.gradient.move(ev(...gb), gb); S.tools.gradient.up(); check(S.hist.items.at(-1).label === 'Degrade', 'hazır degrade (gün batımı)');
     S.setTool('pen'); await shot('17_kalem_yol_metin');
-    S.cmd('mirrorSide'); await wait(200); document.querySelector('.modal .btn.accent').click(); await wait(300); const tR = S.doc.faces.R.layers.find(l => l.text && l.text.path); check(!!tR && tR.text.path[0][0] > tR.text.path.at(-1)[0] === false, 'yol metni sağ yüze okunur aynalandı'); }
+    await viaDialog(S.cmd('mirrorSide')); await wait(200); const tR = S.doc.faces.R.layers.find(l => l.text && l.text.path); check(!!tR && tR.text.path[0][0] > tR.text.path.at(-1)[0] === false, 'yol metni sağ yüze okunur aynalandı'); }
   // ---- rotation, rulers, guides, grid, snapping ----
-  { const dd = S.doc; S.cmd('viewRulers'); await wait(50); check(S.view.opts.rulers, 'cetveller açık'); S.cmd('guideNew'); await viaDialog(Promise.resolve(), () => { const i = document.querySelectorAll('.modal .row input')[0]; i.value = 1000; i.dispatchEvent(new Event('input')); }); await wait(100);
-    check(dd.guides && dd.guides.v.includes(1000), 'kılavuz eklendi'); const sp = S.view.snap([1004, 500]); check(sp[0] === 1000, 'kılavuza yapıştı');
-    S.view.opts.grid = true; S.view.opts.gridSize = 100; const g2 = S.view.snap([1203, 297]); check(g2[0] === 1200 && g2[1] === 300, 'ızgaraya yapıştı');
+  { const dd = S.doc, gx = Math.round(px(1000)), gs = Math.round(px(100)); S.cmd('viewRulers'); await wait(50); check(S.view.opts.rulers, 'cetveller açık'); await viaDialog(S.cmd('guideNew'), () => { const i = document.querySelectorAll('.modal .row input')[0]; i.value = gx; i.dispatchEvent(new Event('input')); }); await wait(100);
+    check(dd.guides && dd.guides.v.includes(gx), 'kılavuz eklendi'); const sp = S.view.snap([gx + px(4), px(500)]); check(sp[0] === gx, 'kılavuza yapıştı');
+    S.view.opts.grid = true; S.view.opts.gridSize = gs; const g2 = S.view.snap([gs * 12 + px(3), gs * 3 - px(3)]); check(g2[0] === gs * 12 && g2[1] === gs * 3, 'ızgaraya yapıştı');
     S.view.setRotation(Math.PI / 6); await wait(100); const pt = [1500, 600], sc = S.view.toScr(...pt), back = S.view.toDoc(...sc); check(Math.abs(back[0] - pt[0]) < 0.01 && Math.abs(back[1] - pt[1]) < 0.01, 'döndürülmüş görünümde koordinat doğru');
     S.view.zoomAt(1.3, 400, 300); const back2 = S.view.toDoc(...S.view.toScr(...pt)); check(Math.abs(back2[0] - pt[0]) < 0.01, 'döndürülmüşken yakınlaştırma');
     await shot('18_dondur_cetvel_izgara'); S.view.setRotation(0); S.view.opts.grid = false; S.cmd('viewRulers'); S.view.fit(); }
   // ---- live symmetry, painting on the 3D model, render, turntable video ----
-  { const { readPixels } = await import('./util.js'); await S.newDoc('ak47'); await wait(300); const dd = S.doc; S.opts.brush.sym = 'both'; S.opts.brush.brushId = 'hard'; S.opts.brush.size = 80; S.fg = '#ff2bd6';
-    const a = gunPoint(0.3, 0.3); await stroke('brush', [a, [a[0] + 60, a[1]]]); const Lf = dd.faces.L.layer, Rf = dd.faces.R.layer;
+  { const { readPixels } = await import('./util.js'); await S.newDoc('ak47'); await wait(300); const dd = S.doc; S.opts.brush.sym = 'both'; S.opts.brush.brushId = 'hard'; S.opts.brush.size = px(80); S.fg = '#ff2bd6';
+    const a = gunPoint(0.3, 0.3); await stroke('brush', [a, [a[0] + px(60), a[1]]]); const Lf = dd.faces.L.layer, Rf = dd.faces.R.layer;
     check(readPixels(Lf.canvas, Math.round(dd.W - a[0]), Math.round(a[1]), 1, 1)[3] > 0, 'yatay simetri (aynı yüz)'); check(readPixels(Rf.canvas, Math.round(dd.W - a[0]), Math.round(a[1]), 1, 1)[3] > 0, 'simetri diğer yüze de boyadı');
     S.cmd('undo'); await wait(50); check(readPixels(Rf.canvas, Math.round(dd.W - a[0]), Math.round(a[1]), 1, 1)[3] === 0, 'simetri tek adımda geri alındı'); S.opts.brush.sym = 'none';
-    await S.toggle3d(true); await wait(1500); const P3 = S.p3(); document.querySelector('#p3paint').click(); await wait(100); check(P3.paintMode, '3D boyama modu');
+    const P3 = await open3d(1500); if (!P3) log('ATLANDI: 3D boyama, 3D render ve döner tabla videosu (3D yok)'); else {
+    document.querySelector('#p3paint').click(); await wait(100); check(P3.paintMode, '3D boyama modu');
     const cv = P3.renderer.domElement, rc = cv.getBoundingClientRect(); let hitPt = null; for (let k = 0; k < 40 && !hitPt; k++) { const x = rc.left + rc.width * (0.3 + 0.4 * (k % 8) / 8), y = rc.top + rc.height * (0.35 + 0.3 * Math.floor(k / 8) / 5); if (P3.pick(x, y)) hitPt = [x, y]; }
-    check(!!hitPt, '3D modelde nokta bulundu'); const n0 = S.hist.pos; S.fg = '#00e5ff'; S.opts.brush.size = 120;
-    const pe = (type, x, y) => cv.dispatchEvent(new PointerEvent(type, { clientX: x, clientY: y, button: 0, buttons: type === 'pointerup' ? 0 : 1, pointerId: 7, bubbles: true }));
-    pe('pointerdown', hitPt[0], hitPt[1]); for (let k = 1; k <= 12; k++) { pe('pointermove', hitPt[0] + k * 6, hitPt[1]); await wait(16); } pe('pointerup', hitPt[0] + 72, hitPt[1]); await wait(1200);
+    check(!!hitPt, '3D modelde nokta bulundu'); const n0 = S.hist.pos; S.fg = '#00e5ff'; S.opts.brush.size = px(120);
+    const pe = (type, x, y) => { const c0 = P3.controls.enabled; P3.controls.enabled = false; cv.dispatchEvent(new PointerEvent(type, { clientX: x, clientY: y, button: 0, buttons: type === 'pointerup' ? 0 : 1, pointerId: 7, bubbles: true })); P3.controls.enabled = c0; };   // synthetic pointer: keep OrbitControls from capturing it
+    pe('pointerdown', hitPt[0], hitPt[1]); for (let k = 1; k <= 12; k++) { pe('pointermove', hitPt[0] + k * 6, hitPt[1]); await wait(16); } pe('pointerup', hitPt[0] + 72, hitPt[1]); await waitFor(() => S.hist.pos > n0, 5000 * SLOW); await wait(1200 * SLOW);
     check(S.hist.pos > n0, '3D üstüne boyandı'); await shot('19_3d_boyama'); document.querySelector('#p3paint').click();
     const png = await P3.renderStill(800, 450, 'transparent'); check(png.byteLength > 5000, '3D render (saydam)'); await api.fs.write(out + 'render_test.png', png);
-    const vid = await P3.recordTurntable({ seconds: 2, w: 640, h: 360, fps: 30, bg: 'dark' }); check(vid.buf.byteLength > 10000, 'döner tabla videosu (' + vid.ext + ', ' + Math.round(vid.buf.byteLength / 1024) + ' KB)'); await api.fs.write(out + 'doner_tabla_test.' + vid.ext, vid.buf);
-    await S.toggle3d(false);
+    /* the encoder (mp4 or webm, whichever the machine has) can give an empty video when other GPU work holds it: one more try before it counts as a failure */
+    const tto = { seconds: 2, w: 640, h: 360, fps: 30, bg: 'dark' }; let vid; try { vid = await P3.recordTurntable(tto); } catch (e) { if (!/boş çıktı/.test(e && e.message || '')) throw e; log('döner tabla videosu boş çıktı, bir kez daha deneniyor'); await wait(1000 * SLOW); vid = await P3.recordTurntable(tto); }
+    /* a real video: the container matches the extension (mp4 starts with an ftyp box, webm with the EBML header) and it is more than the recorder's empty floor; the size depends on the encoder, so it is only logged */
+    { const vb = new Uint8Array(vid.buf, 0, Math.min(12, vid.buf.byteLength)), mp4 = vid.ext === 'mp4' && String.fromCharCode(vb[4], vb[5], vb[6], vb[7]) === 'ftyp', webm = vid.ext === 'webm' && vb[0] === 0x1A && vb[1] === 0x45 && vb[2] === 0xDF && vb[3] === 0xA3;
+      check((mp4 || webm) && vid.buf.byteLength > 2000, 'döner tabla videosu (' + vid.ext + ', ' + Math.round(vid.buf.byteLength / 1024) + ' KB)'); } await api.fs.write(out + 'doner_tabla_test.' + vid.ext, vid.buf);
+    await S.toggle3d(false); }
     // Roblox export of an AWP (39k triangles -> split into parts)
     await S.newDoc('awp'); await wait(300); S.select(0); S.setTool('bucket'); S.opts.bucket.target = 'part'; S.opts.bucket.source = 'pattern'; S.pattern = S.patterns.find(p => p.id === 'camo'); const bp = gunPoint(0.6, 0.6); S.tools.bucket.down(ev(...bp), bp);
     const rob = await S.exportRoblox(root + '\\selftest\\roblox', 5); check(rob.parts === 3 && rob.tris > 38000, 'Roblox: ' + rob.parts + ' parça, ' + rob.tris + ' üçgen');
@@ -208,18 +264,22 @@ export async function runSelfTest(S) {
     S.setTool('marquee'); const m0 = [d.W * 0.3, d.H * 0.3], m1 = [d.W * 0.45, d.H * 0.6]; S.tools.marquee.down(ev(...m0), m0); S.tools.marquee.move(ev(...m1), m1); S.tools.marquee.up(ev(...m1), m1);
     await S.placeImage(img, 'Foto'); S.commitFloat('Taşı'); const PL = d.layer; check(!!PL.mask && A(PL.mask, d.W * 0.37, d.H * 0.45) > 200 && A(PL.mask, d.W * 0.6, d.H * 0.45) === 0 && A(PL.canvas, d.W * 0.37, d.H * 0.45) === 255, 'fotoğraf seçimin içine yerleşti (maske)'); await shot('23_secime_yerlestir');
     const mp = S.cmd('mirrorSide'); await viaDialog(mp); check(d.mirrorLink && d.mirrorLink.to === 'R', 'aynalama bağlı');
-    S.select(d.faces.L.layers.indexOf(LN)); const c = [d.W * 0.8, d.H * 0.8]; T.down(ev(...c), c); T.up(ev(...c), c); await wait(500);
+    S.select(d.faces.L.layers.indexOf(LN)); const c = [d.W * 0.8, d.H * 0.8]; T.down(ev(...c), c); T.up(ev(...c), c);
+    /* the live mirror follows after a short debounce: wait for it instead of a fixed time */
+    { const li = d.faces.L.layers.indexOf(LN), mx = Math.round(d.W - c[0]), my = Math.round(c[1]); await wait(300); await waitFor(() => { const R0 = d.faces.R.layers[li]; return R0 && readPixels(R0.canvas, mx, my, 1, 1)[3] === 255; }, 5000 * SLOW, 50); }
     const RL = d.faces.R.layers[d.faces.L.layers.indexOf(LN)]; check(RL && A(RL.canvas, d.W - c[0], c[1]) === 255, 'sol yüzdeki yeni boya sağ yüze kendiliğinden geldi');
     const T3 = performance.now(); for (let i = 0; i < 5; i++) S.syncMirror(); log('ayna senkronu (değişiklik yokken) ' + ((performance.now() - T3) / 5).toFixed(2) + ' ms');
-    S.cmd('toggleSide'); await wait(300); S.select(d.faces.R.layers.length - 1); T.down(ev(...c), c); T.up(ev(...c), c); check(!d.mirrorLink, 'sağ yüz düzenlenince bağlantı koptu');
-    await S.toggle3d(true); await wait(800); const THREE = await import('three'); check(S.p3().renderer.toneMapping === THREE.NeutralToneMapping, '3D renkleri soldurmayan ton eşleme'); await S.toggle3d(false); }
+    S.cmd('toggleSide'); await waitFor(() => d.side === 'R', 5000 * SLOW); await wait(50); S.select(d.faces.R.layers.length - 1); T.down(ev(...c), c); T.up(ev(...c), c); check(!d.mirrorLink, 'sağ yüz düzenlenince bağlantı koptu');
+    { const P = await open3d(800); if (P) { const THREE = await import('three'); check(P.renderer.toneMapping === THREE.NeutralToneMapping, '3D renkleri soldurmayan ton eşleme'); } } await S.toggle3d(false); }
   // ---- interface languages ----
   { await S.newDoc('ak47'); await wait(300); const TRC = /[çğıöşüÇĞİÖŞÜ]/; const before = document.querySelector('#pLayers').textContent;
     const leftovers = () => { const out = new Set(); const it = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); for (let n = it.nextNode(); n; n = it.nextNode()) { const el = n.parentElement; if (!el || el.closest('[data-noi18n],script,style') || !el.offsetParent) continue; const v = n.nodeValue.trim(); const D = S.menuLabels || {}; if (v && ((v in D && D[v] !== v) || (TRC.test(v) && S.lang !== 'de'))) out.add(v); } return [...out]; };
     for (const code of ['en', 'de', 'ru']) { await S.changeLang(code); await wait(150); if (code !== 'tr') await shot('20_arayuz_' + code); if (code === 'en') { await S.showHome(); await wait(200); await shot('20_home_en'); check(/two sides/.test(document.querySelector('#gunGrid').textContent), 'silah kartlarında iki yüz yazısı çevrildi'); await S.newDoc('ak47'); await wait(300); } const left = leftovers(); log(code + ' ekranda Türkçe kalan: ' + left.length + (left.length ? ' → ' + left.slice(0, 12).join(' | ') : '')); check(left.length === 0, code + ': ekran çevrildi');
       toast('Kaydedildi: deneme.kskin'); await wait(30); const tt = document.getElementById('toast'); check(tt && !/Kaydedildi/.test(tt.textContent) && tt.textContent.includes('deneme.kskin'), code + ': kalıplı metin çevrildi (' + (tt && tt.textContent) + ')'); }
-    S.cmd('help'); await wait(100); const hp = document.querySelector('.help'); check(hp && /Выберите оружие/.test(hp.textContent), 'kılavuz seçili dilde'); document.querySelector('.modal .btn.accent, .modal button')?.click(); await wait(50);
-    const { tr } = await import('./i18n.js'); const t0 = performance.now(); for (let i = 0; i < 20000; i++) tr('x ' + i + '  y ' + (i * 7)); const dt = performance.now() - t0; log('çeviri hızı: 20000 durum metni ' + dt.toFixed(1) + ' ms'); check(dt < 400, 'çeviri hızlı');
+    S.cmd('help'); await wait(100); await waitFor(() => { const e = document.querySelector('.help'); return e && /Выберите оружие/.test(e.textContent); }, 5000 * SLOW); const hp = document.querySelector('.help'); check(hp && /Выберите оружие/.test(hp.textContent), 'kılavuz seçili dilde'); document.querySelector('.modal .btn.accent, .modal button')?.click(); await wait(50);
+    const { tr } = await import('./i18n.js'); const t0 = performance.now(); for (let i = 0; i < 20000; i++) tr('x ' + i + '  y ' + (i * 7)); const dt = performance.now() - t0; log('çeviri hızı: 20000 durum metni ' + dt.toFixed(1) + ' ms');
+    /* CPU only, but a loaded CPU-only machine (--nogpu runs share the CPU with the software renderer) measured 366 ms once: a higher limit there */
+    const trMax = NOGPU ? 1200 : 400; check(dt < trMax, 'çeviri hızlı (< ' + trMax + ' ms)');
     await S.changeLang('tr'); await wait(100); check(document.querySelector('#pLayers').textContent === before, 'Türkçeye dönüş birebir'); }
   // edge wear close-up on a plain gunmetal base
   await S.newDoc('ak47'); await wait(300); await S.toggle3d(false); S.select(0); await viaDialog(AD.runAdjust(S, 'wear')); S.view.setZoom(0.5); S.view.ox = -S.doc.W * 0.25; S.view.oy = 0; S.view.changed(); await wait(300); await shot('14_kenar_asinmasi');
@@ -232,5 +292,88 @@ export async function runSelfTest(S) {
   check(S.doc.W === 600 && S.doc.H === 400, 'görüntü boyutu oranlı küçüldü'); S.cmd('undo'); await wait(100); check(S.doc.W === 1200 && S.doc.H === 800, 'boyut geri alındı'); S.cmd('redo'); await wait(100);
   await shot('11_bos_resim');
   S.cmd('theme:light'); await wait(300); await shot('12_acik_tema'); S.cmd('theme:medium'); await wait(200);
-  log('ALL PASSED'); await api.test.done(0);
+  // ---- automatic mode choice and GPU detection (pure functions that decide whether a weak PC gets Hafif mode) ----
+  { const G = 1024 ** 3, A = (r) => 'ANGLE (' + r + ')';
+    check(gpuKind(A('Intel, Intel(R) UHD Graphics 620 (0x00005917) Direct3D11 vs_5_0 ps_5_0, D3D11')).integrated && !gpuKind(A('Intel, Intel(R) Arc(TM) A770 Graphics (0x000056A0) Direct3D11 vs_5_0 ps_5_0, D3D11')).integrated && gpuKind(A('Intel, Intel(R) Arc(TM) Graphics (0x00007D55) Direct3D11 vs_5_0 ps_5_0, D3D11')).integrated && gpuKind(A('AMD, AMD Radeon(TM) Graphics (0x00001638) Direct3D11 vs_5_0 ps_5_0, D3D11')).integrated && !gpuKind(A('AMD, AMD Radeon RX 6600 (0x000073FF) Direct3D11 vs_5_0 ps_5_0, D3D11')).integrated && gpuKind(A('Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver')).software, 'GPU türü tanındı');
+    check(gpuName({ renderer: A('NVIDIA, NVIDIA GeForce RTX 4050 Laptop GPU (0x000028E1) Direct3D11 vs_5_0 ps_5_0, D3D11') }) === 'NVIDIA GeForce RTX 4050 Laptop GPU' && gpuName({ renderer: A('NVIDIA Corporation, NVIDIA GeForce GTX 1060 6GB/PCIe/SSE2, OpenGL 4.5.0 NVIDIA 535.0') }) === 'NVIDIA GeForce GTX 1060 6GB' && gpuName({ renderer: A('Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver') }) === 'SwiftShader Device (Subzero)', 'GPU adı kısaltıldı');
+    check(autoMode({ totalmem: 3.8 * G }, { maxTex: 16384 }).mode === 'hafif' && autoMode({ totalmem: 7.6 * G }, { maxTex: 16384 }).mode === 'normal' && autoMode({ totalmem: 16 * G, nogpu: true }, { maxTex: 16384 }).mode === 'hafif' && autoMode({ totalmem: 16 * G }, { maxTex: 16384, integrated: true }).mode === 'hafif' && autoMode({ totalmem: 16 * G }, { maxTex: 4096 }).mode === 'hafif' && autoMode({}, {}).mode === 'normal', 'otomatik mod seçimi (4 GB / 8 GB / GPU yok / dahili / küçük doku)'); }
+  // ---- Hafif mode (weak PCs): half size weapon documents, full size exports, projects across modes ----
+  // runs in every mode and leaves the mode as it found it; S.applyPerfMode switches without a dialog (applyMode is the fallback)
+  { const mode0 = PERF.mode, sdir = root + '\\selftest\\', modeTxt = (m) => (m === 'hafif' ? 'Hafif mod' : 'Normal mod');
+    const chip = () => { const el = document.querySelector('#stPerf'); return el && !el.hidden ? el.textContent : ''; };
+    const setMode = async (m) => { if (typeof S.applyPerfMode === 'function') await S.applyPerfMode(m); else applyMode(m); return PERF.mode; };
+    const kare = (dc) => (L) => { L.ctx.fillStyle = '#00ff00'; L.ctx.fillRect(Math.round(dc.W * 0.3), Math.round(dc.H * 0.3), Math.round(dc.W * 0.1), Math.round(dc.H * 0.1)); };
+    const kareOk = (dc) => { const K = dc.faces.L.layers.find(l => l.name === 'Kare'); if (!K) return false; const a = readPixels(K.canvas, Math.round(dc.W * 0.35), Math.round(dc.H * 0.35), 1, 1), b = readPixels(K.canvas, Math.round(dc.W * 0.5), Math.round(dc.H * 0.35), 1, 1); return a[1] > 200 && a[0] < 60 && a[3] > 200 && b[3] === 0; };
+    check(chip().includes(modeTxt(mode0)), 'durum çubuğu performans modunu gösteriyor (' + chip() + ')');
+    const ps0 = S.perfSetting;
+    try {
+      // a. a Hafif document is half size, and so are its template bitmaps and part map; part selection and the bucket still work
+      check(await setMode('hafif') === 'hafif' && PERF.res === 0.5, 'Hafif moda geçildi'); if (typeof S.applyPerfMode === 'function') check(chip().includes('Hafif mod'), 'durum çubuğu Hafif modu gösteriyor');
+      await S.newDoc('ak47'); await wait(300); const hd = S.doc, m = hd.meta;
+      check(hd.res === 0.5 && hd.W === Math.round(m.W / 2) && hd.H === Math.round(m.H / 2) && m.W > hd.W, 'Hafif belge yarım boyut (' + hd.W + ' × ' + hd.H + ', şablon ' + m.W + ' × ' + m.H + ')');
+      check(['L', 'R'].every(s => { const t = hd.tpl[s]; return ['id', 'lines', 'shade', 'mask', 'outside'].every(k => t[k] && t[k].width === hd.W && t[k].height === hd.H) && t.idData.length === hd.W * hd.H; }) && hd.faces.L.layers.every(l => l.canvas.width === hd.W && l.canvas.height === hd.H), 'Hafif şablon, parça haritası ve katmanlar yarım boyut');
+      const pp = gunPoint(0.42, 0.6), idd = hd.tpl.L.idData, pid = idd[pp[1] * hd.W + pp[0]]; let np = 0; for (let i = 0; i < idd.length; i++) if (idd[i] === pid) np++;
+      S.setTool('wand'); S.opts.wand.mode = 'part'; S.opts.wand.op = 'new'; S.tools.wand.down(ev(...pp), pp); let ns = 0; if (hd.face.sel) { const sp = readPixels(hd.face.sel); for (let i = 3; i < sp.length; i += 4) if (sp[i] > 127) ns++; }
+      check(!!(pid >>> 24) && np > 0 && Math.abs(ns - np) <= np * 0.01, 'Hafif belgede parça seçimi (' + ns + ' / ' + np + ' px)'); S.cmd('selNone');
+      S.cmd('layerNew'); await wait(30); const BL = hd.layer; S.fg = '#ff0000'; S.setTool('bucket'); S.opts.bucket.target = 'part'; S.opts.bucket.source = 'fg'; S.opts.bucket.opacity = 100; S.tools.bucket.down(ev(...pp), pp);
+      let nb = 0; { const bp = readPixels(BL.canvas); for (let i = 3; i < bp.length; i += 4) if (bp[i] > 127) nb++; } check(Math.abs(nb - np) <= np * 0.01 && readPixels(BL.canvas, pp[0], pp[1], 1, 1)[0] > 200, 'Hafif belgede kova parçayı doldurdu (' + nb + ' px)');
+      // b. the maps exported from a Hafif document are written at the template's full size, with the paint in the same place
+      S.addLayer('Kare', kare(hd)); const ed = sdir + 'export_hafif'; await S.exportTo(ed);
+      for (const f of ['skin_SOL.png', 'skin_SAG.png', 'mtl_SOL.png', 'yukseklik_SOL.png', 'isima_SOL.png']) { const bm = await createImageBitmap(new Blob([await api.fs.read(ed + '\\' + f)])), w = bm.width, h2 = bm.height, c = f === 'skin_SOL.png' ? readPixels(bm, Math.round(m.W * 0.35), Math.round(m.H * 0.35), 1, 1) : null; bm.close();
+        check(w === m.W && h2 === m.H && (!c || (c[1] > 200 && c[0] < 60)), 'Hafif belgeden tam boyutta dışa aktarıldı ' + f + ' (' + w + ' × ' + h2 + ')'); }
+      // the Roblox atlas of a Hafif document has the same size as from a full size one, with the paint in the same place
+      { const rdir = sdir + 'roblox_hafif'; const rb = await S.exportRoblox(rdir, 4); const cm = await createImageBitmap(new Blob([await api.fs.read(rdir + '\\ak47_ColorMap.png')]));
+        const kk = Math.min(1024 / m.W, (1024 - 8) / 2 / m.H), aw = Math.round(m.W * kk), ah = Math.round(m.H * kk), cw = cm.width, chh = cm.height, cc = readPixels(cm, Math.round(aw * 0.35), Math.round(ah * 0.35), 1, 1); cm.close();
+        check(rb && rb.parts >= 1 && cw === 1024 && Math.abs(chh - (ah * 2 + 8)) <= 2 && cc[1] > 200 && cc[0] < 60, 'Hafif belgeden Roblox atlası tam boyutta, boya yerinde (' + cw + ' × ' + chh + ')'); }
+      // c. projects across modes: a Hafif project opens at full size in Normal mode, a full size project opens at half size in Hafif mode
+      const hp = sdir + 'hafif_test.kskin'; await S.saveTo(hp); check(await api.fs.exists(hp), 'Hafif proje kaydedildi');
+      check(await setMode('normal') === 'normal', 'Normal moda geçildi'); await S.openProject(hp); await wait(300); const nd = S.doc;
+      check(nd !== hd && nd.path === hp && nd.res === 1 && nd.W === m.W && nd.H === m.H && !nd.fullResSource, 'Hafif proje Normal modda tam boyutta açıldı'); check(kareOk(nd), 'büyütülen projede boya yerinde');
+      await S.newDoc('ak47'); await wait(300); const fd = S.doc; check(fd.res === 1 && fd.W === m.W && fd.H === m.H, 'Normal modda tam boyut belge'); S.addLayer('Kare', kare(fd));
+      /* a text layer with a layer style: both are measured in document pixels, so opening at another resolution must scale them */
+      S.addLayer('Yazı', (L) => { L.text = { str: 'KONTRA', font: 'Bahnschrift', size: 200, color: '#ffffff', bold: true, italic: false, spacing: 8, align: 'left', x: 1000, y: 600, path: [[1000, 600], [1400, 500]] }; }); fd.layer.style = { stroke: { on: true, size: 10, color: '#000000', opacity: 1 }, shadow: { on: true, color: '#000', opacity: 0.5, angle: 120, dist: 12, spread: 0, size: 16 } }; fd.layer.touch();
+      const fp = sdir + 'tam_test.kskin'; await S.saveTo(fp); await setMode('hafif'); await S.openProject(fp); await wait(300); const sd2 = S.doc;
+      check(sd2 !== fd && sd2.path === fp && sd2.res === 0.5 && sd2.W === Math.round(m.W / 2) && sd2.fullResSource === true, 'tam boyut proje Hafif modda yarım boyutta açıldı (tam çözünürlük kaynağı işaretli)'); check(kareOk(sd2), 'küçültülen projede boya yerinde');
+      { const sk = sd2.W / fd.W, YT = sd2.faces.L.layers.find(l => l.name === 'Yazı'), near = (a, b) => Math.abs(a - b) < 1e-6;
+        check(YT && YT.text && YT.style && near(YT.text.size, 200 * sk) && near(YT.text.x, 1000 * sk) && near(YT.text.spacing, 8 * sk) && near(YT.text.path[1][0], 1400 * sk) && near(YT.style.stroke.size, 10 * sk) && near(YT.style.shadow.dist, 12 * sk) && near(YT.style.shadow.size, 16 * sk) && YT.style.shadow.angle === 120, 'metin ve katman stili yarım boyuta ölçeklendi'); }
+      // d. crash recovery across modes: a Hafif autosave of a full size project is recovered at full size in Normal mode and keeps the full resolution source mark
+      { await S.autosaveNow(); const up = await api.user.path(); check(await api.fs.exists(up + '\\autosave\\son_calisma.kskin'), 'Hafif belgenin yedeği yazıldı');
+        await setMode('normal'); S.doc.dirty = false; await S.showHome(); await viaDialog(S.offerRecovery()); await wait(300); const rd = S.doc;
+        check(rd && rd !== sd2 && rd.res === 1 && rd.W === m.W && rd.path === fp && rd.fullResSource === true && rd.dirty && kareOk(rd), 'Hafif yedek Normal modda tam boyutta kurtarıldı, tam çözünürlük kaynağı işaretli');
+        await S.clearAutosave(); await setMode('hafif'); await S.openProject(fp); await wait(300); }
+      // e. saving the half size copy over the full size file asks first: Vazgeç writes nothing, the "over" box writes half size data
+      { const od = S.doc; check(od.fullResSource === true && od.path === fp, 'tam boyut proje Hafif modda yeniden açıldı');
+        let svp = S.cmd('save'); const q1 = await waitFor(() => document.querySelector('.modal h3'), 5000 * SLOW); check(q1 && q1.textContent.includes('Tam çözünürlüklü proje'), 'tam çözünürlüklü dosyanın üstüne yazmadan önce soruldu');
+        document.querySelector('.modal .mf .btn:not(.accent)').click(); await svp; check(od.fullResSource === true && JSON.parse(await api.gz.unpack(await api.fs.read(fp))).res === 1, 'Vazgeç: tam boyut dosyaya dokunulmadı');
+        svp = S.cmd('save'); await viaDialog(svp, () => { const c = document.querySelector('.modal input[type=checkbox]'); c.checked = true; c.dispatchEvent(new Event('change')); });
+        const pj = JSON.parse(await api.gz.unpack(await api.fs.read(fp))); check(S.doc === od && !od.fullResSource && !od.dirty && pj.res === 0.5 && pj.W === od.W, 'onaydan sonra aynı dosyaya yarım boyut yazıldı'); }
+      // f. switching the mode with a document open offers to convert it; the converted copy keeps guides, the mirror link, side and path
+      { await setMode('normal'); await S.newDoc('ak47'); await wait(300); const cd = S.doc; S.addLayer('Kare', kare(cd)); cd.guides = { v: [1000], h: [400] }; await viaDialog(S.cmd('mirrorSide')); const cp = sdir + 'cevir_test.kskin'; await S.saveTo(cp);
+        const pr = S.cmd('perf:hafif'); const q = await waitFor(() => document.querySelector('.modal h3'), 5000 * SLOW); check(q && q.textContent.includes('Hafif moda geçildi'), 'mod değişince açık belgeyi çevirme sorusu çıktı'); await viaDialog(pr); const cv = S.doc;
+        check(PERF.mode === 'hafif' && cv !== cd && cv.res === 0.5 && cv.W === Math.round(m.W / 2) && cv.path === cp && cv.side === cd.side && cv.fullResSource === true && cv.dirty && S.hist.items.length === 0 && !document.querySelector('#modalRoot .back'), 'açık belge Hafif moda çevrildi');
+        check(cv.guides && cv.guides.v[0] === 500 && cv.guides.h[0] === 200 && cv.mirrorLink && cv.mirrorLink.to === 'R' && cv.faces.R.layers.length === cv.faces.L.layers.length && kareOk(cv), 'çevrilen belgede kılavuz, ayna bağı ve boya yerinde'); }
+      // g. plain images: always full resolution, and an image larger than the Hafif limit is not cut down to it when resized
+      { await setMode('normal'); S.createImageDoc({ name: 'Büyük', W: 5000, H: 1000, bgColor: '#ffffff' }); await wait(300); await setMode('hafif'); check(S.doc.W === 5000 && S.doc.res === 1, 'boş resim Hafif modda yarıya inmedi');
+        await viaDialog(S.cmd('imageSize'), () => { const i = document.querySelectorAll('.modal .row input')[0]; i.value = 4800; i.dispatchEvent(new Event('input')); });
+        check(S.doc.W === 4800 && S.doc.H === 960, 'Hafif sınırından büyük resim 4096 px\'e kırpılmadan boyutlandı (' + S.doc.W + ' × ' + S.doc.H + ')'); }
+    } finally { S.perfSetting = ps0; await setMode(mode0); }
+    check(PERF.mode === mode0 && chip().includes(modeTxt(mode0)), 'performans modu eski hâline döndü (' + mode0 + ')'); }
+  // ---- history budget: never more steps than PERF.histSteps, undo / redo give the exact pixels, trimming while redo steps exist keeps redo valid ----
+  { const { beginPixels, endPixels } = await import('./history.js'), keep = PERF.histSteps, keepB = PERF.histBytes;
+    await S.newDoc('glock18'); await wait(300); S.cmd('layerNew'); await wait(30); const HL = S.doc.layer, fpx = () => readPixels(HL.canvas, 0, 0, 260, 40).join(',');
+    try { PERF.histSteps = 5; const st = [fpx()]; let over = 0;
+      for (let k = 0; k < 8; k++) { const r = { x: 10 + k * 30, y: 10, w: 20, h: 20 }, tok = beginPixels(HL, r); HL.ctx.fillStyle = `hsl(${k * 45},90%,50%)`; HL.ctx.fillRect(r.x, r.y, r.w, r.h); HL.touch(); S.commit(endPixels(tok, 'Boya kovası')); if (S.hist.items.length > PERF.histSteps) over++; st.push(fpx()); }
+      check(over === 0 && S.hist.items.length === 5 && S.hist.pos === 5, 'geçmiş adım sınırını aşmadı (' + S.hist.items.length + ' / 5)');
+      let i = 8, ok = true; while (S.hist.undo()) { i--; if (fpx() !== st[i]) ok = false; } check(ok && i === 3, 'sınırlı geçmişte geri al birebir');
+      PERF.histSteps = 3; S.hist.trim(); check(S.hist.items.length <= 3, 'geçmiş yeni sınıra kırpıldı (' + S.hist.items.length + ')');
+      ok = true; while (S.hist.redo()) { i++; if (fpx() !== st[i]) ok = false; } const top = i; while (S.hist.undo()) { i--; if (fpx() !== st[i]) ok = false; } check(ok && i === 3, 'yineleme adımları varken kırpma geçmişi bozmadı (en son adım ' + top + ')');
+      while (S.hist.redo()) i++; check(fpx() === st[i], 'kırpmadan sonra yinele birebir');
+      // the memory budget (what protects a 4 GB PC): never more bytes than PERF.histBytes, but the last step is always kept
+      PERF.histSteps = 60; PERF.histBytes = 3 * 20 * 20 * 8; S.hist.clear();
+      for (let k = 0; k < 6; k++) { const r = { x: 10 + k * 30, y: 10, w: 20, h: 20 }, tok = beginPixels(HL, r); HL.ctx.fillStyle = '#123456'; HL.ctx.fillRect(r.x, r.y, r.w, r.h); HL.touch(); S.commit(endPixels(tok, 'Boya kovası')); }
+      const sum = S.hist.items.reduce((a, it) => a + (it.bytes || 0), 0); check(sum <= PERF.histBytes && S.hist.items.length === 3 && S.hist.pos === 3, 'geçmiş bellek sınırını aşmadı (' + sum + ' / ' + PERF.histBytes + ' bayt)');
+      PERF.histBytes = 100; S.hist.trim(); check(S.hist.items.length === 1 && S.hist.pos === 1, 'bellek sınırı tek adımdan küçükken son adım korunur');
+    } finally { PERF.histSteps = keep; PERF.histBytes = keepB; } }
+  try { log('bellek (MB): ' + JSON.stringify(await api.sys.mem())); } catch (e) { log('bellek ölçülemedi: ' + (e && e.message || e)); }
+  clearTimeout(watchdog); log('ALL PASSED'); await api.test.done(0);
 }

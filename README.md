@@ -108,6 +108,81 @@ Bitince Blender'a hazır doku haritalarını dışa aktarırsın.
 
 Çeviri metinleri `app/renderer/i18n/` altında. Arayüze yeni metin eklenince `node tools/i18n-extract.mjs` metin listesini (`source.json`) yeniler; eksik çeviriler `en/ru/de.json` dosyalarına eklenir.
 
+## Hafif mod
+
+Hafif mod, zayıf bilgisayarlar içindir: az RAM, dahili ekran kartı ya da hiç ekran kartı olmayan makineler.
+
+**Ne yapar?**
+- Silah belgeleri yarım çözünürlükte çalışır. Bellek ve işlem yükü belirgin biçimde azalır.
+- Dışa aktarılan dokular yine şablonun tam boyutunda yazılır.
+- Geri alma geçmişi daha az adım ve daha az bellek tutar.
+- Tuval görünümü daha az ara kopya saklar.
+- 3D önizleme daha küçük dokularla çalışır.
+- Normal resimler (Dosya → Yeni Boş Resim) istenen ölçüde kalır; en büyük ölçü 4096 px olur.
+
+**Ne zaman kendiliğinden açılır?**
+- Bilgisayarda 8 GB'tan az RAM varsa.
+- Ekran kartı dahiliyse (Intel HD / UHD / Iris / Xe, AMD Radeon Graphics / Vega işlemci grafikleri).
+- Ekran kartı hiç yoksa ya da yazılım ile çizim yapılıyorsa.
+- Ekran kartının doku sınırı küçükse.
+- 8 GB olarak satılan bilgisayarlar 8 GB sayılır; Windows'un biraz daha az göstermesi sonucu değiştirmez.
+- Hafif mod ilk kez kendiliğinden açıldığında uygulama bunu nedeniyle birlikte bir kez söyler.
+
+**Nasıl değiştirilir?**
+- Görünüm → Performans menüsünden ya da durum çubuğundaki "Hafif mod" / "Normal mod" yazısına tıklayarak.
+- Görünüm → Performans → Performans Bilgisi… bu bilgisayarın RAM'ini, işlemci çekirdeklerini ve ekran kartını gösterir.
+- Üç seçenek var: Otomatik (bilgisayara göre), Normal, Hafif. Seçim hatırlanır.
+- Açık bir silah belgesi varsa uygulama onu yeni moda çevirmeyi önerir. Çevirince geri alma geçmişi temizlenir.
+- Çevirmezsen açık belge olduğu gibi kalır; yalnızca yeni açılan belgeler yeni modda çalışır.
+
+**Bir modda kaydedilen proje öbür modda açılınca:**
+- `.kskin` dosyası hangi çözünürlükte kaydedildiğini bilir.
+- Normal modda kaydedilen proje Hafif modda yarım çözünürlüğe küçültülerek açılır.
+- Bu belgeyi aynı dosyanın üstüne kaydetmek istersen uygulama önce sorar; çünkü dosyadaki ayrıntı kalıcı olarak azalır.
+- Önerilen yol: Farklı Kaydet ile yeni bir adla kaydetmek.
+- Hafif modda kaydedilen proje Normal modda tam boyuta büyütülerek açılır.
+- Büyütmek ayrıntı eklemez; bundan sonra boyananlar tam çözünürlükte olur.
+- Katmanlar, metinler ve kılavuzlar yeni ölçüye birlikte taşınır.
+- Otomatik yedekten kurtarılan çalışma da aynı kurallarla açılır.
+
+**Ölçümler** (`npm run perf -- --repeat=3`, 10 Aralık 2026)
+
+Tek bir dizüstünde ölçüldü: 12 iş parçacıklı Intel işlemci, 16 GB RAM, 144 Hz ekran. Aynı makine üç ayrı biçimde çalıştırıldı: RTX 4050 ile, dahili Intel UHD ile ve ekran kartı tamamen kapalı.
+Sahne: 5 katmanlı bir AK-47 skini (şablon 5120 × 1530 px). Her ayar üç kez koşturuldu; tablo ortancayı gösterir.
+
+| Ayar | Boyama | Gezinme | Yakınlaştırma | Geri alma | Dışa aktarma | 3D güncelleme | Bellek |
+|---|---|---|---|---|---|---|---|
+| RTX 4050, Normal | 143 fps | 143 fps | 143 fps | 2 ms | 1,0 sn | 8 ms | 1830 MB |
+| RTX 4050, Hafif | 143 fps | 144 fps | 142 fps | 8 ms | 0,9 sn | 7 ms | 1118 MB |
+| Intel UHD, Normal | 85 fps | 143 fps | 118 fps | 7 ms | 2,0 sn | 8 ms | 1809 MB |
+| Intel UHD, Hafif | 116 fps | 143 fps | 114 fps | 3 ms | 1,9 sn | 6 ms | 1078 MB |
+| Ekran kartı yok, Normal | 54 fps | 76 fps | 58 fps | 749 ms | 2,8 sn | 215 ms | 1441 MB |
+| Ekran kartı yok, Hafif | 45 fps | 83 fps | 55 fps | 186 ms | 3,9 sn | 49 ms | 696 MB |
+
+- 143 fps bu ekranın üst sınırıdır; RTX satırları sınıra dayanmıştır.
+- Bellek, uygulamanın bütün süreçlerinin özel belleğinin toplamıdır (boyadıktan sonra).
+- Hafif mod belleği her ayarda yaklaşık yüzde 40 ile 50 azaltır.
+- Dahili ekran kartında boyama yüzde 37 hızlanır.
+- Ekran kartı yokken Hafif mod boyamayı hızlandırmaz (Normal mod zaten küçültülmüş kopyalardan çizer); kazancı bellek, dört kat hızlı geri alma ve dört kat hızlı 3D güncellemedir. Dışa aktarma biraz yavaşlar, çünkü her katman tam boyuta büyütülür.
+- Başka donanımda sayılar farklı çıkar; kendi makinende `npm run perf` ile ölçebilirsin.
+
+### Geliştiriciler için: test bayrakları
+
+Bayraklar `npm start --` ya da `npx electron .` arkasına yazılır (örneğin `npm start -- --lowend`).
+
+| Bayrak | Ne yapar |
+|---|---|
+| `--lowend` | Ekran kartı olmadan Hafif mod: en kötü durum. |
+| `--nogpu` | Ekran kartını kapatır; her şey işlemcide çizilir. Mod kayıtlı ayara göre seçilir (Otomatik ise Hafif). |
+| `--igpu` | Dizüstünde uygulamayı dahili ekran kartında çalıştırır. |
+| `--perf=normal`, `--perf=hafif` | Modu zorlar. Kayıtlı ayarı değiştirmez. |
+| `--selftest=perftest` | Yalnızca performans testini (`app/renderer/js/perftest.js`) çalıştırır. |
+| `--userdata=DIR` | Ayarlar, yedekler ve (kurulu sürümde) test çıktıları için başka bir profil klasörü kullanır (birden çok test yan yana). |
+
+- `npm run perf` performans testini altı ayarda sırayla çalıştırır (GPU / dahili GPU / GPU'suz, her biri Normal ve Hafif) ve sonuçları tablo olarak yazar; ham sonuçlar `selftest/perf.json` dosyasına gider. Yalnızca bazılarını çalıştırmak için: `npm run perf -- --only=gpu-normal,nogpu-hafif`. `--repeat=3` her ayarı üç kez çalıştırıp ortancayı gösterir.
+- Bayraklar birleştirilebilir: `--lowend --perf=normal` ekran kartı olmadan Normal modu dener.
+- Self test (`npm test`) Normal modda koşar; `--perf=hafif` eklenirse Hafif modda koşar.
+
 ## İndirme
 
 Kullanmak için GitHub'daki [Releases](https://github.com/masyourtdiscord-tech/Iris/releases) sayfasından `Iris-Setup-<sürüm>.exe` dosyasını indirip kur. Kurulum gerektirmeyen `Iris-<sürüm>-Tasinabilir.exe` de var. Kurulu uygulama yeni sürümleri kendisi indirir.
@@ -144,6 +219,8 @@ npm start
 npm test
 ```
 
+`npm test` önce kaynak denetimini çalıştırır (her betik ayrıştırılır; satırın devamını yutan yorumlar yakalanır), sonra uygulamayı açıp self testi koşturur. Self test kendi profilini kullanır, senin ayarlarına ve yedeğine dokunmaz. Zayıf bilgisayar için: `npm test -- --lowend`.
+
 Test, uygulamayı gerçek araçlarla sürer:
 - kova, parça seçimi, fırça, silgi, parmak;
 - metin, kırpma maskesi, fotoğraf + dönüştürme;
@@ -164,7 +241,15 @@ Ekran görüntüleri `selftest/` klasörüne yazılır.
 npm run dist
 ```
 
-`dist/` altına kurulum (`Iris-Setup-<sürüm>.exe`, NSIS) ve taşınabilir `Iris-<sürüm>-Tasinabilir.exe` çıkar. Kurulum sihirbazının görselleri `build/` klasöründe. Ayarlar, fırçalar ve yedekler `%APPDATA%\Iris Skin Studio` klasöründe durur; eski `Kontra Skin Studio` klasörü ilk açılışta oraya kopyalanır.
+`dist/` altına kurulum (`Iris-Setup-<sürüm>.exe`, NSIS) ve taşınabilir `Iris-<sürüm>-Tasinabilir.exe` çıkar.
+
+- Derlemeden önce kaynak denetimi (`tools/check-src.mjs`) ve şablon denetimi (`tools/check-assets.mjs`) kendiliğinden çalışır; biri hata verirse derleme durur.
+- `npm run dist` **yayınlanabilir** sürümü derler: CB Models 2026 şablonları (`assets/guns/cb_*`) içinde yoktur. GitHub Releases'a yalnızca bu yüklenir.
+- `npm run dist:full` **özel** sürümü derler: bu makinedeki CB şablonları da içindedir. Dosya adları `-Tam` ile biter, `dist-full/` altına çıkar ve kendini güncellemez (güncellerse CB'siz sürüme dönerdi). Bu sürüm yayınlanmaz; o modeller başka bir oyuna aittir.
+- Uygulama açıkken derlemek için başka bir klasör seç: `node tools/dist.mjs --out=dist-yeni`.
+- Şablonları elle denetlemek için: `node tools/check-assets.mjs`. Yeni klonlanmış repoda CB şablonları "kurulu değil" olarak sayılır; bu hata değildir.
+
+ Kurulum sihirbazının görselleri `build/` klasöründe. Ayarlar, fırçalar ve yedekler `%APPDATA%\Iris Skin Studio` klasöründe durur; eski `Kontra Skin Studio` klasörü ilk açılışta oraya kopyalanır. Self testler kullanıcının ayarlarına ve otomatik yedeğine dokunmamak için ayrı bir profil kullanır: `%APPDATA%\Iris Skin Studio-selftest` (`--userdata=DIR` ile başka bir klasör seçilebilir). Uygulama zaten açıkken ikinci kez başlatılırsa (örneğin bir `.kskin` dosyasına çift tıklanınca) yeni pencere açılmaz; dosya açık olan pencerede açılır.
 
 ## Şablonlar
 

@@ -15,10 +15,12 @@ export function buildAtlas(doc, size = 1024) {
   for (const s of ['L', 'R']) {
     const y = lay.top[s], c = flattenFace(doc, s, '#5b606a'), mm = materialMaps(doc, s);
     cg.imageSmoothingQuality = 'high'; cg.drawImage(c, 0, y, w, h);
-    // the padding repeats the edge rows so filtering never reaches the other face
-    cg.drawImage(c, 0, 0, doc.W, 1, 0, y - PAD / 2, w, PAD / 2); cg.drawImage(c, 0, doc.H - 1, doc.W, 1, 0, y + h, w, PAD / 2);
+    // the padding repeats the edge rows (and the last column when the atlas is wider than the face) so filtering never reaches
+    // the other face or the fill; every map gets it, otherwise metal / roughness bleed at the seam and the normal map gets a false ridge there
+    const pad = (g, src) => { const sw = src.width, sh = src.height; g.drawImage(src, 0, 0, sw, 1, 0, y - PAD / 2, w, PAD / 2); g.drawImage(src, 0, sh - 1, sw, 1, 0, y + h, w, PAD / 2); if (w < lay.W) g.drawImage(src, sw - 1, 0, 1, sh, w, y, Math.min(PAD / 2, lay.W - w), h); };
+    pad(cg, c);
     const split = (src, ch) => { const t = canvas(w, h), tg = t.getContext('2d', { willReadFrequently: true }); tg.drawImage(src, 0, 0, w, h); const id = tg.getImageData(0, 0, w, h), d = id.data; for (let i = 0; i < d.length; i += 4) { const v = d[i + ch]; d[i] = d[i + 1] = d[i + 2] = v; d[i + 3] = 255; } tg.putImageData(id, 0, 0); return t; };
-    mg.drawImage(split(mm.mtl, 0), 0, y); rg.drawImage(split(mm.mtl, 1), 0, y); hg.drawImage(mm.hei, 0, y, w, h);
+    const ms = split(mm.mtl, 0), rs = split(mm.mtl, 1); mg.drawImage(ms, 0, y); rg.drawImage(rs, 0, y); hg.drawImage(mm.hei, 0, y, w, h); pad(mg, ms); pad(rg, rs); pad(hg, mm.hei);
   }
   const nor = normalFromHeight(hei, 3.0);
   return { lay, col, met, rou, nor };

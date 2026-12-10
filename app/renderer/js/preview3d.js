@@ -1,5 +1,6 @@
 // Live 3D preview with three.js. Same side projection as the Blender kits: texture x from object z, y from object y,
 // the L and R maps mixed by the object-space normal.x, top/bottom faces read a blurred (mip-biased) colour.
+import { PERF } from './perf.js';
 import * as THREE from 'three';
 // vendored from three/examples/jsm (electron-builder drops "examples" folders from node_modules)
 import { OrbitControls } from '../vendor/OrbitControls.js';
@@ -7,26 +8,47 @@ import { RoomEnvironment } from '../vendor/RoomEnvironment.js';
 
 export class Preview3D {
   constructor(wrap) {
-    this.wrap = wrap; this.renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, alpha: true }); this.ray = new THREE.Raycaster(); this.paintMode = false;
-    this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1)); this.renderer.toneMapping = THREE.NeutralToneMapping; this.renderer.toneMappingExposure = 1.0;  // Neutral keeps the painted colours saturated (AgX washed them out)
-    wrap.append(this.renderer.domElement);
-    this.scene = new THREE.Scene(); this.scene.background = new THREE.Color('#16171b');
-    const pm = new THREE.PMREMGenerator(this.renderer); this.envTex = pm.fromScene(new RoomEnvironment(), 0.04).texture; this.scene.environment = this.envTex;
-    this.key = new THREE.DirectionalLight('#ffffff', 1.6); this.key.position.set(30, 40, 20); this.scene.add(this.key);
-    this.rim = new THREE.DirectionalLight('#9fb8ff', 0.8); this.rim.position.set(-30, 10, -30); this.scene.add(this.rim);
-    this.camera = new THREE.PerspectiveCamera(30, 1, 0.1, 2000);
-    this.controls = new OrbitControls(this.camera, this.renderer.domElement); this.controls.enableDamping = true; this.controls.addEventListener('change', () => this.need = true);
-    this.mesh = null; this.tex = {}; this.need = true; this.visible = false;
-    new ResizeObserver(() => this.resize()).observe(wrap); this.resize();
-    const loop = () => { requestAnimationFrame(loop); if (!this.visible || this.recording) return; this.controls.update(); if (this.need) { this.need = false; this.renderer.render(this.scene, this.camera); } }; loop();
+    this.wrap = wrap; this.ray = new THREE.Raycaster(); this.paintMode = false; this.mesh = null; this.tex = {}; this.visible = false; this.lost = false; this.disposed = false; this._raf = 0; this._hold = false; this._need = true;
+    // no usable WebGL (no GPU, blocked driver, a crashed GPU process): one clean Error('WebGL yok'), nothing left in the wrap, no loop running
+    try {
+      this.renderer = new THREE.WebGLRenderer({ antialias: PERF.aa3d !== false, preserveDrawingBuffer: true, alpha: true }); const gl = this.renderer.getContext(); if (!gl || gl.isContextLost()) throw new Error('WebGL context lost at start');
+      this.renderer.setPixelRatio(Math.min(PERF.dpr3d, window.devicePixelRatio || 1)); this.renderer.toneMapping = THREE.NeutralToneMapping; this.renderer.toneMappingExposure = 1.0;  // Neutral keeps the painted colours saturated (AgX washed them out)
+      wrap.append(this.renderer.domElement);
+      this.scene = new THREE.Scene(); this.scene.background = new THREE.Color('#16171b');
+      this._makeEnv();
+      this.key = new THREE.DirectionalLight('#ffffff', 1.6); this.key.position.set(30, 40, 20); this.scene.add(this.key);
+      this.rim = new THREE.DirectionalLight('#9fb8ff', 0.8); this.rim.position.set(-30, 10, -30); this.scene.add(this.rim);
+      this.camera = new THREE.PerspectiveCamera(30, 1, 0.1, 2000);
+      this.controls = new OrbitControls(this.camera, this.renderer.domElement); this.controls.enableDamping = true; this.controls.addEventListener('change', () => this.need = true);
+      // a lost context (driver reset, GPU memory pressure on weak PCs): stop drawing; on restore three.js rebuilds its GL state, the environment map is made again and every map is uploaded again
+      const cv = this.renderer.domElement;
+      cv.addEventListener('webglcontextlost', (e) => { e.preventDefault(); this.lost = true; if (this._raf) { cancelAnimationFrame(this._raf); this._raf = 0; } });
+      cv.addEventListener('webglcontextrestored', () => { this.lost = false; if (this.disposed) return; try { this._makeEnv(); } catch (e) { console.warn('3D: environment after restore', e); } for (const t of Object.values(this.tex)) t.needsUpdate = true; if (this.U) for (const u of Object.values(this.U)) if (u.value && u.value.isTexture) u.value.needsUpdate = true; this.need = true; });
+      this.ro = new ResizeObserver(() => this.resize()); this.ro.observe(wrap); this.resize();
+    } catch (e) { console.error('Preview3D: WebGL init failed', e); this.dispose(); const err = new Error('WebGL yok'); err.cause = e; throw err; }
   }
-  resize() { const r = this.wrap.getBoundingClientRect(); if (r.width < 2) return; this.renderer.setSize(r.width, r.height, false); this.camera.aspect = r.width / r.height; this.camera.updateProjectionMatrix(); this.need = true; }
+  // the render loop runs only while the panel is visible and something moves: setting need = true wakes it, it stops by itself when the view is still
+  get need() { return this._need; }
+  set need(v) { this._need = v; if (v) this._kick(); }
+  _kick() { if (!this._raf && this.visible && !this.recording && !this.lost && !this.disposed) this._raf = requestAnimationFrame(() => this._tick()); }
+  _tick() { this._raf = 0; if (!this.visible || this.recording || this.lost || this.disposed) return; const moved = this.controls.update(); if (this._need) { this._need = false; this.renderer.render(this.scene, this.camera); } if (moved) this._kick(); }
+  _makeEnv() { const pm = new THREE.PMREMGenerator(this.renderer), room = new RoomEnvironment();
+    try { const rt = pm.fromScene(room, 0.04); if (this.envRT) this.envRT.dispose(); this.envRT = rt; this.envTex = rt.texture; this.scene.environment = this.envTex; } finally { room.dispose(); pm.dispose(); } }
+  resize() { if (this._hold || this.disposed) return; const r = this.wrap.getBoundingClientRect(); if (r.width < 2) return; const pr = Math.min(PERF.dpr3d, window.devicePixelRatio || 1); if (this.renderer.getPixelRatio() !== pr) this.renderer.setPixelRatio(pr); this.renderer.setSize(r.width, r.height, false); this.camera.aspect = r.width / r.height; this.camera.updateProjectionMatrix(); this.need = true; }
+  // frees everything (GPU maps, geometry, environment, context) and takes the canvas out of the page
+  dispose() { this.disposed = true; this.visible = false; if (this._raf) { cancelAnimationFrame(this._raf); this._raf = 0; } const q = (f) => { try { f(); } catch (e) { console.warn('Preview3D dispose', e); } };
+    if (this.renderer) q(() => this.renderer.domElement.remove()); if (this.ro) q(() => this.ro.disconnect()); if (this.controls) q(() => this.controls.dispose());
+    if (this.mesh) q(() => { this.scene.remove(this.mesh); this.mesh.geometry.dispose(); }); if (this.mat) q(() => this.mat.dispose());
+    for (const t of Object.values(this.tex)) q(() => t.dispose()); this.tex = {}; if (this.U) for (const u of Object.values(this.U)) if (u.value && u.value.isTexture) q(() => u.value.dispose());
+    if (this.envRT) q(() => this.envRT.dispose()); if (this.renderer) { q(() => this.renderer.dispose()); q(() => this.renderer.forceContextLoss()); } }
   setEnv(kind) {
     const k = { studio: [1.0, 1.6, '#ffffff', '#16171b'], dark: [0.35, 2.2, '#ffffff', '#08090b'], warm: [0.8, 1.8, '#ffd9a8', '#1d1712'] }[kind] || [1, 1.6, '#fff', '#16171b'];
     this.scene.environmentIntensity = k[0]; this.key.intensity = k[1]; this.key.color.set(k[2]); this.scene.background = new THREE.Color(k[3]); this.need = true;
   }
   setGun(meta, buf) {
-    if (this.mesh) { this.scene.remove(this.mesh); this.mesh.geometry.dispose(); }
+    if (this.mesh) { this.scene.remove(this.mesh); this.mesh.geometry.dispose(); this.mesh = null; }
+    // the old material and its 1 px placeholder maps go too (the painted maps in this.tex are kept: setMaps reuses them)
+    if (this.mat) this.mat.dispose(); if (this.U) for (const u of Object.values(this.U)) if (u.value && u.value.isDataTexture) u.value.dispose();
     const dv = new DataView(buf), nv = dv.getUint32(0, true), ni = dv.getUint32(4, true); let o = 12;
     const pos = new Float32Array(buf, o, nv * 3); o += nv * 12; const nor = new Int8Array(buf, o, nv * 3); o += nv * 3; o += (4 - (nv * 3) % 4) % 4; const idx = new Uint32Array(buf.slice(o, o + ni * 4));
     const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3)); geo.setAttribute('normal', new THREE.BufferAttribute(new Int8Array(nor), 3, true)); geo.setIndex(new THREE.BufferAttribute(idx, 1));
@@ -67,11 +89,16 @@ diffuseColor.rgb *= kCol.rgb;`)
     return m;
   }
   // maps: { L: {color, mtl, hei, emi}, R: {...} } canvases at texture size
+  // Hafif mode: anisotropy 2 instead of 8, and no mipmaps for the metal and glow maps (the colour map keeps them for the blurred
+  // top faces, the height map for a calm bump); this saves upload and sampling work on integrated and software GPUs
   setMaps(maps, sides = ['L', 'R']) {
+    if (!this.U) return; const lite = PERF.mode === 'hafif';
     for (const s of sides) for (const [k, u, srgb] of [['color', 'c', true], ['mtl', 'm', false], ['hei', 'h', false], ['emi', 'e', true]]) {
       const key = u + s, cnv = maps[s][k]; let t = this.tex[key];
-      if (!t || t.image !== cnv) { if (t) t.dispose(); t = new THREE.CanvasTexture(cnv); t.flipY = false; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.anisotropy = 8; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; this.tex[key] = t; this.U[key].value = t; }
-      t.needsUpdate = true;
+      if (!t || t.image !== cnv) { if (t) t.dispose(); t = new THREE.CanvasTexture(cnv); t.flipY = false; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; this.tex[key] = t; }
+      const mip = !lite || u === 'c' || u === 'h'; t.anisotropy = lite ? 2 : 8; t.generateMipmaps = mip; t.minFilter = mip ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter;
+      // always point the uniform at the map: after setGun the new material starts with placeholders even when the canvas is the same
+      this.U[key].value = t; t.needsUpdate = true;
     }
     this.need = true;
   }
@@ -79,30 +106,58 @@ diffuseColor.rgb *= kCol.rgb;`)
     this.controls.target.copy(c); this.camera.position.set(c.x + len * 1.25, c.y + len * 0.28, c.z + len * 0.35); this.camera.fov = 30; this.camera.updateProjectionMatrix(); this.controls.update(); this.need = true; }
   fps() { if (!this.box) return; const b = this.box, len = b.max.z - b.min.z, hgt = b.max.y - b.min.y;
     this.camera.position.set(b.max.x + len * 0.22, b.max.y + hgt * 0.25, b.min.z - len * 0.22); this.controls.target.set(b.min.x - len * 0.05, b.min.y + hgt * 0.55, b.max.z + len * 0.25); this.camera.fov = 50; this.camera.updateProjectionMatrix(); this.controls.update(); this.need = true; }
-  show(on) { this.visible = on; if (on) { this.resize(); this.need = true; } }
+  // hidden: no loop at all, and the painted maps leave the GPU (three.js uploads them again from their canvases on the next draw)
+  show(on) { this.visible = on; if (on) { this.resize(); this.need = true; } else { if (this._raf) { cancelAnimationFrame(this._raf); this._raf = 0; } for (const t of Object.values(this.tex)) t.dispose(); } }
   capture() { this.renderer.render(this.scene, this.camera); return this.renderer.domElement.toDataURL('image/png'); }
   // ---- painting on the model: where on the gun (object space) is under the mouse ----
   pick(clientX, clientY) { if (!this.mesh) return null; const r = this.renderer.domElement.getBoundingClientRect(); const ndc = new THREE.Vector2(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1);
     this.ray.setFromCamera(ndc, this.camera); const hit = this.ray.intersectObject(this.mesh, false)[0]; if (!hit) return null; return { p: hit.point.clone(), n: hit.face ? hit.face.normal.clone() : new THREE.Vector3(1, 0, 0) }; }
   setPaintMode(on) { this.paintMode = on; this.controls.mouseButtons = on ? { LEFT: null, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE } : { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN }; this.renderer.domElement.style.cursor = on ? 'crosshair' : ''; }
   // ---- presentation output ----
-  withSize(w, h, bg, fn) { const R = this.renderer, cv = R.domElement, oldPR = R.getPixelRatio(), oldW = cv.width, oldH = cv.height, oldAsp = this.camera.aspect, oldBg = this.scene.background;
-    R.setPixelRatio(1); R.setSize(w, h, false); this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
-    if (bg === 'transparent') { this.scene.background = null; R.setClearColor(0x000000, 0); } else if (bg === 'light') this.scene.background = new THREE.Color('#e9eaec'); else if (bg === 'dark') this.scene.background = new THREE.Color('#141518');
-    const done = () => { this.scene.background = oldBg; R.setClearColor(0x000000, 1); R.setPixelRatio(oldPR); R.setSize(oldW / oldPR, oldH / oldPR, false); this.camera.aspect = oldAsp; this.camera.updateProjectionMatrix(); this.resize(); this.need = true; };
-    return Promise.resolve(fn()).finally(done); }
-  renderStill(w, h, bg) { return this.withSize(w, h, bg, () => { this.renderer.render(this.scene, this.camera); return new Promise(res => this.renderer.domElement.toBlob(b => b.arrayBuffer().then(res), 'image/png')); }); }
+  // size, pixel ratio, background and clear colour always come back (finally), also when fn throws or its promise rejects;
+  // panel resizes wait meanwhile (_hold) so a recording keeps one size
+  async withSize(w, h, bg, fn) { const R = this.renderer, cv = R.domElement, oldPR = R.getPixelRatio(), oldW = cv.width, oldH = cv.height, oldAsp = this.camera.aspect, oldBg = this.scene.background, oldCC = R.getClearColor(new THREE.Color()), oldCA = R.getClearAlpha(); this._hold = true;
+    try {
+      R.setPixelRatio(1); R.setSize(w, h, false); this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
+      if (bg === 'transparent') { this.scene.background = null; R.setClearColor(0x000000, 0); } else if (bg === 'light') this.scene.background = new THREE.Color('#e9eaec'); else if (bg === 'dark') this.scene.background = new THREE.Color('#141518');
+      return await fn();
+    } finally { this._hold = false; this.scene.background = oldBg; R.setClearColor(oldCC, oldCA); R.setPixelRatio(oldPR); R.setSize(oldW / oldPR, oldH / oldPR, false); this.camera.aspect = oldAsp; this.camera.updateProjectionMatrix(); this.resize(); this.need = true; } }
+  // toBlob gives null when the canvas cannot be read (too big for a weak GPU, lost context): reject instead of hanging
+  renderStill(w, h, bg) { if (this.lost) return Promise.reject(new Error('WebGL yok')); return this.withSize(w, h, bg, () => { this.renderer.render(this.scene, this.camera); return new Promise((res, rej) => this.renderer.domElement.toBlob(b => b ? b.arrayBuffer().then(res, rej) : rej(new Error('PNG oluşturulamadı.')), 'image/png')); }); }
   // a full turn around the gun recorded from the canvas (MP4 when the platform can, WebM otherwise)
   // a hardware encoder can return nothing (busy GPU): then the next format is tried
   async recordTurntable(opts = {}, onProgress) {
     const types = ['video/mp4;codecs=avc1', 'video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'].filter(t => window.MediaRecorder && MediaRecorder.isTypeSupported(t)); if (!types.length) throw new Error('Video kaydı desteklenmiyor');
-    for (const type of types) { const r = await this._record(opts, onProgress, type); if (r.buf.byteLength > 2000) return r; console.warn('turntable: empty video with', type); }
-    throw new Error('Video kaydı boş çıktı'); }
+    if (this.lost) throw new Error('WebGL yok');
+    // a format whose recorder cannot even start is skipped like an empty one; a lost context ends everything
+    // a file below about 2.5 KB per second is a cut-off or frameless recording (a 2 s VP9 of 4 KB held almost no turn): it counts as empty and the next format is tried
+    let failed = 0; const min = Math.max(2000, (+opts.seconds || 6) * 2500);
+    for (const type of types) { let r; try { r = await this._record(opts, onProgress, type); } catch (e) { if (e && e.message === 'WebGL yok') throw e; console.warn('turntable: recorder failed with', type, e); failed++; continue; } if (r.buf.byteLength > min) return r; console.warn('turntable: empty or too small video with', type, r.buf.byteLength, 'bytes'); }
+    throw new Error(failed === types.length ? 'Video kaydı desteklenmiyor' : 'Video kaydı boş çıktı'); }
+  // every way out (normal stop, recorder error, a stop that never comes, lost context, an exception) settles the promise once,
+  // stops the tracks, puts the camera back and releases the render loop; the turn follows the wall clock, so slow software frames only mean fewer frames
+  // the recorder is stopped once (halt: flag + state guard); a recorder error or a format that never delivers data gives an empty result (bad), so the next format is tried
   _record({ seconds = 6, w = 1920, h = 1080, fps = 30, bg = 'dark' } = {}, onProgress, type) {
-    return this.withSize(w, h, bg, () => new Promise((resolve) => {
-      const stream = this.renderer.domElement.captureStream(fps), rec = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: w * h * 6 }), chunks = []; rec.ondataavailable = (e) => e.data.size && chunks.push(e.data); rec.onerror = () => { try { rec.stop(); } catch (e) { } };
-      rec.onstop = async () => { stream.getTracks().forEach(t => t.stop()); const blob = new Blob(chunks, { type }); resolve({ buf: await blob.arrayBuffer(), ext: type.includes('mp4') ? 'mp4' : 'webm' }); };
-      const t = this.controls.target.clone(), off = this.camera.position.clone().sub(t), r = Math.hypot(off.x, off.z), y = off.y, a0 = Math.atan2(off.x, off.z), start = performance.now(), dur = seconds * 1000; this.recording = true;
-      rec.start(250); const step = () => { const k = Math.min(1, (performance.now() - start) / dur), a = a0 + k * Math.PI * 2; this.camera.position.set(t.x + Math.sin(a) * r, t.y + y, t.z + Math.cos(a) * r); this.camera.lookAt(t); this.renderer.render(this.scene, this.camera); onProgress && onProgress(k);
-        if (k < 1) requestAnimationFrame(step); else { this.renderer.render(this.scene, this.camera); setTimeout(() => { try { rec.requestData(); } catch (e) { } setTimeout(() => { this.recording = false; rec.stop(); }, 350); }, 150); } }; requestAnimationFrame(step); })); }
+    return this.withSize(w, h, bg, () => new Promise((resolve, reject) => {
+      const cam = this.camera.position.clone(), quat = this.camera.quaternion.clone(), chunks = []; let stream = null, rec = null, over = false, dog = 0, stopping = false, ready = false, bad = false, t0 = 0;
+      const halt = () => { if (stopping) return; stopping = true; try { if (rec && rec.state !== 'inactive') rec.stop(); } catch (e) { } };
+      const finish = (err, out) => { if (over) return; over = true; clearTimeout(dog); this.recording = false; halt(); try { if (stream) stream.getTracks().forEach(t => t.stop()); } catch (e) { } this.camera.position.copy(cam); this.camera.quaternion.copy(quat); if (err) reject(err); else resolve(out); };
+      const collect = async () => { try { const blob = new Blob(bad ? [] : chunks, { type }); finish(null, { buf: await blob.arrayBuffer(), ext: type.includes('mp4') ? 'mp4' : 'webm' }); } catch (e) { finish(e); } };
+      // the watchdog is generous: a software encoder on a weak CPU can still be flushing long after stop()
+      const stopRec = (ms = 20000 + seconds * 1000) => { if (stopping || over) return; dog = setTimeout(collect, ms); halt(); };
+      // rAF does not run while the window is hidden or minimised: a timer takes the step then
+      const next = (f) => { let ran = false; const g = () => { if (!ran) { ran = true; f(); } }; requestAnimationFrame(g); setTimeout(g, 250); };
+      const t = this.controls.target.clone(), off = cam.clone().sub(t), r = Math.hypot(off.x, off.z), y = off.y, a0 = Math.atan2(off.x, off.z), dur = seconds * 1000; let start = 0;
+      const step = () => { if (over || stopping) return; if (this.lost) { stopRec(); finish(new Error('WebGL yok')); return; }
+        try {
+          /* a hardware encoder (Intel H.264, sometimes VP9) can take 2 to 5 s before its first data and drops the frames before that: the start pose is shown until data has come out, then the whole turn runs; no data within 8 s = this format does not work here */
+          if (!start) { if (!ready) { if (performance.now() - t0 < 8000) { this.renderer.render(this.scene, this.camera); next(step); return; } console.warn('turntable: no data within 8 s with', type); bad = true; stopRec(3000); return; } start = performance.now(); }
+          const k = Math.min(1, (performance.now() - start) / dur), a = a0 + k * Math.PI * 2; this.camera.position.set(t.x + Math.sin(a) * r, t.y + y, t.z + Math.cos(a) * r); this.camera.lookAt(t); this.renderer.render(this.scene, this.camera); onProgress && onProgress(k);
+          if (k < 1) next(step); else { this.renderer.render(this.scene, this.camera); setTimeout(() => { if (stopping || over) return; try { rec.requestData(); } catch (e) { } setTimeout(() => stopRec(), 350); }, 150); } } catch (e) { stopRec(); finish(e); } };
+      try {
+        this.recording = true; stream = this.renderer.domElement.captureStream(fps); rec = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: w * h * 6 });
+        rec.ondataavailable = (e) => { if (e.data.size) { chunks.push(e.data); ready = true; } }; rec.onerror = (e) => { console.warn('turntable: recorder error', type, e.error || e); bad = true; stopRec(3000); }; rec.onstop = collect;
+        // one frame before the clock starts: on software rendering the first draw compiles the shaders and can take longer than the whole turn
+        this.renderer.render(this.scene, this.camera); rec.start(250); t0 = performance.now(); next(step);
+      } catch (e) { finish(e); } })); }
 }

@@ -1,14 +1,18 @@
 // Undo / redo. Pixel edits keep only the changed rectangle (before + after) as small canvases, so nothing is read
 // back from the GPU (reading a layer's pixels makes Chromium move that canvas to the slow software path).
-const MAX_STEPS = 60, MAX_BYTES = 900 * 1024 * 1024;
+import { PERF } from './perf.js';   // step / memory budget comes from the performance mode
 export class History {
   constructor(onChange) { this.items = []; this.pos = 0; this.onChange = onChange; }
   push(item) { this.items.length = this.pos; this.items.push(item); this.pos++; this.trim(); this.onChange && this.onChange(); }
+  // over the step / memory budget: drop the oldest undo steps first; redo steps (only when called outside push, e.g. after
+  // the budget shrank) are dropped from the far end, never from the front, so the remaining redo chain stays valid
   trim() { let bytes = this.items.reduce((a, it) => a + (it.bytes || 0), 0);
-    while (this.items.length > 1 && (this.items.length > MAX_STEPS || bytes > MAX_BYTES)) { bytes -= this.items[0].bytes || 0; this.items.shift(); this.pos--; } }
+    while (this.items.length > 1 && (this.items.length > PERF.histSteps || bytes > PERF.histBytes)) { if (this.pos > 0) { bytes -= this.items.shift().bytes || 0; this.pos--; } else bytes -= this.items.pop().bytes || 0; }
+    this.pos = Math.max(0, Math.min(this.pos, this.items.length)); }
   undo() { if (!this.pos) return false; this.pos--; this.items[this.pos].undo(); this.onChange && this.onChange(); return true; }
   redo() { if (this.pos >= this.items.length) return false; this.items[this.pos].redo(); this.pos++; this.onChange && this.onChange(); return true; }
-  jump(n) { while (this.pos > n) this.undo(); while (this.pos < n) this.redo(); }
+  // clamped to the existing steps: a target outside 0..length (stale history panel after trim) used to loop forever
+  jump(n) { if (!Number.isFinite(n)) return; n = Math.max(0, Math.min(n, this.items.length)); while (this.pos > n) this.undo(); while (this.pos < n) this.redo(); }
   clear() { this.items = []; this.pos = 0; this.onChange && this.onChange(); }
 }
 function snap(src, r) { const c = document.createElement('canvas'); c.width = r.w; c.height = r.h; c.getContext('2d').drawImage(src, r.x, r.y, r.w, r.h, 0, 0, r.w, r.h); return c; }
