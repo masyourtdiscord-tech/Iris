@@ -61,9 +61,13 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "shortcutName": "Iris",
+      "artifactName": "${productName}-Setup-${version}.${ext}",
       "installerSidebar": "build/installerSidebar.bmp",
       "uninstallerSidebar": "build/installerSidebar.bmp",
       "installerHeader": "build/installerHeader.bmp"
+    },
+    "portable": {
+      "artifactName": "${productName}-${version}-Tasinabilir.${ext}"
     },
     "fileAssociations": [
       {
