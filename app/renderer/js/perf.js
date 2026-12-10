@@ -2,12 +2,19 @@
 // work at half resolution (exports are scaled back up), undo history and view caches get a smaller budget, and the
 // 3D preview uses smaller textures. Custom image documents keep the size the user asked for.
 // aa3d: antialiasing (MSAA) in the 3D preview; it costs a lot on integrated and software (SwiftShader) renderers.
-export const PERF = { mode: 'normal', res: 1, histSteps: 60, histBytes: 900 * 1024 * 1024, max3d: 2048, lightCache: false, dpr3d: 2, aa3d: true };
+// tmpBytes: byte budget of the compose scratch canvases (doc.js tmp()); idleMs: idle time after which scratch canvases are given back.
+export const PERF = { mode: 'normal', res: 1, histSteps: 60, histBytes: 900 * 1024 * 1024, max3d: 2048, lightCache: false, dpr3d: 2, aa3d: true, tmpBytes: 192 * 1048576, idleMs: 30000 };
 const MODES = {
-  normal: { res: 1, histSteps: 60, histBytes: 900 * 1024 * 1024, max3d: 2048, lightCache: false, dpr3d: 2, aa3d: true },
-  hafif: { res: 0.5, histSteps: 25, histBytes: 200 * 1024 * 1024, max3d: 1024, lightCache: true, dpr3d: 1, aa3d: false },
+  normal: { res: 1, histSteps: 60, histBytes: 900 * 1024 * 1024, max3d: 2048, lightCache: false, dpr3d: 2, aa3d: true, tmpBytes: 192 * 1048576, idleMs: 30000 },
+  hafif: { res: 0.5, histSteps: 25, histBytes: 200 * 1024 * 1024, max3d: 1024, lightCache: true, dpr3d: 1, aa3d: false, tmpBytes: 48 * 1048576, idleMs: 5000 },
 };
 export function applyMode(mode) { const ok = Object.prototype.hasOwnProperty.call(MODES, mode); Object.assign(PERF, ok ? MODES[mode] : MODES.normal, { mode: ok ? mode : 'normal' }); return PERF; }
+// undo memory budget that follows the machine's RAM: 3% of it in Hafif, 6% in Normal, at least 96 MB, never above the
+// mode's cap. Call it after applyMode; with no (or an invalid) totalmem the mode's cap stays. Returns the budget in bytes.
+export function setHistBudget(totalmem) {
+  const cap = (MODES[PERF.mode] || MODES.normal).histBytes, mem = Number(totalmem);
+  PERF.histBytes = mem > 0 && Number.isFinite(mem) ? Math.min(cap, Math.max(96 * 1024 * 1024, Math.round(mem * (PERF.mode === 'hafif' ? 0.03 : 0.06)))) : cap;
+  return PERF.histBytes; }
 
 // What kind of GPU a WebGL renderer string names. Software: no real GPU (SwiftShader, llvmpipe, Microsoft Basic Render Driver).
 // Integrated: Intel HD / UHD / Iris / Xe / Arc graphics inside the CPU (Meteor Lake "Arc(TM) Graphics", Lunar Lake "Arc(TM) 140V"),

@@ -933,5 +933,13 @@
  "🎞 Video": "🎞 Video",
  "📷 Render": "📷 Rendering",
  "🖌 Boya": "🖌 Malen",
- "＋ Yeni boş resim": "＋ Neues leeres Bild"
+ "＋ Yeni boş resim": "＋ Neues leeres Bild",
+ "Bu klasörde \"{0}\" için daha önce dışa aktarılmış dokular var. Üzerine yazılırsa eski dosyalar kaybolur. Devam edilsin mi? (Her skin için ayrı klasör seçmen önerilir.)": "Dieser Ordner enthält bereits früher exportierte Texturen für „{0}“. Beim Überschreiben gehen die alten Dateien verloren. Fortfahren? (Für jeden Skin wird ein eigener Ordner empfohlen.)",
+ "Bu klasörde daha önce dışa aktarılmış dokular var. Üzerine yazılırsa eski dosyalar kaybolur. Devam edilsin mi? (Her skin için ayrı klasör seçmen önerilir.)": "Dieser Ordner enthält bereits früher exportierte Texturen. Beim Überschreiben gehen die alten Dateien verloren. Fortfahren? (Für jeden Skin wird ein eigener Ordner empfohlen.)",
+ "Klasörde önceki dışa aktarım var": "Ordner enthält einen früheren Export",
+ "Kurtarılamadı: {0} Yedek bir proje dosyası olarak saklandı (Son projeler listesinde).": "Wiederherstellung fehlgeschlagen: {0} Die Sicherung wurde als Projektdatei aufbewahrt (in der Liste „Zuletzt verwendete Projekte“).",
+ "Otomatik yedek kalıcı olarak silinsin mi? Silmezsen ayrı bir proje dosyası olarak saklanır (Son projeler listesinde).": "Automatische Sicherung endgültig löschen? Wenn nicht, wird sie als eigene Projektdatei aufbewahrt (in der Liste „Zuletzt verwendete Projekte“).",
+ "Yedek ayrı bir dosyaya kopyalanamadı; olduğu yerde kalıyor ve bir sonraki açılışta yine sorulur.": "Die Sicherung konnte nicht in eine eigene Datei kopiert werden; sie bleibt, wo sie ist, und beim nächsten Start wird erneut gefragt.",
+ "Yedek bir proje dosyası olarak saklandı (Son projeler listesinde).": "Die Sicherung wurde als Projektdatei aufbewahrt (in der Liste „Zuletzt verwendete Projekte“).",
+ "Üzerine yaz": "Überschreiben"
 }

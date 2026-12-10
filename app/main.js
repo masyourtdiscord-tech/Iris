@@ -36,6 +36,8 @@ else {
 // where there is no usable GPU (--nogpu, or Chromium falling back after GPU crashes) WebGL runs on SwiftShader (CPU);
 // Chromium 139+ no longer does that by itself, this switch keeps it (the app only shows its own local pages)
 app.commandLine.appendSwitch('enable-unsafe-swiftshader');
+// self tests only: globalThis.gc in the renderer for the memory test (a js-flags value given on the command line is kept)
+if (SELFTEST) { const jf = app.commandLine.getSwitchValue('js-flags') || ''; if (!/(^|\s)--expose[-_]gc(\s|$)/.test(jf)) app.commandLine.appendSwitch('js-flags', (jf ? jf + ' ' : '') + '--expose-gc'); }
 // one window per profile: a second start (double-clicking a .kskin) hands its file to the running app instead of
 // sharing the profile (the two would overwrite and delete each other's autosave); self tests may run side by side
 // (only the installed app takes the lock: a development start with "npm start" must still open next to an installed Iris)
@@ -88,7 +90,7 @@ function buildMenu() {
       m('Yeni Grup', 'groupNew', null), m('Grupla', 'layerGroup', 'CmdOrCtrl+G'), m('Grubu Çöz', 'layerUngroup', 'CmdOrCtrl+Shift+G'), sep,
       { label: 'Katman Maskesi', submenu: [m('Maske Ekle (tümünü göster)', 'maskAdd', null), m('Seçimden Maske', 'maskFromSel', null), m('Maskeyi Düzenle / Katmana Dön', 'maskEdit', '\\', { registerAccelerator: false }), sep,
         m('Maskeyi Aç / Kapat', 'maskToggle', null), m('Maskeyi Ters Çevir', 'maskInvert', null), m('Maskeyi Uygula', 'maskApply', null), m('Maskeyi Sil', 'maskDelete', null)] },
-      { label: 'Yeni Ayarlama Katmanı', submenu: [['hs', 'Ton / Doygunluk'], ['bc', 'Parlaklık / Kontrast'], ['levels', 'Düzeyler'], ['balance', 'Renk Dengesi'], ['tint', 'Renk Tonu'], ['bw', 'Siyah Beyaz'], ['invert', 'Negatif'], ['posterize', 'Posterleştir'], ['threshold', 'Eşik']].map(([k, l]) => m(l + '…', 'adjLayer:' + k, null)) }, sep,
+      { label: 'Yeni Ayarlama Katmanı', submenu: [['hs', 'Ton / Doygunluk'], ['bc', 'Parlaklık / Kontrast'], ['levels', 'Düzeyler'], ['balance', 'Renk Dengesi'], ['tint', 'Renk Tonu'], ['bw', 'Siyah Beyaz'], ['invert', 'Negatif'], ['posterize', 'Posterleştir'], ['threshold', 'Eşik']].map(([k, l]) => ({ ...m(l + '…', 'adjLayer:' + k, null), label: LABELS[l + '…'] || (LABELS[l] ? LABELS[l] + '…' : l + '…') })) }, sep,
       m('Kırpma Maskesi Oluştur / Kaldır', 'layerClip', 'CmdOrCtrl+Alt+G'), m('Aşağı Birleştir', 'layerMerge', 'CmdOrCtrl+Shift+E'), m('Görünenleri Birleştir', 'layerFlatten', null), sep,
       m('Katman Stili…', 'layerStyle', null), m('Malzeme…', 'layerMaterial', null), sep,
       m('Silah Parçalarına Ayır (dipçik, gövde, namlu…)…', 'splitParts', 'CmdOrCtrl+Shift+K'), sep,
@@ -188,6 +190,27 @@ ipcMain.handle('sys:info', () => ({ totalmem: os.totalmem(), cpus: (os.cpus() ||
 // getAppMetrics: memory.workingSetSize and memory.privateBytes (Windows only) are in kilobytes; a missing field counts as 0
 ipcMain.handle('sys:mem', () => { const m = app.getAppMetrics() || [], kb = (p, f) => { const v = Number(p && p.memory && p.memory[f]); return Number.isFinite(v) && v > 0 ? v : 0; }, mb = (t, f = 'workingSetSize') => Math.round(m.filter(p => !t || p.type === t).reduce((a, p) => a + kb(p, f), 0) / 1024);
   return { total: mb(), renderer: mb('Tab'), gpu: mb('GPU'), browser: mb('Browser'), private: mb(null, 'privateBytes') }; });
+// self tests only: shared and dedicated GPU memory (bytes) of the GPU process, from the Windows "GPU Process Memory" counters.
+// typeperf first (about 1 s); its counter names are localized on non-English Windows, so CIM (Win32_PerfFormattedData_GPUPerformanceCounters_GPUProcessMemory) is the fallback.
+// Never throws: unknown values are null, and outside self tests the answer is null.
+const runQuiet = (f, a) => new Promise((res) => { try { require('node:child_process').execFile(f, a, { timeout: 5000, windowsHide: true }, (err, out) => res(err ? null : String(out || ''))); } catch { res(null); } });
+ipcMain.handle('sys:gpumem', async () => { if (!SELFTEST) return null;
+  let pid = null; try { const g = (app.getAppMetrics() || []).find(p => p.type === 'GPU'); pid = g && Number.isInteger(g.pid) ? g.pid : null; } catch { /* no metrics */ }
+  const r = { pid, shared: null, dedicated: null }; if (pid == null || process.platform !== 'win32') return r;
+  try {
+    /* typeperf CSV: a header row of counter paths, then one row of values; pid_<pid>* also matches longer pids, so the columns are filtered by "(pid_<pid>_" */
+    const out = await runQuiet('typeperf', ['\\GPU Process Memory(pid_' + pid + '*)\\Shared Usage', '\\GPU Process Memory(pid_' + pid + '*)\\Dedicated Usage', '-sc', '1']);
+    const rows = out ? out.split(/\r?\n/).filter(l => l.startsWith('"')) : [];
+    if (rows.length >= 2) { const cells = (l) => l.trim().replace(/^"|"$/g, '').split('","'), hd = cells(rows[0]), vs = cells(rows[1]), mine = '(pid_' + pid + '_'; let sh = null, de = null;
+      hd.forEach((c, i) => { if (!i || !c.toLowerCase().includes(mine)) return; const v = parseFloat(String(vs[i] || '').replace(',', '.')); if (!Number.isFinite(v)) return;
+        if (/\\shared usage$/i.test(c)) sh = (sh || 0) + v; else if (/\\dedicated usage$/i.test(c)) de = (de || 0) + v; });
+      if (sh != null && de != null) return { pid, shared: Math.round(sh), dedicated: Math.round(de) }; }
+    const ps = "$s=[UInt64]0;$d=[UInt64]0;$n=0;foreach($x in @(Get-CimInstance Win32_PerfFormattedData_GPUPerformanceCounters_GPUProcessMemory -ErrorAction Stop)){if($x.Name -like 'pid_" + pid + "_*'){$n++;$s+=[UInt64]$x.SharedUsage;$d+=[UInt64]$x.DedicatedUsage}};if($n){[string]$s+' '+[string]$d}";
+    const o2 = await runQuiet('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(ps, 'utf16le').toString('base64')]);
+    const m = o2 && o2.trim().match(/^(\d+(?:\.\d+)?)\s+(\d+(?:\.\d+)?)$/);
+    if (m) return { pid, shared: Math.round(+m[1]), dedicated: Math.round(+m[2]) };
+  } catch { /* fall through to unknown values */ }
+  return r; });
 ipcMain.handle('gz:pack', (_e, s) => { const b = zlib.gzipSync(Buffer.from(s, 'utf8'), { level: 6 }); return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength); });
 ipcMain.handle('gz:unpack', (_e, data) => zlib.gunzipSync(Buffer.from(data)).toString('utf8'));
 ipcMain.handle('user:path', () => app.getPath('userData'));
@@ -198,8 +221,23 @@ ipcMain.handle('user:writeJson', (_e, name, obj) => { const p = path.join(app.ge
 ipcMain.handle('shell:open', (_e, p) => shell.openPath(p));
 ipcMain.handle('win:title', (_e, t) => { if (win) win.setTitle(t); });
 ipcMain.handle('win:close', () => { if (win) { win.__forceClose = true; win.close(); } });
-ipcMain.handle('clip:image', () => { const { clipboard } = require('electron'); const img = clipboard.readImage(); return img.isEmpty() ? null : img.toDataURL(); });
-ipcMain.handle('clip:writeImage', (_e, dataUrl) => { const { clipboard } = require('electron'); clipboard.writeImage(nativeImage.createFromDataURL(dataUrl)); return true; });
+/* Electron 45 replaced clipboard.readImage / writeImage with the asynchronous read() / write() of ClipboardItem objects (the old
+   calls no longer exist, so copy and paste threw). Both forms are handled; neither handler throws: no image is null, a failed write is false. */
+ipcMain.handle('clip:image', async () => { const { clipboard } = require('electron');
+  try {
+    if (typeof clipboard.readImage === 'function') { const img = clipboard.readImage(); return img.isEmpty() ? null : img.toDataURL(); }
+    for (const it of await clipboard.read()) { const types = it.types || [], t = types.includes('image/png') ? 'image/png' : types.find(x => /^image\//.test(x)); if (!t) continue;
+      const buf = Buffer.from(await (await it.getType(t)).arrayBuffer()); if (!buf.length) continue;
+      if (t === 'image/png') return 'data:image/png;base64,' + buf.toString('base64');
+      const img = nativeImage.createFromBuffer(buf); if (!img.isEmpty()) return img.toDataURL(); }
+  } catch (e) { console.error('clip:image', e && e.message); }
+  return null; });
+ipcMain.handle('clip:writeImage', async (_e, dataUrl) => { const { clipboard, ClipboardItem } = require('electron');
+  try {
+    if (typeof clipboard.writeImage === 'function') { clipboard.writeImage(nativeImage.createFromDataURL(dataUrl)); return true; }
+    const m = /^data:image\/png;base64,(.*)$/s.exec(String(dataUrl || '')), buf = m ? Buffer.from(m[1], 'base64') : nativeImage.createFromDataURL(dataUrl).toPNG();
+    await clipboard.write([new ClipboardItem({ 'image/png': new Blob([buf], { type: 'image/png' }) })]); return true;
+  } catch (e) { console.error('clip:writeImage', e && e.message); return false; } });
 // self test: capture the window into a PNG
 ipcMain.handle('test:capture', async (_e, p) => { const img = await win.webContents.capturePage(); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, img.toPNG()); return true; });
 ipcMain.handle('test:done', (_e, code) => { console.log('SELFTEST DONE', code); app.exit(code || 0); });

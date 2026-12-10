@@ -12,16 +12,31 @@ export function h(tag, attrs = {}, ...kids) {
   for (const k of kids.flat()) if (k != null) e.append(k.nodeType ? k : document.createTextNode(k));
   return e;
 }
-export function canvas(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }
+/* bitmap ledger: canvases of 0.5 Mpx or more are remembered as WeakRefs with a tag (layer, mask, sel, hist, scratch, view, tpl, tmp, export, 3d, misc),
+   so the memory tests can sum the bitmap bytes by owner. Small canvases are not registered; dead refs are dropped by memLedger() and every 256 registrations. */
+const LEDGER = new Set(); let ledgerAdds = 0;
+export function canvas(w, h, tag = 'misc') { const c = document.createElement('canvas'); c.width = w; c.height = h;
+  if (w * h >= 500000 && typeof WeakRef === 'function') { LEDGER.add({ r: new WeakRef(c), tag }); if (++ledgerAdds % 256 === 0) for (const e of LEDGER) if (!e.r.deref()) LEDGER.delete(e); }
+  return c; }
+/* { count, bytes, tags: { tag: { count, bytes } } } over the registered canvases that are alive and not released (bytes = width * height * 4 at the current size) */
+export function memLedger() { const o = { count: 0, bytes: 0, tags: {} };
+  for (const e of LEDGER) { const c = e.r.deref(); if (!c) { LEDGER.delete(e); continue; } if (!(c.width > 0)) continue;
+    const b = c.width * c.height * 4, t = o.tags[e.tag] || (o.tags[e.tag] = { count: 0, bytes: 0 }); t.count++; t.bytes += b; o.count++; o.bytes += b; }
+  return o; }
+/* give a canvas's bitmap back at once (width = height = 0). Only for locals or canvases owned by a cache or a history item, never for anything the document, template, live view, float, clipboard or 3D maps still use */
+export function release(...cs) { for (const c of cs) if (c && ((typeof HTMLCanvasElement !== 'undefined' && c instanceof HTMLCanvasElement) || (typeof OffscreenCanvas !== 'undefined' && c instanceof OffscreenCanvas))) c.width = c.height = 0; }
 export function ctx2d(c) { return c.getContext('2d', { willReadFrequently: false }); }
 // read pixels from a copy, never from the canvas itself: a read-back makes Chromium move that canvas to the slow CPU path
-export function readPixels(src, x = 0, y = 0, w = src.width, h = src.height) { const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(src, x, y, w, h, 0, 0, w, h); return g.getImageData(0, 0, w, h).data; }
-export function cloneCanvas(c) { const n = canvas(c.width, c.height); n.getContext('2d').drawImage(c, 0, 0); return n; }
+export function readPixels(src, x = 0, y = 0, w = src.width, h = src.height) { const c = canvas(w, h, 'tmp'); try { const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(src, x, y, w, h, 0, 0, w, h); return g.getImageData(0, 0, w, h).data; } finally { release(c); } }
+export function cloneCanvas(c, tag = 'misc') { const n = canvas(c.width, c.height, tag); n.getContext('2d').drawImage(c, 0, 0); return n; }
 export function loadImage(src) { return new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('Görsel yüklenemedi: ' + String(src).slice(0, 80))); i.src = src; }); }
 export function fileUrl(p) { return 'file:///' + p.replace(/\\/g, '/').split('/').map(encodeURIComponent).join('/').replace(/^([A-Za-z])%3A/, '$1:'); }
 export async function imageFromBytes(buf, mime = 'image/png') { const url = URL.createObjectURL(new Blob([buf], { type: mime })); try { return await loadImage(url); } finally { setTimeout(() => URL.revokeObjectURL(url), 2000); } }
 /* toBlob hands back null when the canvas cannot be encoded (zero size, or out of memory on a weak PC): reject instead of hanging forever */
 export function canvasToPngBytes(c) { return new Promise((res, rej) => c.toBlob(b => b ? b.arrayBuffer().then(res, rej) : rej(new Error('PNG oluşturulamadı.')), 'image/png')); }
+export function canvasToPngBlob(c) { return new Promise((res, rej) => c.toBlob(b => b ? res(b) : rej(new Error('PNG oluşturulamadı.')), 'image/png')); }
+/* a Blob as base64 without the "data:...;base64," prefix (the browser encodes it natively) */
+export function blobToB64(blob) { return new Promise((res, rej) => { const r = new FileReader(); r.onload = () => { const s = String(r.result || ''), i = s.indexOf(','); res(i >= 0 ? s.slice(i + 1) : ''); }; r.onerror = () => rej(r.error); r.readAsDataURL(blob); }); }
 export function mimeOf(p) { const e = p.toLowerCase().split('.').pop(); return { jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif', bmp: 'image/bmp', png: 'image/png' }[e] || 'image/png'; }
 
 // colours

@@ -6,3 +6,5 @@ selftest/
 dist-*/
 # templates from other games' models stay local (not published) until cleared
 assets/guns/cb_*/
+# written by tools/i18n-extract.mjs while translations are missing
+app/renderer/i18n/missing.json

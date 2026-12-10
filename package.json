@@ -1,7 +1,7 @@
 {
   "name": "iris-skin-studio",
   "productName": "Iris",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "Iris: Kontra silah ve bıçak skinleri için Photoshop benzeri çizim uygulaması: katmanlar, fırçalar, fotoğraflar, tüm silah şablonları ve canlı 3D önizleme.",
   "main": "app/main.js",
   "author": "Iris",
@@ -12,6 +12,8 @@
     "test": "node tools/check-src.mjs && electron . --selftest",
     "perf": "node tools/perf-run.mjs",
     "gold": "node tools/gold-run.mjs",
+    "mem": "node tools/mem-run.mjs",
+    "fuzz": "electron . --selftest=fuzztest",
     "templates": "node tools/make-templates.mjs",
     "check-assets": "node tools/check-assets.mjs --quiet",
     "dist": "node tools/dist.mjs",

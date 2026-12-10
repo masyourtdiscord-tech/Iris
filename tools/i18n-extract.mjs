@@ -11,6 +11,7 @@ const TR = /[çğıöşüÇĞİÖŞÜ]/, out = new Set();
 const NO = new Set(['Backspace', 'Delete', 'Down', 'Up', 'Left', 'Right', 'Enter', 'Escape', 'Space', 'Control', 'Meta', 'Tab', 'Consolas', 'Tahoma', 'Verdana', 'Trebuchet MS', 'ColorMap', 'MetalnessMap', 'RoughnessMap', 'NormalMap', 'WebP', 'Arial', 'Impact', 'Georgia', 'Segoe UI', 'Türkçe', 'English', 'Русский', 'Deutsch', 'Dil / Language', 'Iris', 'Iris Skin Studio', 'Kontra Skin Studio']);
 const keep = (s) => {
   s = s.trim(); if (s.length < 2 || !/[A-Za-zçğıöşüÇĞİÖŞÜ]/.test(s)) return false;
+  if (/^(\\|\*\))/.test(s)) return false;                                                   // Windows performance-counter paths (main.js)
   if (/^(source|destination|color-|soft-|hard-|lighter|multiply|screen|overlay|darken|lighten|difference|exclusion|hue|saturation|luminosity|image\/|data:|file:|blob:|rgba?\(|#[0-9a-f]{3,8}$|\.\/|\.\.\/|https?:)/i.test(s)) return false;
   if (/^[\w$.-]+$/.test(s) && !TR.test(s) && !/^[A-ZÇĞİÖŞÜ]/.test(s)) return false;           // identifiers, keys
   if (/[{};]|=>|\bpx\b.*:|var\(--|^[.#\[][\w-]/.test(s.replace(/\{\d+\}/g, '')) && !TR.test(s)) return false;   // css / code

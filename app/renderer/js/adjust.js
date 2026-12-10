@@ -1,20 +1,22 @@
 // Image adjustments and filters with live preview, plus the layer style / material / brush / fill dialogs and the help.
 import { HELP } from './help.js';
 import { currentLang } from './i18n.js';
-import { canvas, dialog, h, clamp, hex2rgb, toast } from './util.js';
+import { canvas, release, dialog, h, clamp, hex2rgb, toast } from './util.js';
 import { beginPixels, endPixels } from './history.js';
 import { MATERIALS, descendantIds } from './doc.js';
 import { adjPixels } from './adjcore.js';
 
-// apply fn(srcCanvas) -> canvas to the active layer, only inside the selection
+// apply fn(srcCanvas) -> canvas to the active layer, only inside the selection. The result is always a new canvas that only the caller
+// holds (the preview in S.live, or a copy drawn into the layer): runAdjust releases it once it is drawn or replaced.
+// With a selection the filter output and the masked copy are temporaries of this function and are released here.
 function processed(layer, sel, fn) {
   const W = layer.canvas.width, H = layer.canvas.height; const out = fn(layer.canvas);
-  if (!sel) return out; const r = canvas(W, H), g = r.getContext('2d'); g.drawImage(layer.canvas, 0, 0); g.globalCompositeOperation = 'destination-out'; g.drawImage(sel, 0, 0);
-  const t = canvas(W, H), tg = t.getContext('2d'); tg.drawImage(out, 0, 0); tg.globalCompositeOperation = 'destination-in'; tg.drawImage(sel, 0, 0);
-  g.globalCompositeOperation = 'source-over'; g.drawImage(t, 0, 0); return r;
+  if (!sel) return out; const r = canvas(W, H, 'tmp'), g = r.getContext('2d'); g.drawImage(layer.canvas, 0, 0); g.globalCompositeOperation = 'destination-out'; g.drawImage(sel, 0, 0);
+  const t = canvas(W, H, 'tmp'), tg = t.getContext('2d'); tg.drawImage(out, 0, 0); tg.globalCompositeOperation = 'destination-in'; tg.drawImage(sel, 0, 0);
+  g.globalCompositeOperation = 'source-over'; g.drawImage(t, 0, 0); release(t); if (out !== layer.canvas) release(out); return r;
 }
-const viaFilter = (f) => (src) => { const c = canvas(src.width, src.height), g = c.getContext('2d'); g.filter = f; g.drawImage(src, 0, 0); return c; };
-function viaPixels(fn) { return (src) => { const W = src.width, H = src.height, c = canvas(W, H), g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(src, 0, 0); const id = g.getImageData(0, 0, W, H); fn(id.data, W, H); g.putImageData(id, 0, 0); return c; }; }
+const viaFilter = (f) => (src) => { const c = canvas(src.width, src.height, 'tmp'), g = c.getContext('2d'); g.filter = f; g.drawImage(src, 0, 0); return c; };
+function viaPixels(fn) { return (src) => { const W = src.width, H = src.height, c = canvas(W, H, 'tmp'), g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(src, 0, 0); const id = g.getImageData(0, 0, W, H); fn(id.data, W, H); g.putImageData(id, 0, 0); return c; }; }
 // Hafif documents are half size (S.doc.res 0.5): a default that is a pixel size follows the document, so it covers the same part of the weapon.
 // Only the initial value of a dialog changes; a value the user enters or a value stored in a layer is never scaled.
 const docRes = (S) => (S && S.doc && S.doc.res) || 1;
@@ -40,25 +42,25 @@ const ADJ = {
     fn: (v) => { const [r, g, b] = hex2rgb(v.c); return viaPixels(d => { for (let i = 0; i < d.length; i += 4) { const l = (d[i] * 0.3 + d[i + 1] * 0.59 + d[i + 2] * 0.11) / 255, k = v.a / 100; const tr = l < 0.5 ? 2 * l * r : 255 - 2 * (1 - l) * (255 - r), tg = l < 0.5 ? 2 * l * g : 255 - 2 * (1 - l) * (255 - g), tb = l < 0.5 ? 2 * l * b : 255 - 2 * (1 - l) * (255 - b); d[i] += (tr - d[i]) * k; d[i + 1] += (tg - d[i + 1]) * k; d[i + 2] += (tb - d[i + 2]) * k; } }); } },
   blur: { title: 'Gauss Bulanıklığı', fields: [{ key: 'r', label: 'Yarıçap (px)', type: 'range', min: 0, max: 100, step: 0.5, value: 4, px: true }], fn: (v) => viaFilter(`blur(${v.r}px)`) },
   sharpen: { title: 'Keskinleştir', fields: [{ key: 'a', label: 'Miktar', type: 'range', min: 0, max: 300, value: 80 }, { key: 'r', label: 'Yarıçap (px)', type: 'range', min: 0.5, max: 10, step: 0.5, value: 1.5, px: true }],
-    fn: (v) => (src) => { const W = src.width, H = src.height, bl = canvas(W, H), bg = bl.getContext('2d', { willReadFrequently: true }); bg.filter = `blur(${v.r}px)`; bg.drawImage(src, 0, 0); const B = bg.getImageData(0, 0, W, H).data; const c = canvas(W, H), g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(src, 0, 0); const id = g.getImageData(0, 0, W, H), d = id.data, k = v.a / 100; for (let i = 0; i < d.length; i += 4) { d[i] += (d[i] - B[i]) * k; d[i + 1] += (d[i + 1] - B[i + 1]) * k; d[i + 2] += (d[i + 2] - B[i + 2]) * k; } g.putImageData(id, 0, 0); return c; } },
+    fn: (v) => (src) => { const W = src.width, H = src.height, bl = canvas(W, H, 'tmp'), bg = bl.getContext('2d', { willReadFrequently: true }); bg.filter = `blur(${v.r}px)`; bg.drawImage(src, 0, 0); const B = bg.getImageData(0, 0, W, H).data; release(bl); const c = canvas(W, H, 'tmp'), g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(src, 0, 0); const id = g.getImageData(0, 0, W, H), d = id.data, k = v.a / 100; for (let i = 0; i < d.length; i += 4) { d[i] += (d[i] - B[i]) * k; d[i + 1] += (d[i + 1] - B[i + 1]) * k; d[i + 2] += (d[i + 2] - B[i + 2]) * k; } g.putImageData(id, 0, 0); return c; } },
   noise: { title: 'Gürültü Ekle', fields: [{ key: 'a', label: 'Miktar', type: 'range', min: 0, max: 100, value: 12 }, { key: 'mono', label: 'Tek renkli', type: 'check', value: true }],
     fn: (v) => viaPixels(d => { let s = 7; const r = () => { s = (s * 16807) % 2147483647; return s / 2147483647 - 0.5; }; for (let i = 0; i < d.length; i += 4) { if (!d[i + 3]) continue; const n = r() * v.a * 2.55; d[i] += n; d[i + 1] += v.mono ? n : r() * v.a * 2.55; d[i + 2] += v.mono ? n : r() * v.a * 2.55; } }) },
   emboss: { title: 'Kabartma', instant: true, fn: () => viaPixels((d, W, H) => { const s = new Uint8ClampedArray(d); for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) { const i = (y * W + x) * 4; for (let c = 0; c < 3; c++) d[i + c] = 128 + (s[i + c] - s[i - W * 4 - 4 + c]) * 2; } }) },
   pixelate: { title: 'Pikselleştir', fields: [{ key: 's', label: 'Hücre boyutu (px)', type: 'range', min: 2, max: 200, value: 16, px: true }],
-    fn: (v) => (src) => { const W = src.width, H = src.height, sm = canvas(Math.max(1, Math.round(W / v.s)), Math.max(1, Math.round(H / v.s))); sm.getContext('2d').drawImage(src, 0, 0, sm.width, sm.height); const c = canvas(W, H), g = c.getContext('2d'); g.imageSmoothingEnabled = false; g.drawImage(sm, 0, 0, W, H); return c; } },
+    fn: (v) => (src) => { const W = src.width, H = src.height, sm = canvas(Math.max(1, Math.round(W / v.s)), Math.max(1, Math.round(H / v.s)), 'tmp'); sm.getContext('2d').drawImage(src, 0, 0, sm.width, sm.height); const c = canvas(W, H, 'tmp'), g = c.getContext('2d'); g.imageSmoothingEnabled = false; g.drawImage(sm, 0, 0, W, H); release(sm); return c; } },
 };
 // more filters (GPU where possible, CPU otherwise)
 let nseed = 1; const nrand = () => { nseed = (nseed * 16807) % 2147483647; return nseed / 2147483647; };
 function valueNoise(W, H, cell, seed) { const gw = Math.ceil(W / cell) + 2, gh = Math.ceil(H / cell) + 2, g = new Float32Array(gw * gh); nseed = seed; for (let i = 0; i < g.length; i++) g[i] = nrand();
   const out = new Float32Array(W * H); for (let y = 0; y < H; y++) { const fy = y / cell, iy = fy | 0, ty = fy - iy, sy = ty * ty * (3 - 2 * ty); for (let x = 0; x < W; x++) { const fx = x / cell, ix = fx | 0, tx = fx - ix, sx = tx * tx * (3 - 2 * tx); const a = g[iy * gw + ix], b = g[iy * gw + ix + 1], c = g[(iy + 1) * gw + ix], d = g[(iy + 1) * gw + ix + 1]; out[y * W + x] = a + (b - a) * sx + (c - a) * sy + (a - b - c + d) * sx * sy; } } return out; }
-function linesBlur(S, r) { const d = S.doc, t = d.tpl[d.side], c = canvas(d.W, d.H), g = c.getContext('2d', { willReadFrequently: true }); g.filter = `blur(${Math.max(0.5, r)}px)`; g.drawImage(t.lines, 0, 0); g.filter = 'none'; return g.getImageData(0, 0, d.W, d.H).data; }
+function linesBlur(S, r) { const d = S.doc, t = d.tpl[d.side], c = canvas(d.W, d.H, 'tmp'), g = c.getContext('2d', { willReadFrequently: true }); g.filter = `blur(${Math.max(0.5, r)}px)`; g.drawImage(t.lines, 0, 0); g.filter = 'none'; const data = g.getImageData(0, 0, d.W, d.H).data; release(c); return data; }
 Object.assign(ADJ, {
   posterize: { title: 'Posterleştir', fields: [{ key: 'n', label: 'Düzey', type: 'range', min: 2, max: 32, value: 5 }], fn: (v) => viaPixels(d => adjPixels('posterize', v, d)) },
   threshold: { title: 'Eşik', fields: [{ key: 't', label: 'Eşik düzeyi', type: 'range', min: 1, max: 254, value: 128 }], fn: (v) => viaPixels(d => { for (let i = 0; i < d.length; i += 4) { const l = d[i] * 0.3 + d[i + 1] * 0.59 + d[i + 2] * 0.11; d[i] = d[i + 1] = d[i + 2] = l >= v.t ? 255 : 0; } }) },
   motion: { title: 'Hareket Bulanıklığı', fields: [{ key: 'a', label: 'Açı', type: 'range', min: 0, max: 180, value: 0 }, { key: 'd', label: 'Uzaklık (px)', type: 'range', min: 1, max: 300, value: 40, px: true }],
-    fn: (v) => (src) => { const c = canvas(src.width, src.height), g = c.getContext('2d'), n = Math.min(48, Math.max(6, Math.round(v.d / 3))), a = v.a * Math.PI / 180; g.globalCompositeOperation = 'lighter'; g.globalAlpha = 1 / n; for (let k = 0; k < n; k++) { const t = (k / (n - 1) - 0.5) * v.d; g.drawImage(src, Math.cos(a) * t, -Math.sin(a) * t); } return c; } },
+    fn: (v) => (src) => { const c = canvas(src.width, src.height, 'tmp'), g = c.getContext('2d'), n = Math.min(48, Math.max(6, Math.round(v.d / 3))), a = v.a * Math.PI / 180; g.globalCompositeOperation = 'lighter'; g.globalAlpha = 1 / n; for (let k = 0; k < n; k++) { const t = (k / (n - 1) - 0.5) * v.d; g.drawImage(src, Math.cos(a) * t, -Math.sin(a) * t); } return c; } },
   wave: { title: 'Dalga', fields: [{ key: 'amp', label: 'Genlik (px)', type: 'range', min: 1, max: 200, value: 20, px: true }, { key: 'len', label: 'Dalga boyu (px)', type: 'range', min: 10, max: 2000, value: 240, px: true }, { key: 'dir', label: 'Yön', type: 'select', value: 'h', options: [['h', 'Yatay kayma'], ['v', 'Dikey kayma']] }],
-    fn: (v) => (src) => { const W = src.width, H = src.height, c = canvas(W, H), g = c.getContext('2d'); if (v.dir === 'h') for (let y = 0; y < H; y += 2) g.drawImage(src, 0, y, W, 2, Math.sin(y / v.len * Math.PI * 2) * v.amp, y, W, 2); else for (let x = 0; x < W; x += 2) g.drawImage(src, x, 0, 2, H, x, Math.sin(x / v.len * Math.PI * 2) * v.amp, 2, H); return c; } },
+    fn: (v) => (src) => { const W = src.width, H = src.height, c = canvas(W, H, 'tmp'), g = c.getContext('2d'); if (v.dir === 'h') for (let y = 0; y < H; y += 2) g.drawImage(src, 0, y, W, 2, Math.sin(y / v.len * Math.PI * 2) * v.amp, y, W, 2); else for (let x = 0; x < W; x += 2) g.drawImage(src, x, 0, 2, H, x, Math.sin(x / v.len * Math.PI * 2) * v.amp, 2, H); return c; } },
   edges: { title: 'Kenar Bul', instant: true, fn: () => viaPixels((d, W, H) => { const s = new Uint8ClampedArray(d); const L = (i) => s[i] * 0.3 + s[i + 1] * 0.59 + s[i + 2] * 0.11;
     for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) { const i = (y * W + x) * 4, r = W * 4; const gx = -L(i - r - 4) - 2 * L(i - 4) - L(i + r - 4) + L(i - r + 4) + 2 * L(i + 4) + L(i + r + 4), gy = -L(i - r - 4) - 2 * L(i - r) - L(i - r + 4) + L(i + r - 4) + 2 * L(i + r) + L(i + r + 4); const m = 255 - Math.min(255, Math.hypot(gx, gy)); d[i] = d[i + 1] = d[i + 2] = m; } }) },
   glitch: { title: 'Glitch', fields: [{ key: 'shift', label: 'Renk kayması (px)', type: 'range', min: 0, max: 80, value: 12, px: true }, { key: 'slices', label: 'Dilim sayısı', type: 'range', min: 0, max: 80, value: 18 }, { key: 'off', label: 'Dilim kayması (px)', type: 'range', min: 0, max: 400, value: 90, px: true }, { key: 'seed', label: 'Rastgelelik', type: 'range', min: 1, max: 99, value: 7 }],
@@ -74,13 +76,14 @@ Object.assign(ADJ, {
 export async function runAdjust(S, key) {
   const A = ADJ[key], L = S.doc.layer; if (!L) return; if ((L.kind || 'pixel') !== 'pixel') { toast('Ayarlamalar boya katmanlarında çalışır; tüm görüntü için Katman → Yeni Ayarlama Katmanı kullan.'); return; } if (A.gunOnly && S.doc.meta.custom) { toast('Bu efekt silah şablonu gerektirir.'); return; } if (L.locked) { toast('Katman kilitli.'); return; } if (L.text) { toast('Metin katmanı: önce sağ tık → Rasterleştir.'); return; }
   const sel = S.doc.face.sel; memo.clear();
-  if (A.instant) { const tok = beginPixels(L); const out = processed(L, sel, A.fn({}, S)); L.ctx.clearRect(0, 0, out.width, out.height); L.ctx.drawImage(out, 0, 0); L.touch(); S.commit(endPixels(tok, A.title)); return; }
-  let timer = null, last = null, lastKey = null; const preview = (v) => { clearTimeout(timer); timer = setTimeout(() => { const key = JSON.stringify(v); last = processed(L, sel, A.fn(v, S)); lastKey = key; S.live = { layer: L, canvas: last }; S.view.redraw(); }, 90); };
+  if (A.instant) { const tok = beginPixels(L); const out = processed(L, sel, A.fn({}, S)); L.ctx.clearRect(0, 0, out.width, out.height); L.ctx.drawImage(out, 0, 0); release(out); L.touch(); S.commit(endPixels(tok, A.title)); return; }
+  /* each preview is a new canvas that only `last` and S.live hold: the one it replaces is released once S.live points at the new one */
+  let timer = null, last = null, lastKey = null; const preview = (v) => { clearTimeout(timer); timer = setTimeout(() => { const key = JSON.stringify(v), prev = last; last = processed(L, sel, A.fn(v, S)); lastKey = key; S.live = { layer: L, canvas: last }; if (prev !== last) release(prev); S.view.redraw(); }, 90); };
   const v = await dialog({ title: A.title, fields: A.fields.map(f => ({ ...f, value: f.px ? pxDef(f.value, S, f.step || 1, f.min) : f.value })), onChange: preview });
   clearTimeout(timer); S.live = null;
-  if (!v) { memo.clear(); S.view.redraw(); return; }
+  if (!v) { memo.clear(); release(last); S.view.redraw(); return; }
   // the filters are deterministic: when the preview was computed with exactly these values, OK reuses it instead of filtering the whole layer again
-  const out = last && lastKey === JSON.stringify(v) ? last : processed(L, sel, A.fn(v, S)); memo.clear(); const tok = beginPixels(L); L.ctx.clearRect(0, 0, out.width, out.height); L.ctx.drawImage(out, 0, 0); L.touch(); S.commit(endPixels(tok, A.title));
+  const out = last && lastKey === JSON.stringify(v) ? last : processed(L, sel, A.fn(v, S)); memo.clear(); const tok = beginPixels(L); L.ctx.clearRect(0, 0, out.width, out.height); L.ctx.drawImage(out, 0, 0); release(out, last); L.touch(); S.commit(endPixels(tok, A.title));
 }
 
 // ---------- layer style (Photoshop-like: effect list on the left, settings on the right, live) ----------
@@ -208,7 +211,7 @@ export async function fillDialog(S) {
 // ---------- help ----------
 export function helpDialog(kind) {
   if (kind === 'shortcuts') {
-    const rows = [['B', 'Fırça'], ['E', 'Silgi'], ['S', 'Klonlama (Alt+tık kaynak)'], ['G', 'Degrade / Boya kovası (Shift+G değiştirir)'], ['I', 'Damlalık (fırçadayken Alt basılı tut)'], ['V', 'Taşı'], ['M', 'Seçim çerçevesi'], ['L', 'Kement'], ['W', 'Parça seç / Sihirli değnek'], ['T', 'Metin'], ['U', 'Şekil'], ['R', 'Parmak'], ['O', 'Soldurma / Yakma'], ['H / Boşluk', 'El (kaydır)'], ['Z', 'Yakınlaştır'],
+    const rows = [['B', 'Fırça'], ['E', 'Silgi'], ['S', 'Klonlama (Alt+tık kaynak)'], ['G', 'Degrade / Boya kovası (Shift+G değiştirir)'], ['I', 'Damlalık (fırçadayken Alt basılı tut)'], ['V', 'Taşı'], ['M', 'Seçim çerçevesi'], ['L', 'Kement'], ['W', 'Parça seç / Sihirli değnek'], ['T', 'Metin'], ['U', 'Şekil'], ['P', 'Kalem (yol)'], ['R', 'Görünümü Döndür'], ['O', 'Soldurma / Yakma'], ['H / Boşluk', 'El (kaydır)'], ['Z', 'Yakınlaştır'],
       ['[ ]', 'Fırça boyutu küçült / büyüt'], ['Shift + [ ]', 'Sertlik azalt / artır'], ['1…0', 'Opaklık %10…%100'], ['X', 'Ön plan / arka plan değiştir'], ['D', 'Siyah / beyaz'], ['Tab', 'Sol yüz ↔ Sağ yüz'],
       ['Ctrl+Z / Ctrl+Shift+Z', 'Geri al / yinele'], ['Ctrl+T', 'Serbest dönüştür'], ['Ctrl+J', 'Katmanı çoğalt'], ['Ctrl+Shift+N', 'Yeni katman'], ['Ctrl+Shift+E', 'Aşağı birleştir'], ['Ctrl+Alt+G', 'Kırpma maskesi'],
       ['Ctrl+A / Ctrl+D / Ctrl+Shift+I', 'Tümünü seç / seçimi kaldır / ters çevir'], ['Shift / Alt (seçimde)', 'Seçime ekle / çıkar'], ['Ctrl+U', 'Ton / doygunluk'], ['Ctrl+L', 'Düzeyler'], ['Ctrl+I', 'Negatif'], ['Ctrl+0 / Ctrl+1', 'Sığdır / %100'], ['Tekerlek', 'Yakınlaştır'], ['F3', '3D önizleme'], ['Ctrl+S', 'Kaydet'], ['Ctrl+E', 'Dokuları dışa aktar']];

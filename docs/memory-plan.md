@@ -1,5 +1,15 @@
 # Memory plan (next round)
 
+**Status (2026-12-11, release 0.4.1).** Steps 0, 1, 2, 3, 4, 5, 7 and 8 are done and measured (see "Bellek ölçümleri" in the README).
+- Not done: step 6 (tight undo rectangles, cropped selection snapshots), steps 9 and 10 (Phase B) and steps 11 and 12 (Phase C).
+- Differences from the text below:
+  - step 2: the view keeps the below / above composites between strokes in both modes and frees them 5 s after the last live frame; the stroke scratch of the symmetry slot is freed by the idle timer, not after every stroke;
+  - step 4 (d): templates are decoded at full size with createImageBitmap and closed at once (no resized decode);
+  - step 4 (b): partStats still makes one pass inside the silhouette box (it needs each part's centre of mass);
+  - step 7: one map at a time lowers the export peak but makes export slower on weak hardware (about 6.5 s to 10 s without a GPU on the reference document).
+- Measured on the reference document, Hafif mode without a GPU, committed memory of all processes: at rest 1120 -> 836 MB, export peak 1462 -> 946 MB, open peak 1480 -> 1113 MB.
+- Found by the fuzz test and fixed: the closed document stayed alive on the home screen through the layers panel.
+
 Written on 2026-12-10 by a design panel (three independent studies and a judge) after reading the code of that day.
 It is a plan, not a measurement: every number below is an estimate from the code until the measurement harness of step 0 confirms it.
 Reference document: AK-47, 5120 x 1530 px per side, two sides, 10 pixel layers per side (3 with masks), a selection, 25 undo steps, 3D closed.

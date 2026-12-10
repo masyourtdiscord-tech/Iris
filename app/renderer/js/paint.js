@@ -1,5 +1,5 @@
 // Painting engine (stamped dabs into a stroke buffer, Photoshop-style opacity/flow), selection masks and flood fill.
-import { canvas, clamp, hex2rgb, readPixels, rgb2hsv, hsv2rgb, rgb2hex } from './util.js';
+import { canvas, release, clamp, hex2rgb, readPixels, rgb2hsv, hsv2rgb, rgb2hex } from './util.js';
 import { roundTip } from './brushes.js';
 import { pixelsFromBackup, endPixels } from './history.js';
 
@@ -10,7 +10,7 @@ export const rectClip = (r, W, H) => { const x = Math.max(0, Math.floor(r.x)), y
 // ---------- stroke engine ----------
 const tipCache = new Map();
 function tipFor(brush) { if (brush.kind === 'image') return brush.tip; const k = 'r' + Math.round((brush.hardness ?? 1) * 100); let t = tipCache.get(k); if (!t) { t = roundTip(brush.hardness ?? 1); tipCache.set(k, t); } return t; }
-function tinted(tip, color) { const c = canvas(tip.width, tip.height), g = c.getContext('2d'); g.drawImage(tip, 0, 0); g.globalCompositeOperation = 'source-in'; g.fillStyle = color; g.fillRect(0, 0, c.width, c.height); return c; }
+function tinted(tip, color) { const c = canvas(tip.width, tip.height, 'scratch'), g = c.getContext('2d'); g.drawImage(tip, 0, 0); g.globalCompositeOperation = 'source-in'; g.fillStyle = color; g.fillRect(0, 0, c.width, c.height); return c; }
 // the last stroke's tinted tip: consecutive strokes with the same tip and colour reuse it instead of allocating a new canvas
 let lastTint = null;
 function tintedCached(tip, color) { if (!lastTint || lastTint.tip !== tip || lastTint.color !== color) lastTint = { tip, color, c: tinted(tip, color) }; return lastTint.c; }
@@ -32,7 +32,7 @@ export class Stroke {
     const b = o.brush; this.colorDyn = !!(b.hueJitter || b.satJitter || b.briJitter || b.fgbgJitter) && (o.mode === 'paint');
     // brush texture: a pattern whose dark areas take paint away (depth 0..1); built once per stroke
     // texScale % is relative to the full-size texture, so the tile is drawn at doc.res (0.5 in Hafif mode) in document pixels
-    if (o.texTile && b.texDepth > 0) { const t = o.texTile, c = canvas(t.width, t.height), g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(t, 0, 0); const id = g.getImageData(0, 0, c.width, c.height), d = id.data;
+    if (o.texTile && b.texDepth > 0) { const t = o.texTile, c = canvas(t.width, t.height, 'scratch'), g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(t, 0, 0); const id = g.getImageData(0, 0, c.width, c.height), d = id.data;
       for (let i = 0; i < d.length; i += 4) { const l = (d[i] * 0.3 + d[i + 1] * 0.59 + d[i + 2] * 0.11) / 255; d[i] = d[i + 1] = d[i + 2] = 0; d[i + 3] = 255 * b.texDepth * (1 - l); } g.putImageData(id, 0, 0); this.texAlpha = c; this.texScale = (b.texScale || 100) / 100 * (o.doc.res || 1); }
   }
   // per-dab colour for colour dynamics (quantised so the tinted tips can be reused)
@@ -41,9 +41,11 @@ export class Stroke {
     let [hh, ss, vv] = rgb2hsv(r, g, bl); hh = (hh + (this.rnd() - 0.5) * 360 * (b.hueJitter || 0) + 360) % 360; ss = clamp(ss + (this.rnd() - 0.5) * 2 * (b.satJitter || 0)); vv = clamp(vv + (this.rnd() - 0.5) * 2 * (b.briJitter || 0));
     const q = (x, n) => Math.round(x * n) / n; const key = q(hh / 360, 48) + '|' + q(ss, 16) + '|' + q(vv, 16); let t = this.tints.get(key);
     if (!t) { if (this.tints.size > Math.max(8, Math.min(160, (32e6 / (this.tip.width * this.tip.height * 4)) | 0))) this.tints.clear(); t = tinted(this.tip, rgb2hex(...hsv2rgb(q(hh / 360, 48) * 360 % 360, q(ss, 16), q(vv, 16)))); this.tints.set(key, t); } return t; }
-  static shared(k, W, H) { Stroke._c = Stroke._c || {}; let c = Stroke._c[k]; if (!c || c.width !== W || c.height !== H) { c = canvas(W, H); Stroke._c[k] = c; } return c; }
+  static shared(k, W, H) { Stroke._c = Stroke._c || {}; let c = Stroke._c[k]; if (!c || c.width !== W || c.height !== H) { c = canvas(W, H, 'scratch'); Stroke._c[k] = c; } return c; }
   // frees every shared scratch canvas (width 0 releases the pixel memory at once); only call it when no stroke, float or fill is in progress
   static release() { for (const c of Object.values(Stroke._c || {})) { c.width = 0; c.height = 0; } Stroke._c = {}; }
+  // frees and forgets only the named shared canvases (keys as given to Stroke.shared); unknown keys are ignored. The caller must know nothing still draws from them
+  static releaseKeys(...keys) { const m = Stroke._c; if (!m) return; for (const k of keys) { const c = m[k]; if (!c) continue; delete m[k]; release(c); } }
   rnd() { this.seed = (this.seed * 16807) % 2147483647; return (this.seed - 1) / 2147483646; }
   get liveLayer() { return { layer: this.layer, canvas: this.live }; }
   add(x, y, p = 1) {
@@ -107,33 +109,43 @@ export class Stroke {
     lg.restore();
   }
   applyMaskRegion(r) { // smudge respects the selection: outside it, restore the backup
-    const lg = this.live.getContext('2d'), t = Stroke.shared('mreg', this.W, this.H), tg = t.getContext('2d');
+    const lg = this.live.getContext('2d'), t = Stroke.shared('mreg' + this.sl, this.W, this.H), tg = t.getContext('2d');
     // live = live inside the mask + backup outside it
     tg.save(); tg.beginPath(); tg.rect(r.x, r.y, r.w, r.h); tg.clip(); tg.clearRect(r.x, r.y, r.w, r.h); tg.drawImage(this.backup, 0, 0); tg.globalCompositeOperation = 'destination-out'; tg.drawImage(this.mask, 0, 0); tg.restore();
     lg.save(); lg.beginPath(); lg.rect(r.x, r.y, r.w, r.h); lg.clip(); lg.globalCompositeOperation = 'destination-in'; lg.drawImage(this.mask, 0, 0); lg.globalCompositeOperation = 'source-over'; lg.drawImage(t, 0, 0); lg.restore();
   }
   // write the result into the layer and return a history item
   end(label) {
-    this.flush(); if (!this.total) return null; const r = rectClip(this.total, this.W, this.H); if (!r) return null;
-    const tok = pixelsFromBackup(this.layer, this.backup, r);
-    const g = this.layer.ctx; g.save(); g.clearRect(r.x, r.y, r.w, r.h); g.drawImage(this.live, r.x, r.y, r.w, r.h, r.x, r.y, r.w, r.h); g.restore(); this.layer.touch();
-    return endPixels(tok, label);
+    this.flush(); const r = this.total ? rectClip(this.total, this.W, this.H) : null; let item = null;
+    if (r) { const tok = pixelsFromBackup(this.layer, this.backup, r);
+      const g = this.layer.ctx; g.save(); g.clearRect(r.x, r.y, r.w, r.h); g.drawImage(this.live, r.x, r.y, r.w, r.h, r.x, r.y, r.w, r.h); g.restore(); this.layer.touch();
+      item = endPixels(tok, label); }
+    /* the mask / texture scratch is dead after the last flush (nothing outside the stroke reads it). Slot '2' (live face symmetry: buf2, live2, mreg2) is kept:
+       releasing it here would make every stroke of a symmetry session allocate and clear document-size canvases again; Stroke.release() (the idle path) frees it */
+    if (!this.sl) Stroke.releaseKeys('mreg');
+    return item;
   }
 }
 const lerpN = (a, b, t) => a + (b - a) * t;
 
 // ---------- selection masks ----------
-export function newMask(W, H) { return canvas(W, H); }
+export function newMask(W, H) { return canvas(W, H, 'sel'); }
 // combine a new shape mask into the face selection. op: new | add | sub | int
+/* face.sel is immutable (history holds selection canvases by reference): the result is always a canvas that has never been a selection, assigned to face.sel.
+   shapeMask must be a fresh canvas the caller hands over (it becomes the selection for new / add / int); the old selection is only read and never released */
 export function combineSel(face, shapeMask, op, W, H) {
   // an empty shape (a lasso along a straight line) gives no selection, not an empty one that would silently block all painting
   if (op === 'new' || !face.sel) { if (op === 'sub') return; if (op === 'int' && !face.sel) return; face.sel = isEmptyMask(shapeMask) ? null : shapeMask; face.selRev++; return; }
-  const g = face.sel.getContext('2d'); g.save();
-  g.globalCompositeOperation = op === 'add' ? 'source-over' : op === 'sub' ? 'destination-out' : 'destination-in'; g.drawImage(shapeMask, 0, 0); g.restore(); face.selRev++;
-  if (isEmptyMask(face.sel)) face.sel = null;
+  const old = face.sel; let m;
+  /* add: old source-over shape; int: shape destination-in old (same alpha products as drawing the shape into the old selection); sub: a copy of the old selection minus the shape */
+  /* filter 'none': a context filter left on a mask (a feathered marquee) must not blur the combine a second time */
+  if (op === 'sub') { m = canvas(old.width, old.height, 'sel'); const g = m.getContext('2d'); g.drawImage(old, 0, 0); g.globalCompositeOperation = 'destination-out'; g.drawImage(shapeMask, 0, 0); g.globalCompositeOperation = 'source-over'; }
+  else { m = shapeMask; const g = m.getContext('2d'); g.save(); g.filter = 'none'; g.globalCompositeOperation = op === 'add' ? 'source-over' : 'destination-in'; g.drawImage(old, 0, 0); g.restore(); }
+  face.selRev++;
+  if (isEmptyMask(m)) { face.sel = null; /* the subtract copy is a local of this call and nothing else saw it */ if (m !== shapeMask) release(m); } else face.sel = m;
 }
-export function maskFromPath(W, H, pathFn, feather = 0) { const m = canvas(W, H), g = m.getContext('2d'); if (feather > 0) g.filter = `blur(${feather}px)`; g.fillStyle = '#fff'; g.beginPath(); pathFn(g); g.fill(); return m; }
-export function maskFromAlphaArray(W, H, a) { const m = canvas(W, H), g = m.getContext('2d'), id = g.createImageData(W, H); const d = new Uint32Array(id.data.buffer); for (let i = 0; i < a.length; i++) if (a[i]) d[i] = (a[i] << 24) | 0xffffff; g.putImageData(id, 0, 0); return m; }
+export function maskFromPath(W, H, pathFn, feather = 0) { const m = canvas(W, H, 'sel'), g = m.getContext('2d'); if (feather > 0) g.filter = `blur(${feather}px)`; g.fillStyle = '#fff'; g.beginPath(); pathFn(g); g.fill(); g.filter = 'none'; return m; }
+export function maskFromAlphaArray(W, H, a) { const m = canvas(W, H, 'sel'), g = m.getContext('2d'), id = g.createImageData(W, H); const d = new Uint32Array(id.data.buffer); for (let i = 0; i < a.length; i++) if (a[i]) d[i] = (a[i] << 24) | 0xffffff; g.putImageData(id, 0, 0); return m; }
 // alpha > 8 tested on whole little-endian RGBA words (alpha is the top byte): a > ALPHA8 <=> (a >>> 24) > 8
 const ALPHA8 = 0x08ffffff;
 const words = (d, n) => new Uint32Array(d.buffer, d.byteOffset, n);
@@ -146,20 +158,27 @@ export function maskBBox(mask) { const W = mask.width, H = mask.height; if (!W |
   return { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 }; }
 // stops at the first covered pixel
 export function isEmptyMask(m) { const W = m.width, H = m.height; if (!W || !H) return true; const a = words(readPixels(m), W * H); for (let i = 0; i < a.length; i++) if (a[i] > ALPHA8) return false; return true; }
-export function invertMask(face, W, H) { const m = canvas(W, H), g = m.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, W, H); if (face.sel) { g.globalCompositeOperation = 'destination-out'; g.drawImage(face.sel, 0, 0); } face.sel = m; face.selRev++; }
+export function invertMask(face, W, H) { const m = canvas(W, H, 'sel'), g = m.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, W, H); if (face.sel) { g.globalCompositeOperation = 'destination-out'; g.drawImage(face.sel, 0, 0); } face.sel = m; face.selRev++; }
 // grow (r > 0) or shrink (r < 0) by blurring and thresholding; feather = blur only
 export function morphMask(mask, r, featherOnly = false) {
-  const W = mask.width, H = mask.height; if (featherOnly) { const m = canvas(W, H), g = m.getContext('2d'); g.filter = `blur(${Math.abs(r)}px)`; g.drawImage(mask, 0, 0); return m; }
-  const src = r < 0 ? (() => { const c = canvas(W, H), g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, W, H); g.globalCompositeOperation = 'destination-out'; g.drawImage(mask, 0, 0); return c; })() : mask;
-  const b = canvas(W, H), bg = b.getContext('2d', { willReadFrequently: true }); bg.filter = `blur(${Math.abs(r) / 2}px)`; bg.drawImage(src, 0, 0); bg.filter = 'none';
+  const W = mask.width, H = mask.height; if (featherOnly) { const m = canvas(W, H, 'sel'), g = m.getContext('2d'); g.filter = `blur(${Math.abs(r)}px)`; g.drawImage(mask, 0, 0); g.filter = 'none'; return m; }
+  const src = r < 0 ? (() => { const c = canvas(W, H, 'scratch'), g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, W, H); g.globalCompositeOperation = 'destination-out'; g.drawImage(mask, 0, 0); return c; })() : mask;
+  const b = canvas(W, H, r < 0 ? 'scratch' : 'sel'), bg = b.getContext('2d', { willReadFrequently: true }); bg.filter = `blur(${Math.abs(r) / 2}px)`; bg.drawImage(src, 0, 0); bg.filter = 'none';
   const id = bg.getImageData(0, 0, W, H), d = id.data; for (let i = 3; i < d.length; i += 4) { d[i] = d[i] > 6 ? 255 : 0; d[i - 3] = d[i - 2] = d[i - 1] = 255; } bg.putImageData(id, 0, 0);
-  if (r >= 0) return b; const c = canvas(W, H), g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, W, H); g.globalCompositeOperation = 'destination-out'; g.drawImage(b, 0, 0); return c;
+  if (r >= 0) return b; const c = canvas(W, H, 'sel'), g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, W, H); g.globalCompositeOperation = 'destination-out'; g.drawImage(b, 0, 0);
+  /* shrink: the inverted source and the thresholded copy are locals of this call (src is never the caller's mask when r < 0) */
+  release(src, b); return c;
 }
-// select a gun part from the template id map (all pixels of the same part colour)
+// select a gun part from the template part map (all pixels with the same part index; 0 = outside the weapon)
 export function partMask(tpl, W, H, x, y) {
-  x = Math.floor(x); y = Math.floor(y); if (x < 0 || y < 0 || x >= W || y >= H) return null; const id = tpl && tpl.idData; if (!id) return null; const c = id[y * W + x]; if (!(c >>> 24)) return null;
-  // written straight into the image words (white, alpha 255): same mask as maskFromAlphaArray without the extra W x H array and pass
-  const m = canvas(W, H), g = m.getContext('2d'), im = g.createImageData(W, H), d = new Uint32Array(im.data.buffer), n = Math.min(W * H, id.length); for (let i = 0; i < n; i++) if (id[i] === c) d[i] = 0xffffffff; g.putImageData(im, 0, 0); return m;
+  x = Math.floor(x); y = Math.floor(y); if (x < 0 || y < 0 || x >= W || y >= H) return null; const P = tpl && tpl.part; if (!P) return null; const k = P[y * W + x]; if (!k) return null;
+  /* only the part's bounding box is scanned and written (white, alpha 255) into a box-sized ImageData put at its corner; the rest of the new canvas stays transparent */
+  /* a missing box, or one that does not hold the clicked pixel, falls back to the whole frame */
+  let b = tpl.pbb && tpl.pbb[k]; if (!b || x < b.x || y < b.y || x >= b.x + b.w || y >= b.y + b.h) b = { x: 0, y: 0, w: W, h: H };
+  const x0 = Math.max(0, b.x), y0 = Math.max(0, b.y), bw = Math.min(W, b.x + b.w) - x0, bh = Math.min(H, b.y + b.h) - y0;
+  const m = canvas(W, H, 'sel'), g = m.getContext('2d'), im = g.createImageData(bw, bh), d = new Uint32Array(im.data.buffer);
+  for (let yy = 0; yy < bh; yy++) { const o = (y0 + yy) * W + x0, q = yy * bw; for (let xx = 0; xx < bw; xx++) if (P[o + xx] === k) d[q + xx] = 0xffffffff; }
+  g.putImageData(im, x0, y0); return m;
 }
 // flood fill / magic wand on RGBA data. Returns a Uint8Array alpha (0/255, or soft with antialias)
 export function floodMask(data, W, H, x, y, tol = 32, contiguous = true) {
@@ -184,6 +203,8 @@ export function fillThrough(layer, mask, { color = null, pattern = null, patScal
   if (pattern) { const p = g.createPattern(pattern, 'repeat'); if (patScale !== 1) p.setTransform(new DOMMatrix().scale(patScale)); g.fillStyle = p; } else g.fillStyle = color;
   g.fillRect(0, 0, W, H); if (mask) { g.globalCompositeOperation = 'destination-in'; g.drawImage(mask, 0, 0); g.globalCompositeOperation = 'source-over'; }
   const lg = layer.ctx; lg.save(); lg.globalAlpha = opacity; lg.globalCompositeOperation = layer.lockAlpha ? 'source-atop' : blend; lg.drawImage(t, 0, 0); lg.restore(); layer.touch();
+  /* the fill scratch is read only by the drawImage above */
+  Stroke.releaseKeys('fill');
 }
 // mask-clipped copy of a layer (used for copy / transform of a selection)
 export function cutOut(layer, mask, W, H) { const c = canvas(W, H), g = c.getContext('2d'); g.drawImage(layer.canvas, 0, 0); if (mask) { g.globalCompositeOperation = 'destination-in'; g.drawImage(mask, 0, 0); } return c; }

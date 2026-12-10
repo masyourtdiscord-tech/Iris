@@ -933,5 +933,13 @@
  "🎞 Video": "🎞 Видео",
  "📷 Render": "📷 Рендер",
  "🖌 Boya": "🖌 Рисовать",
- "＋ Yeni boş resim": "＋ Новое пустое изображение"
+ "＋ Yeni boş resim": "＋ Новое пустое изображение",
+ "Bu klasörde \"{0}\" için daha önce dışa aktarılmış dokular var. Üzerine yazılırsa eski dosyalar kaybolur. Devam edilsin mi? (Her skin için ayrı klasör seçmen önerilir.)": "В этой папке уже есть ранее экспортированные текстуры для «{0}». При перезаписи старые файлы будут потеряны. Продолжить? (Рекомендуется отдельная папка для каждого скина.)",
+ "Bu klasörde daha önce dışa aktarılmış dokular var. Üzerine yazılırsa eski dosyalar kaybolur. Devam edilsin mi? (Her skin için ayrı klasör seçmen önerilir.)": "В этой папке уже есть ранее экспортированные текстуры. При перезаписи старые файлы будут потеряны. Продолжить? (Рекомендуется отдельная папка для каждого скина.)",
+ "Klasörde önceki dışa aktarım var": "В папке есть предыдущий экспорт",
+ "Kurtarılamadı: {0} Yedek bir proje dosyası olarak saklandı (Son projeler listesinde).": "Не удалось восстановить: {0} Резервная копия сохранена как файл проекта (в списке «Недавние проекты»).",
+ "Otomatik yedek kalıcı olarak silinsin mi? Silmezsen ayrı bir proje dosyası olarak saklanır (Son projeler listesinde).": "Удалить автоматическую резервную копию навсегда? Если не удалить, она сохранится как отдельный файл проекта (в списке «Недавние проекты»).",
+ "Yedek ayrı bir dosyaya kopyalanamadı; olduğu yerde kalıyor ve bir sonraki açılışta yine sorulur.": "Не удалось скопировать резервную копию в отдельный файл; она остаётся на месте, и при следующем запуске вопрос появится снова.",
+ "Yedek bir proje dosyası olarak saklandı (Son projeler listesinde).": "Резервная копия сохранена как файл проекта (в списке «Недавние проекты»).",
+ "Üzerine yaz": "Перезаписать"
 }

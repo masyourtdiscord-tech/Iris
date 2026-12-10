@@ -2,7 +2,7 @@
 // Every layer carries a material, so the exporter can write the colour, metal/roughness/coat, height and glow maps
 // the Kontra Blender kits read (skin_SOL.png, mtl_SOL.png, yukseklik_SOL.png, isima_SOL.png and the SAG versions).
 import { PERF } from './perf.js';
-import { canvas, cloneCanvas, loadImage, fileUrl, imageFromBytes, canvasToPngBytes, clamp } from './util.js';
+import { canvas, cloneCanvas, loadImage, fileUrl, imageFromBytes, canvasToPngBlob, blobToB64, release, clamp } from './util.js';
 import { adjFilter, adjPixels } from './adjcore.js';
 
 export const BLENDS = [
@@ -29,12 +29,12 @@ let UID = 0;
 export class Layer {
   constructor(name, w, h, kind = 'pixel') {
     this.id = ++UID; this.name = name; this.kind = kind; this.parent = null; this.collapsed = false;
-    this.canvas = kind === 'pixel' ? canvas(w, h) : canvas(1, 1); this.ctx = this.canvas.getContext('2d'); this.w = w; this.h = h;
+    this.canvas = kind === 'pixel' ? canvas(w, h, 'layer') : canvas(1, 1, 'layer'); this.ctx = this.canvas.getContext('2d'); this.w = w; this.h = h;
     this.visible = true; this.opacity = 1; this.blend = 'source-over'; this.locked = false; this.lockAlpha = false; this.clip = false;
     this.material = { type: 'paint', ...MATERIALS.paint }; this.style = {}; this.text = null; this.rev = 0; this.mask = null; this.maskOn = true; this.adj = null;
   }
   touch() { this.rev++; }
-  addMask(fill = true, from = null) { const m = canvas(this.w, this.h), g = m.getContext('2d'); if (from) g.drawImage(from, 0, 0); else if (fill) { g.fillStyle = '#fff'; g.fillRect(0, 0, this.w, this.h); } this.mask = m; this.maskOn = true; this.touch(); return m; }
+  addMask(fill = true, from = null) { const m = canvas(this.w, this.h, 'mask'), g = m.getContext('2d'); if (from) g.drawImage(from, 0, 0); else if (fill) { g.fillStyle = '#fff'; g.fillRect(0, 0, this.w, this.h); } this.mask = m; this.maskOn = true; this.touch(); return m; }
 }
 export const isGroup = (l) => l.kind === 'group', isAdj = (l) => l.kind === 'adj', isPixel = (l) => !l.kind || l.kind === 'pixel';
 export const childrenOf = (layers, pid) => layers.filter(l => (l.parent ?? null) === pid);
@@ -44,6 +44,34 @@ export function depthOf(layers, l) { let d = 0, p = l.parent; while (p != null) 
 export class Face {
   constructor(w, h) { this.layers = []; this.active = 0; this.sel = null; this.selRev = 0; this.w = w; this.h = h; }
   get layer() { return this.layers[this.active]; }
+}
+
+// ---------- templates ----------
+// One template PNG as a W x H canvas tagged 'tpl': decoded with createImageBitmap at its full size (bytes read through the main process;
+// the old Image path is the fallback), drawn exactly as before (same size, same smoothing setting) and closed at once, so no full-size
+// decoded image lingers after loading.
+async function tplCanvas(path, W, H, smooth) {
+  const api = typeof window !== 'undefined' ? window.api : null; let src = null;
+  if (api && api.fs && typeof api.fs.read === 'function' && typeof createImageBitmap === 'function') { try { src = await createImageBitmap(new Blob([await api.fs.read(path)], { type: 'image/png' })); } catch (e) { src = null; } }
+  if (!src) src = await loadImage(fileUrl(path));
+  /* at the image's own size the copy is drawn unfiltered, so it holds exactly the decoded pixels (as the Image used directly before did, whatever filter 'high' would pick) */
+  try { const c = canvas(W, H, 'tpl'), g = c.getContext('2d'); g.imageSmoothingEnabled = smooth && (src.width !== W || src.height !== H); g.imageSmoothingQuality = 'high'; g.drawImage(src, 0, 0, W, H); return c; }
+  finally { if (typeof src.close === 'function') src.close(); }
+}
+// One pass over the part map's colour words (alpha 0 = outside, as before). part: 0 = outside, k >= 1 = part k (Uint8Array, widened to
+// Uint16Array past 255 colours and to Uint32Array past 65535); pal[k]: the colour word of part k (pal[0] = 0); pbb[k]: { x, y, w, h, n }
+// of part k (index 0 unused); bbox: the silhouette's box (null when empty). Runs of equal words are handled at once.
+function partIndex(words, W, H) {
+  let part = new Uint8Array(W * H), cap = 255, gx0 = W, gx1 = -1, gy0 = -1, gy1 = -1; const idx = new Map(), pal = [0], x0 = [0], y0 = [0], x1 = [0], y1 = [0], n = [0];
+  for (let y = 0, i = 0; y < H; y++) { const end = i + W; let x = 0;
+    while (i < end) { const w = words[i]; let j = i + 1; while (j < end && words[j] === w) j++; const len = j - i, xe = x + len - 1;
+      if (w >>> 24) { let k = idx.get(w);
+        if (k === undefined) { k = pal.length; if (k > cap) { const p2 = k > 65535 ? new Uint32Array(W * H) : new Uint16Array(W * H); p2.set(part); part = p2; cap = k > 65535 ? 0xffffffff : 65535; } idx.set(w, k); pal.push(w); x0.push(x); y0.push(y); x1.push(xe); y1.push(y); n.push(0); }
+        part.fill(k, i, j); n[k] += len; if (x < x0[k]) x0[k] = x; if (xe > x1[k]) x1[k] = xe; y1[k] = y;
+        if (gy0 < 0) gy0 = y; gy1 = y; if (x < gx0) gx0 = x; if (xe > gx1) gx1 = xe; }
+      x += len; i = j; } }
+  const pbb = [null]; for (let k = 1; k < pal.length; k++) pbb.push({ x: x0[k], y: y0[k], w: x1[k] - x0[k] + 1, h: y1[k] - y0[k] + 1, n: n[k] });
+  return { part, pal: Uint32Array.from(pal), pbb, bbox: gy0 < 0 ? null : { x: gx0, y: gy0, w: gx1 - gx0 + 1, h: gy1 - gy0 + 1 } };
 }
 
 export class Doc {
@@ -59,25 +87,44 @@ export class Doc {
 
   async loadTemplates() {
     if (this.meta.custom) { this.blankTemplates(); return; }
+    const W = this.W, H = this.H;
     for (const s of ['L', 'R']) {
-      const t = {}; const base = this.gunDir + '/' + this.meta.id + '/';
-      [t.id, t.lines, t.shade] = await Promise.all(['id', 'lines', 'shade'].map(k => loadImage(fileUrl(base + `${k}_${s}.png`))));
-      // below full resolution the template images are kept only as small canvases (the part map without smoothing,
-      // so every pixel keeps an exact part colour); the full-size decoded images are then released
-      if (this.res !== 1) { const sm = (img, smooth) => { const c = canvas(this.W, this.H), g = c.getContext('2d'); g.imageSmoothingEnabled = smooth; g.imageSmoothingQuality = 'high'; g.drawImage(img, 0, 0, this.W, this.H); return c; }; t.id = sm(t.id, false); t.lines = sm(t.lines, true); t.shade = sm(t.shade, true); }
-      const c = canvas(this.W, this.H), g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(t.id, 0, 0, this.W, this.H);
-      t.idData = new Uint32Array(g.getImageData(0, 0, this.W, this.H).data.buffer); c.width = c.height = 0;
-      // gun silhouette as an alpha mask (the part map itself: its alpha is the silhouette, and every user only draws it or
-      // reads its alpha, so no separate W x H copy is kept), and its inverse for dimming the outside
-      if (t.id.width === this.W && t.id.height === this.H) t.mask = t.id; else { const m = canvas(this.W, this.H), mg = m.getContext('2d'); mg.drawImage(t.id, 0, 0, this.W, this.H); t.mask = m; }
-      const inv = canvas(this.W, this.H), ig = inv.getContext('2d'); ig.fillStyle = '#000'; ig.fillRect(0, 0, this.W, this.H); ig.globalCompositeOperation = 'destination-out'; ig.drawImage(t.id, 0, 0, this.W, this.H); t.outside = inv;
+      const base = this.gunDir + '/' + this.meta.id + '/', t = { shade: null };
+      // the part map and the lines as W x H canvases, one decode at a time (the part map without smoothing, so every pixel keeps an
+      // exact part colour); the shade is loaded only when shown (ensureShade)
+      t.id = await tplCanvas(base + `id_${s}.png`, W, H, false); t.lines = await tplCanvas(base + `lines_${s}.png`, W, H, true);
+      // the part map's colour words, read back once from a temporary copy (a read-back would move the template canvas itself to the
+      // slow CPU path), become the part index; the words themselves are not kept
+      const c = canvas(W, H, 'tmp'), g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(t.id, 0, 0, W, H);
+      const words = new Uint32Array(g.getImageData(0, 0, W, H).data.buffer); release(c); Object.assign(t, partIndex(words, W, H));
+      // gun silhouette as an alpha mask: the part map canvas itself (its alpha is the silhouette, and every user only draws it or reads its alpha)
+      t.mask = t.id;
       this.tpl[s] = t;
     }
   }
   // a plain image document (no weapon): empty template layers, the whole canvas counts as "the gun"
+  // (an empty part array: t.part[i] is undefined, so "t.part[i] !== 0" holds for every pixel)
   blankTemplates() {
-    const W = this.W, H = this.H, empty = canvas(1, 1), full = canvas(W, H), fg = full.getContext('2d'); fg.fillStyle = '#fff'; fg.fillRect(0, 0, W, H);
-    const t = { id: empty, lines: empty, shade: empty, outside: empty, mask: full, idData: new Uint32Array(0), blank: true }; this.tpl = { L: t, R: t };
+    const W = this.W, H = this.H, empty = canvas(1, 1, 'tpl'), full = canvas(W, H, 'tpl'), fg = full.getContext('2d'); fg.fillStyle = '#fff'; fg.fillRect(0, 0, W, H);
+    const t = { id: empty, lines: empty, shade: empty, mask: full, part: new Uint8Array(0), pal: new Uint32Array(1), pbb: [null], bbox: null, blank: true }; this.tpl = { L: t, R: t };
+  }
+  // the shade of side s, loaded on first use: resolves with t.shade once it is there (null without a template); safe to call repeatedly,
+  // one load per side at a time. A load overtaken by dropShade() or by a new template set is thrown away when it arrives.
+  ensureShade(s) {
+    const t = this.tpl[s]; if (!t) return Promise.resolve(null); if (t.shade) return Promise.resolve(t.shade);
+    const P = this._shadeLoad || (this._shadeLoad = {}); if (P[s] && P[s].t === t) return P[s].p;
+    const job = { t, p: null };
+    job.p = tplCanvas(this.gunDir + '/' + this.meta.id + `/shade_${s}.png`, this.W, this.H, true).then(c => {
+      /* c is this load's own new canvas: when the load is stale it is freed here, nothing else has seen it */
+      if (P[s] !== job) { release(c); return t.shade; } P[s] = null;
+      if (this.tpl[s] !== t || t.shade || c.width !== t.id.width || c.height !== t.id.height) { release(c); return t.shade; }
+      t.shade = c; return c; }, e => { if (P[s] === job) P[s] = null; throw e; });
+    P[s] = job; return job.p;
+  }
+  // releases the shade canvases of both sides (Hafif, when the option goes off); a load still running is discarded when it arrives
+  dropShade() {
+    if (this._shadeLoad) for (const k of Object.keys(this._shadeLoad)) this._shadeLoad[k] = null;
+    for (const s of ['L', 'R']) { const t = this.tpl[s]; if (!t || t.blank || !t.shade) continue; const c = t.shade; t.shade = null; release(c); }
   }
   // a fresh plain image: background (colour or transparent) + an empty layer, one face only
   initImage(bgColor) {
@@ -101,8 +148,20 @@ export class Doc {
 // ---------- compositing ----------
 // Draws a face's layers onto ctx. `xf` is [scale, ox, oy] (screen) or null (full resolution).
 // live: { layer, canvas } swaps in the canvas being painted. tmp: scratch canvases sized like the target.
-const tmpCache = new Map();
-function tmp(key, w, h) { if (tmpCache.size > 48) tmpCache.clear(); let c = tmpCache.get(key); if (!c || c.width !== w || c.height !== h) { c = canvas(w, h); tmpCache.set(key, c); } const g = c.getContext('2d'); g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'; g.shadowColor = 'transparent'; g.filter = 'none'; g.clearRect(0, 0, w, h); return c; }
+// The cache is keyed by name + '|' + w + 'x' + h (the view, the document and the eyedropper sizes no longer replace each other's
+// canvases) and kept in LRU order: a hand-out moves the entry { c, ep } to the end and stamps it with the current epoch. Nothing is
+// evicted inside tmp(): a canvas handed out during a compose is in use until that compose ends. tmpTrim() runs at the safe points
+// (the start of a top-level composeFace, and releaseScratch()).
+const tmpCache = new Map(); let tmpDepth = 0, tmpEpoch = 0, tmpHanded = false;
+const tmpBytesOf = (c) => c.width * c.height * 4;
+// safe point (no compose running): a new epoch starts if anything was handed out since the last one, then the least recently used
+// entries are released until the cache fits PERF.tmpBytes and 64 entries. Entries handed out in the previous epoch (the working set
+// of the last compose) are kept even over the budget, so a large view does not re-allocate its scratch on every frame
+function tmpTrim() { if (tmpDepth > 0) return; if (tmpHanded) { tmpEpoch++; tmpHanded = false; }
+  const max = PERF.tmpBytes || 192 * 1048576; let bytes = 0; for (const e of tmpCache.values()) bytes += tmpBytesOf(e.c);
+  for (const [key, e] of tmpCache) { if (bytes <= max && tmpCache.size <= 64) break; if (e.ep >= tmpEpoch - 1) break; bytes -= tmpBytesOf(e.c); tmpCache.delete(key); release(e.c); } }
+function tmp(name, w, h) { const key = name + '|' + w + 'x' + h; let e = tmpCache.get(key); if (e) tmpCache.delete(key); if (!e || e.c.width !== w || e.c.height !== h) e = { c: canvas(w, h, 'tmp'), ep: 0 };
+  e.ep = tmpEpoch; tmpHanded = true; tmpCache.set(key, e); const c = e.c, g = c.getContext('2d'); g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'; g.shadowColor = 'transparent'; g.filter = 'none'; g.clearRect(0, 0, w, h); return c; }
 
 // xf[3] true: an export at another size (flattenFace with k != 1), so the scaled draw uses high-quality smoothing
 // (the context's own quality is put back, the tmp canvases are shared with the screen view)
@@ -141,20 +200,23 @@ function styBudget(cur) { const max = (PERF.lightCache ? 48 : 160) * 1048576, by
 function styDraw(g, E) { if (E.sh) { g.save(); g.globalAlpha *= E.shE[0]; g.globalCompositeOperation = E.shE[1]; g.drawImage(E.sh, 0, 0); g.restore(); }
   if (E.gl) { g.save(); g.globalAlpha *= E.glE[0]; g.globalCompositeOperation = E.glE[1]; g.drawImage(E.gl, 0, 0); g.drawImage(E.gl, 0, 0); g.restore(); }
   g.drawImage(E.c, 0, 0); }
-function drawStyled(g, layer, src, xf, W, H, tw, th, key) {
-  const st = layer.style || {}; if (!hasStyle(layer)) { drawLayerImage(g, layer, src, xf, W, H); return; }
-  const sc = xf ? xf[0] : 1, on = (k) => st[k] && st[k].on;
-  const keep = !!xf && !(xf[3] && xf[0] > 1) && tw * th >= 16384 && tw * th <= (PERF.lightCache ? 4e6 : 9e6) && (src === layer.canvas || (!!layer._masked && src === layer._masked.cnv && layer._masked.rev === layer.rev));
+// mk (a mask canvas): src is a function that returns layer.canvas with mk applied; it is called only when no kept entry can be replayed.
+// Such entries are kept like those of the bare layer canvas: their source key is the mask, and layer.rev changes with every mask edit
+function drawStyled(g, layer, src, xf, W, H, tw, th, key, mk = null) {
+  const st = layer.style || {}; if (!hasStyle(layer)) { drawLayerImage(g, layer, typeof src === 'function' ? src() : src, xf, W, H); return; }
+  const sc = xf ? xf[0] : 1, on = (k) => st[k] && st[k].on, sid = mk || src;
+  const keep = !!xf && !(xf[3] && xf[0] > 1) && tw * th >= 16384 && tw * th <= (PERF.lightCache ? 4e6 : 9e6) && (src === layer.canvas || !!mk);
   const vk = keep ? `${xf.join(',')}|${W}x${H}` : '', ck = keep ? `${layer.rev}|${JSON.stringify(st)}` : ''; let rec = keep ? styMap.get(layer) : null;
-  const hit = rec && rec.list.find(e => e.v === vk && e.tw === tw && e.th === th && e.k === ck && e.src === src && e.cnv === layer.canvas);
+  const hit = rec && rec.list.find(e => e.v === vk && e.tw === tw && e.th === th && e.k === ck && e.src === sid && e.cnv === layer.canvas);
   if (hit) { rec.list.splice(rec.list.indexOf(hit), 1); rec.list.unshift(hit); styTouch(rec); styDraw(g, hit); return; }
+  if (typeof src === 'function') src = src();
   // scaled drawing builds an entry (kept, or on scratch canvases) and replays it; full size (xf null) and enlarged exports draw straight onto g as before
-  const spare = [], E = xf && !(xf[3] && xf[0] > 1) ? { v: vk, k: ck, tw, th, src, cnv: layer.canvas, sh: null, shE: null, gl: null, glE: null, c: null } : null;
+  const spare = [], E = xf && !(xf[3] && xf[0] > 1) ? { v: vk, k: ck, tw, th, src: sid, cnv: layer.canvas, sh: null, shE: null, gl: null, glE: null, c: null } : null;
   if (keep) { if (!rec) { rec = { ref: new WeakRef(layer), list: [] }; styMap.set(layer, rec); styTouch(rec, spare); } else styTouch(rec);
     /* replaced: the same view (stale), else the older one of the same target size, else the least recently used */
     const Ls = rec.list, cap = PERF.lightCache ? 1 : 2; let i = Ls.findIndex(e => e.v === vk && e.tw === tw && e.th === th); if (i < 0 && Ls.length >= cap) { i = Ls.findLastIndex(e => e.tw === tw && e.th === th); if (i < 0) i = Ls.length - 1; }
     if (i >= 0) spare.push(...styCanvases(Ls.splice(i, 1)[0])); while (Ls.length >= cap) spare.push(...styCanvases(Ls.pop())); }
-  const out = (k) => { if (!keep) return tmp(key + k, tw, th); const j = spare.findIndex(c => c.width === tw && c.height === th), c = j >= 0 ? spare.splice(j, 1)[0] : canvas(tw, th), og = c.getContext('2d');
+  const out = (k) => { if (!keep) return tmp(key + k, tw, th); const j = spare.findIndex(c => c.width === tw && c.height === th), c = j >= 0 ? spare.splice(j, 1)[0] : canvas(tw, th, 'view'), og = c.getContext('2d');
     og.setTransform(1, 0, 0, 1, 0, 0); og.globalAlpha = 1; og.globalCompositeOperation = 'source-over'; og.shadowColor = 'transparent'; og.filter = 'none'; og.clearRect(0, 0, tw, th); return c; };
   const blurOut = (k, t, r, dx, dy) => { const b = out(k), bg = b.getContext('2d'); bg.filter = `blur(${r}px)`; bg.drawImage(t, dx, dy); bg.filter = 'none'; return b; };
   const shape = tmp(key + '0', tw, th); drawLayerImage(shape.getContext('2d'), layer, src, xf, W, H);
@@ -195,16 +257,20 @@ function drawStyled(g, layer, src, xf, W, H, tw, th, key) {
   for (const c of spare) c.width = c.height = 0;
   if (E) { E.c = C; if (keep) { rec.list.unshift(E); styBudget(E); } styDraw(g, E); } else g.drawImage(C, 0, 0);
 }
-// a pixel layer's content with its mask applied (cached per layer revision while it is not being painted)
-function maskedSrc(ly, src, mOverride = null) {
-  const mask = mOverride || ly.mask; if (!(mask && ly.maskOn)) return src; const cacheable = src === ly.canvas && !mOverride; let c = ly._masked;
-  if (cacheable && c && c.rev === ly.rev && c.cnv.width === src.width && c.cnv.height === src.height) return c.cnv;
-  const cnv = c && c.cnv.width === src.width && c.cnv.height === src.height ? c.cnv : canvas(src.width, src.height), g = cnv.getContext('2d');
-  g.globalCompositeOperation = 'source-over'; g.clearRect(0, 0, cnv.width, cnv.height); g.drawImage(src, 0, 0); g.globalCompositeOperation = 'destination-in'; g.drawImage(mask, 0, 0); g.globalCompositeOperation = 'source-over';
-  ly._masked = { rev: cacheable ? ly.rev : -1, cnv }; return cnv;
+// a pixel layer's content with its mask applied, at full size, in a shared scratch canvas (nothing is kept on the layer).
+// key is drawStyled's key, so nested and clipped layers never share it; the result is used at once by the caller
+function maskedSrc(src, mask, key) {
+  const c = tmp('m' + key, src.width, src.height), g = c.getContext('2d');
+  g.drawImage(src, 0, 0); g.globalCompositeOperation = 'destination-in'; g.drawImage(mask, 0, 0); g.globalCompositeOperation = 'source-over'; return c;
 }
 // adjustment layers read pixels of the stack below them: a dedicated canvas that is allowed to live on the CPU
-const rfCache = {}; function rfCanvas(k, w, h) { let c = rfCache[k]; if (!c || c.width !== w || c.height !== h) { c = canvas(w, h); rfCache[k] = c; } const g = c.getContext('2d', { willReadFrequently: true }); g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, w, h); return c; }
+// (a canvas of another size under the same key is left from an earlier compose, so it is released when it is replaced)
+const rfCache = {}; function rfCanvas(k, w, h) { let c = rfCache[k]; if (!c || c.width !== w || c.height !== h) { if (c) release(c); c = canvas(w, h, 'tmp'); rfCache[k] = c; } const g = c.getContext('2d', { willReadFrequently: true }); g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, w, h); return c; }
+// frees every scratch canvas of tmp() and rfCanvas() (they are made again on the next compose). Only between operations, never during a compose
+export function releaseScratch() { if (tmpDepth > 0) return; for (const e of tmpCache.values()) release(e.c); tmpCache.clear(); tmpHanded = false; for (const k of Object.keys(rfCache)) { release(rfCache[k]); delete rfCache[k]; } }
+// frees the scratch canvases of one size (the enlarged export size: they would not be used again by the view); tmp keys end in '|' + w + 'x' + h
+function releaseScratchOfSize(w, h) { if (tmpDepth > 0) return; const sfx = '|' + w + 'x' + h; for (const [key, e] of [...tmpCache]) if (key.endsWith(sfx)) { tmpCache.delete(key); release(e.c); } for (const key of Object.keys(rfCache)) if (rfCache[key].width === w && rfCache[key].height === h) { release(rfCache[key]); delete rfCache[key]; } }
+export function scratchStats() { const st = (cs) => { let count = 0, bytes = 0; for (const c of cs) if (c.width > 0) { count++; bytes += c.width * c.height * 4; } return { count, bytes }; }; return { tmp: st([...tmpCache.values()].map(e => e.c)), rf: st(Object.values(rfCache)) }; }
 function applyAdjLayer(ctx, acc, ly, xf, W, H, tw, th, depth) {
   const a = ly.adj || {}, f = adjFilter(a.type, a.v || {}); let t;
   if (f) { t = tmp('adj' + depth, tw, th); const tg = t.getContext('2d'); tg.filter = f; tg.drawImage(acc, 0, 0); tg.filter = 'none'; }
@@ -213,13 +279,17 @@ function applyAdjLayer(ctx, acc, ly, xf, W, H, tw, th, depth) {
   ctx.save(); ctx.globalAlpha = ly.opacity; ctx.globalCompositeOperation = 'source-atop'; ctx.drawImage(t, 0, 0); ctx.restore();
 }
 function composeNodes(ctx, acc, L, nodes, W, H, xf, live, tw, th, depth) {
-  const srcOf = (ly) => (live && live.layer === ly ? maskedSrc(ly, live.canvas || ly.canvas, live.mask || null) : maskedSrc(ly, ly.canvas));
   // draws one node (pixel layer with style + mask, or a whole group) onto g at the caller's alpha / blend
   const render = (g, ly, key) => {
     if (isGroup(ly)) { const sub = tmp('grp' + (depth + 1) + key, tw, th); composeNodes(sub.getContext('2d'), sub, L, childrenOf(L, ly.id), W, H, xf, live, tw, th, depth + 1);
       if (ly.mask && ly.maskOn) { const sg = sub.getContext('2d'); sg.globalCompositeOperation = 'destination-in'; drawLayerImage(sg, ly, ly.mask, xf, W, H); sg.globalCompositeOperation = 'source-over'; }
       g.drawImage(sub, 0, 0); return; }
-    drawStyled(g, ly, srcOf(ly), xf, W, H, tw, th, key);
+    const isLive = !!live && live.layer === ly, src = isLive ? live.canvas || ly.canvas : ly.canvas, mo = isLive ? live.mask || null : null, mask = mo || ly.mask;
+    if (!(mask && ly.maskOn)) { drawStyled(g, ly, src, xf, W, H, tw, th, key); return; }
+    /* screen compose (the view and the eyedropper pass [scale, ox, oy]) of an unstyled layer: the layer and its mask are scaled into a
+       target-size scratch, like group masks. Every flatten passes a 4th entry, so exports and 3D maps keep the full-size path and its exact pixels */
+    if (xf && xf.length < 4 && !hasStyle(ly)) { const t = tmp('ms' + key, tw, th), tg = t.getContext('2d'); drawLayerImage(tg, ly, src, xf, W, H); tg.globalCompositeOperation = 'destination-in'; drawLayerImage(tg, ly, mask, xf, W, H); tg.globalCompositeOperation = 'source-over'; g.drawImage(t, 0, 0); return; }
+    drawStyled(g, ly, () => maskedSrc(src, mask, key), xf, W, H, tw, th, key, src === ly.canvas && !mo ? mask : null);
   };
   let i = 0;
   while (i < nodes.length) {
@@ -240,7 +310,11 @@ function composeNodes(ctx, acc, L, nodes, W, H, xf, live, tw, th, depth) {
 }
 // Draws a face (or any {layers}) onto g. Layers form a tree through `parent`; everything is composed in an accumulator
 // so adjustment layers can work on what is below them.
+// The start of a top-level compose (also every flatten) is the safe point of the tmp() budget; tmpDepth marks a compose in progress
 export function composeFace(g, face, W, H, xf, live, tw, th) {
+  if (!tmpDepth) tmpTrim(); tmpDepth++; try { composeFaceBody(g, face, W, H, xf, live, tw, th); } finally { tmpDepth--; }
+}
+function composeFaceBody(g, face, W, H, xf, live, tw, th) {
   const L = face.layers, simple = !(live && live.mask) && L.every(l => isPixel(l) && l.parent == null && !(l.mask && l.maskOn));
   if (simple && !L.some(l => l.clip)) { // fast path: plain stack straight onto g
     for (const ly of L) { if (!ly.visible) continue; g.save(); g.globalAlpha = ly.opacity; g.globalCompositeOperation = ly.blend; drawStyled(g, ly, live && live.layer === ly ? live.canvas : ly.canvas, xf, W, H, tw, th, 'f'); g.restore(); }
@@ -250,26 +324,31 @@ export function composeFace(g, face, W, H, xf, live, tw, th) {
 // full resolution colour of one face (opaque; transparent pixels get `under`)
 // only an enlargement (k > 1: a hafif document written at full size) scales with high-quality smoothing; the reduced 3D maps
 // (k < 1, rebuilt on every 3D refresh) keep the fast default, as before. An enlarged export frees its full-size scratch canvases
-export function flattenFace(doc, s, under = '#5b606a', k = 1, live = null) {
-  const w = Math.max(1, Math.round(doc.W * k)), h = Math.max(1, Math.round(doc.H * k)), c = canvas(w, h), g = c.getContext('2d'); g.fillStyle = under; g.fillRect(0, 0, w, h);
+// out (optional): the canvas to draw into instead of a new one; it is given the size w x h, cleared and set back to the default state
+function freshOut(c, w, h) { if (c.width !== w || c.height !== h) { c.width = w; c.height = h; } const g = c.getContext('2d');
+  if (g.reset) g.reset(); else { g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'; g.shadowColor = 'transparent'; g.shadowBlur = 0; g.filter = 'none'; g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'low'; g.clearRect(0, 0, w, h); } return c; }
+export function flattenFace(doc, s, under = '#5b606a', k = 1, live = null, out = null) {
+  const w = Math.max(1, Math.round(doc.W * k)), h = Math.max(1, Math.round(doc.H * k)), c = out ? freshOut(out, w, h) : canvas(w, h, 'export'), g = c.getContext('2d'); g.fillStyle = under; g.fillRect(0, 0, w, h);
   composeFace(g, doc.faces[s], doc.W, doc.H, k === 1 ? null : [k, 0, 0, k > 1 && !live], live, w, h);
-  if (k > 1) { for (const [key, t] of [...tmpCache]) if (t.width === w && t.height === h) { tmpCache.delete(key); t.width = t.height = 0; } for (const key of Object.keys(rfCache)) if (rfCache[key].width === w && rfCache[key].height === h) { rfCache[key].width = rfCache[key].height = 0; delete rfCache[key]; } }
+  if (k > 1) releaseScratchOfSize(w, h);
   return c;
 }
 // transparent composite of one face; k > 1 composes layer by layer at the enlarged size (hafif image export) and frees its scratch canvases like flattenFace
 export function flattenFaceAlpha(doc, s, k = 1) {
-  const w = Math.max(1, Math.round(doc.W * k)), h = Math.max(1, Math.round(doc.H * k)), c = canvas(w, h); composeFace(c.getContext('2d'), doc.faces[s], doc.W, doc.H, k === 1 ? null : [k, 0, 0, k > 1], null, w, h);
-  if (k > 1) { for (const [key, t] of [...tmpCache]) if (t.width === w && t.height === h) { tmpCache.delete(key); t.width = t.height = 0; } for (const key of Object.keys(rfCache)) if (rfCache[key].width === w && rfCache[key].height === h) { rfCache[key].width = rfCache[key].height = 0; delete rfCache[key]; } }
+  const w = Math.max(1, Math.round(doc.W * k)), h = Math.max(1, Math.round(doc.H * k)), c = canvas(w, h, 'export'); composeFace(c.getContext('2d'), doc.faces[s], doc.W, doc.H, k === 1 ? null : [k, 0, 0, k > 1], null, w, h);
+  if (k > 1) releaseScratchOfSize(w, h);
   return c;
 }
 
-// material maps: each visible layer paints its material where it has pixels (alpha x opacity), bottom to top
-export function materialMaps(doc, s, k = 1) {
+// material maps: each visible layer paints its material where it has pixels (alpha x opacity), bottom to top.
+// materialMap builds one of them (kind 'mtl', 'hei' or 'emi'), into out when given, so an export holds one map at a time
+const MAP_BASE = { mtl: 'rgb(0,140,51)', hei: 'rgb(128,128,128)', emi: '#000' };
+export function materialMaps(doc, s, k = 1) { return { mtl: materialMap(doc, s, k, 'mtl'), hei: materialMap(doc, s, k, 'hei'), emi: materialMap(doc, s, k, 'emi') }; }
+export function materialMap(doc, s, k, kind, out = null) {
+  if (!MAP_BASE[kind]) throw new Error('materialMap: ' + kind);
   const W = Math.max(1, Math.round(doc.W * k)), H = Math.max(1, Math.round(doc.H * k)), face = doc.faces[s];
-  const mtl = canvas(W, H), mg = mtl.getContext('2d'); mg.fillStyle = 'rgb(0,140,51)'; mg.fillRect(0, 0, W, H);
-  const hei = canvas(W, H), hg = hei.getContext('2d'); hg.fillStyle = 'rgb(128,128,128)'; hg.fillRect(0, 0, W, H);
-  const emi = canvas(W, H), eg = emi.getContext('2d'); eg.fillStyle = '#000'; eg.fillRect(0, 0, W, H);
-  const t = canvas(W, H), tg = t.getContext('2d'); if (k > 1) tg.imageSmoothingQuality = 'high';
+  const map = out ? freshOut(out, W, H) : canvas(W, H, 'export'), mg = map.getContext('2d'); mg.fillStyle = MAP_BASE[kind]; mg.fillRect(0, 0, W, H);
+  const t = canvas(W, H, 'tmp'), tg = t.getContext('2d'); if (k > 1) tg.imageSmoothingQuality = 'high';
   // every visible pixel layer in stacking order, with its group opacities and masks; clipped layers keep their base
   // (base false = the base layer is hidden: like composeNodes, the layers clipped to it are not drawn either)
   const flat = []; const walk = (pid, op, masks) => { let base = null; for (const ly of childrenOf(face.layers, pid)) { if (!ly.visible) { if (!ly.clip) base = false; continue; }
@@ -280,28 +359,35 @@ export function materialMaps(doc, s, k = 1) {
   walk(null, 1, []);
   const content = (e) => { tg.globalCompositeOperation = 'source-over'; tg.clearRect(0, 0, W, H); tg.drawImage(e.ly.canvas, 0, 0, W, H); tg.globalCompositeOperation = 'destination-in';
     for (const mk of e.masks) tg.drawImage(mk, 0, 0, W, H); if (e.base) { tg.drawImage(e.base.ly.canvas, 0, 0, W, H); for (const mk of e.base.masks) tg.drawImage(mk, 0, 0, W, H); } tg.globalCompositeOperation = 'source-over'; };
-  // the layer's coverage is rendered once per layer (into t); each map gets a tinted copy of it (in u), the glow map t itself
-  const u = canvas(W, H), ug = u.getContext('2d');
+  // the layer's coverage is rendered per layer (into t); mtl and hei get a tinted copy of it (in u), the glow map t itself
+  const u = kind === 'emi' ? null : canvas(W, H, 'tmp'), ug = u && u.getContext('2d');
   for (const e of flat) {
     const m0 = e.ly.material, m = m0 && m0.metal != null ? m0 : MATERIALS.paint; content(e);
     const paintSolid = (g2, col) => { ug.globalCompositeOperation = 'copy'; ug.drawImage(t, 0, 0); ug.globalCompositeOperation = 'source-in'; ug.fillStyle = col; ug.fillRect(0, 0, W, H); ug.globalCompositeOperation = 'source-over'; g2.save(); g2.globalAlpha = e.op; g2.drawImage(u, 0, 0); g2.restore(); };
-    paintSolid(mg, `rgb(${Math.round(m.metal * 255)},${Math.round(m.rough * 255)},${Math.round(m.coat * 255)})`);
-    const hv = Math.round(128 + clamp(m.height, -1, 1) * 100); paintSolid(hg, `rgb(${hv},${hv},${hv})`);
-    eg.save(); if (m.glow > 0) { eg.globalAlpha = e.op * m.glow; } else { eg.globalAlpha = e.op; eg.globalCompositeOperation = 'destination-out'; } eg.drawImage(t, 0, 0); eg.restore();
+    if (kind === 'mtl') paintSolid(mg, `rgb(${Math.round(m.metal * 255)},${Math.round(m.rough * 255)},${Math.round(m.coat * 255)})`);
+    else if (kind === 'hei') { const hv = Math.round(128 + clamp(m.height, -1, 1) * 100); paintSolid(mg, `rgb(${hv},${hv},${hv})`); }
+    else { mg.save(); if (m.glow > 0) { mg.globalAlpha = e.op * m.glow; } else { mg.globalAlpha = e.op; mg.globalCompositeOperation = 'destination-out'; } mg.drawImage(t, 0, 0); mg.restore(); }
   }
-  t.width = t.height = u.width = u.height = 0;
-  return { mtl, hei, emi };
+  release(t, u);
+  return map;
 }
 
 // ---------- project file (.kskin = gzip JSON with PNG layers) ----------
+// counters for the tests: PNG images encoded by serialize and decoded by deserialize
+export const ioStats = { pngEncodes: 0, pngDecodes: 0 };
 export async function serialize(doc, extra = {}) {
   const faces = {};
   for (const s of ['L', 'R']) { const f = doc.faces[s]; const layers = [];
-    for (const ly of f.layers) {
-      // unchanged layers reuse their last PNG (saves and autosaves only encode what changed)
+    // a copy of the stack: every layer now awaits (base64), and an edit that splices f.layers meanwhile must not skip or repeat a layer
+    for (const ly of [...f.layers]) {
+      // unchanged layers reuse their last PNG, kept as a Blob (saves and autosaves only encode what changed)
       // rev / width are taken before encoding: a stroke made while an autosave is encoding must not be marked as saved
-      if (ly._pngRev !== ly.rev || ly._pngW !== ly.canvas.width) { const rev = ly.rev, cw = ly.canvas.width; ly._png = isPixel(ly) ? bytesToB64(await canvasToPngBytes(ly.canvas)) : null; ly._maskPng = ly.mask ? bytesToB64(await canvasToPngBytes(ly.mask)) : null; ly._pngRev = rev; ly._pngW = cw; }
-      const png = ly._png, mask = ly._maskPng;
+      let pb = ly._pngBlob, mb = ly._maskBlob;
+      if (ly._pngRev !== ly.rev || ly._pngW !== ly.canvas.width) { const rev = ly.rev, cw = ly.canvas.width; pb = isPixel(ly) ? await canvasToPngBlob(ly.canvas) : null; if (pb) ioStats.pngEncodes++;
+        mb = ly.mask ? await canvasToPngBlob(ly.mask) : null; if (mb) ioStats.pngEncodes++; ly._pngBlob = pb; ly._maskBlob = mb; ly._pngRev = rev; ly._pngW = cw; }
+      // the base64 text exists only while this JSON is built; both Blobs were taken together above, so a cache change during
+      // the conversion (another save, or the layer leaving the document) cannot mix two versions or drop the mask
+      const png = pb ? await blobToB64(pb) : null, mask = mb ? await blobToB64(mb) : null;
       layers.push({ id: ly.id, parent: ly.parent, kind: ly.kind || 'pixel', collapsed: ly.collapsed, name: ly.name, ownName: ly.ownName || undefined, visible: ly.visible, opacity: ly.opacity, blend: ly.blend, locked: ly.locked, lockAlpha: ly.lockAlpha, clip: ly.clip, material: ly.material, style: ly.style, text: ly.text, adj: ly.adj, mask, maskOn: ly.maskOn, png }); }
     faces[s] = { active: f.active, layers }; }
   return JSON.stringify({ app: 'kontra-skin-studio', version: 1, gun: doc.meta.id, meta: doc.meta.custom ? doc.meta : undefined, res: doc.res, W: doc.W, H: doc.H, faces, ...extra });
@@ -312,6 +398,9 @@ export async function deserialize(json, meta, gunDir) {
   // a project saved at another resolution (normal <-> hafif mode) is resampled to this document's size
   const srcW = o.W || meta.W, k = doc.W / srcW; o._scale = k;
   const put = (g, img) => { g.imageSmoothingQuality = 'high'; g.drawImage(img, 0, 0, doc.W, doc.H); };
+  // each PNG is decoded straight from its bytes into an ImageBitmap (closed once drawn); an <img> decode is the fallback
+  const decode = async (bytes) => { ioStats.pngDecodes++; if (typeof createImageBitmap === 'function') { try { return await createImageBitmap(new Blob([bytes], { type: 'image/png' })); } catch (e) { /* decoded below like before */ } } return imageFromBytes(bytes); };
+  const done = (img) => { if (img && typeof img.close === 'function') img.close(); };
   const num = (v) => typeof v === 'number' && Number.isFinite(v);
   const scaleText = (t) => t && k !== 1 ? { ...t, x: t.x * k, y: t.y * k, size: t.size * k, path: t.path ? t.path.map(([x, y]) => [x * k, y * k]) : t.path, ...(num(t.spacing) ? { spacing: t.spacing * k } : {}), ...(num(t.offset) ? { offset: t.offset * k } : {}), ...(num(t.rise) ? { rise: t.rise * k } : {}) } : t;
   // layer style values in pixels follow the resolution: size (blur / stroke / bevel width) and dist (shadow offset) of every
@@ -327,8 +416,9 @@ export async function deserialize(json, meta, gunDir) {
     const idMap = new Map();
     for (const l of src.layers) { const ly = new Layer(l.name, doc.W, doc.H, l.kind || 'pixel'); Object.assign(ly, { visible: l.visible, opacity: l.opacity, blend: l.blend, locked: l.locked, lockAlpha: l.lockAlpha, clip: l.clip, material: l.material || { type: 'paint', ...MATERIALS.paint }, style: scaleStyle(l.style) || {}, text: scaleText(l.text) || null, adj: l.adj || null, collapsed: !!l.collapsed, maskOn: l.maskOn !== false, ownName: !!l.ownName });
       if (l.id != null) idMap.set(l.id, ly.id); ly._oldParent = l.parent ?? null;
-      if (l.png) { const img = await imageFromBytes(b64ToBytes(l.png)); put(ly.ctx, img); }
-      if (l.mask) { const img = await imageFromBytes(b64ToBytes(l.mask)); ly.addMask(false); put(ly.mask.getContext('2d'), img); ly.maskOn = l.maskOn !== false; }
+      // each base64 string is dropped as soon as it is turned into bytes, so the parsed file shrinks layer by layer
+      if (l.png) { const bytes = b64ToBytes(l.png); l.png = null; const img = await decode(bytes); put(ly.ctx, img); done(img); }
+      if (l.mask) { const bytes = b64ToBytes(l.mask); l.mask = null; const img = await decode(bytes); ly.addMask(false); put(ly.mask.getContext('2d'), img); done(img); ly.maskOn = l.maskOn !== false; }
       f.layers.push(ly); }
     for (const ly of f.layers) { ly.parent = ly._oldParent != null ? (idMap.get(ly._oldParent) ?? null) : null; delete ly._oldParent; }
     f.active = Math.min(src.active, f.layers.length - 1); }

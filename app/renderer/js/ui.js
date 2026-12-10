@@ -24,7 +24,7 @@ export function buildToolbar(S) {
   for (const grp of TOOL_ORDER) {
     if (grp === '-') { tb.append(h('div', { class: 'tb-sep' })); continue; }
     const cur = S.groupPick[grp[0]] || grp[0], t = S.tools[cur];
-    const el = h('div', { class: 'tool' + (S.tool && grp.includes(S.tool.id) ? ' on' : ''), title: `${t.name} (${t.key})` + (grp.length > 1 ? ' · sağ tık: diğer araçlar' : '') });
+    const el = h('div', { class: 'tool' + (S.tool && grp.includes(S.tool.id) ? ' on' : ''), title: t.name + (t.key ? ` (${t.key})` : '') + (grp.length > 1 ? ' · sağ tık: diğer araçlar' : '') });
     el.innerHTML = iconSvg(t.icon) + (grp.length > 1 ? '<span class="more"></span>' : '');
     el.onclick = () => S.setTool(cur);
     el.oncontextmenu = (e) => { e.preventDefault(); if (grp.length < 2) return; const r = el.getBoundingClientRect(); contextMenu(r.right + 4, r.top, grp.map(id => ({ label: `${S.tools[id].name}  (${S.tools[id].key})`, fn: () => { S.groupPick[grp[0]] = id; S.setTool(id); } }))); };

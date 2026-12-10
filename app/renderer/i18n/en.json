@@ -933,5 +933,13 @@
  "🎞 Video": "🎞 Video",
  "📷 Render": "📷 Render",
  "🖌 Boya": "🖌 Paint",
- "＋ Yeni boş resim": "＋ New blank image"
+ "＋ Yeni boş resim": "＋ New blank image",
+ "Bu klasörde \"{0}\" için daha önce dışa aktarılmış dokular var. Üzerine yazılırsa eski dosyalar kaybolur. Devam edilsin mi? (Her skin için ayrı klasör seçmen önerilir.)": "This folder already contains textures exported earlier for \"{0}\". Overwriting them will lose the old files. Continue? (A separate folder for each skin is recommended.)",
+ "Bu klasörde daha önce dışa aktarılmış dokular var. Üzerine yazılırsa eski dosyalar kaybolur. Devam edilsin mi? (Her skin için ayrı klasör seçmen önerilir.)": "This folder already contains textures exported earlier. Overwriting them will lose the old files. Continue? (A separate folder for each skin is recommended.)",
+ "Klasörde önceki dışa aktarım var": "Folder contains an earlier export",
+ "Kurtarılamadı: {0} Yedek bir proje dosyası olarak saklandı (Son projeler listesinde).": "Could not recover: {0} The backup was kept as a project file (in the Recent projects list).",
+ "Otomatik yedek kalıcı olarak silinsin mi? Silmezsen ayrı bir proje dosyası olarak saklanır (Son projeler listesinde).": "Delete the automatic backup permanently? If you don't, it is kept as a separate project file (in the Recent projects list).",
+ "Yedek ayrı bir dosyaya kopyalanamadı; olduğu yerde kalıyor ve bir sonraki açılışta yine sorulur.": "The backup could not be copied to a separate file; it stays where it is and you will be asked again at the next start.",
+ "Yedek bir proje dosyası olarak saklandı (Son projeler listesinde).": "The backup was kept as a project file (in the Recent projects list).",
+ "Üzerine yaz": "Overwrite"
 }

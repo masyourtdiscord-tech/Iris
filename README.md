@@ -145,26 +145,46 @@ Hafif mod, zayıf bilgisayarlar içindir: az RAM, dahili ekran kartı ya da hiç
 - Katmanlar, metinler ve kılavuzlar yeni ölçüye birlikte taşınır.
 - Otomatik yedekten kurtarılan çalışma da aynı kurallarla açılır.
 
-**Ölçümler** (`npm run perf -- --repeat=3`, 10 Aralık 2026)
+**Ölçümler** (`npm run perf -- --repeat=3`, 11 Aralık 2026, sürüm 0.4.1)
 
 Tek bir dizüstünde ölçüldü: 12 iş parçacıklı Intel işlemci, 16 GB RAM, 144 Hz ekran. Aynı makine üç ayrı biçimde çalıştırıldı: RTX 4050 ile, dahili Intel UHD ile ve ekran kartı tamamen kapalı.
 Sahne: 5 katmanlı bir AK-47 skini (şablon 5120 × 1530 px). Her ayar üç kez koşturuldu; tablo ortancayı gösterir.
 
 | Ayar | Boyama | Gezinme | Yakınlaştırma | Geri alma | Dışa aktarma | 3D güncelleme | Bellek |
 |---|---|---|---|---|---|---|---|
-| RTX 4050, Normal | 143 fps | 143 fps | 143 fps | 2 ms | 1,0 sn | 8 ms | 1830 MB |
-| RTX 4050, Hafif | 143 fps | 144 fps | 142 fps | 8 ms | 0,9 sn | 7 ms | 1118 MB |
-| Intel UHD, Normal | 85 fps | 143 fps | 118 fps | 7 ms | 2,0 sn | 8 ms | 1809 MB |
-| Intel UHD, Hafif | 116 fps | 143 fps | 114 fps | 3 ms | 1,9 sn | 6 ms | 1078 MB |
-| Ekran kartı yok, Normal | 54 fps | 76 fps | 58 fps | 749 ms | 2,8 sn | 215 ms | 1441 MB |
-| Ekran kartı yok, Hafif | 45 fps | 83 fps | 55 fps | 186 ms | 3,9 sn | 49 ms | 696 MB |
+| RTX 4050, Normal | 143 fps | 144 fps | 143 fps | 3 ms | 0,8 sn | 6 ms | 1858 MB |
+| RTX 4050, Hafif | 143 fps | 143 fps | 143 fps | 7 ms | 0,9 sn | 7 ms | 1077 MB |
+| Intel UHD, Normal | 103 fps | 143 fps | 142 fps | 7 ms | 1,9 sn | 7 ms | 1694 MB |
+| Intel UHD, Hafif | 136 fps | 143 fps | 138 fps | 5 ms | 1,7 sn | 5 ms | 986 MB |
+| Ekran kartı yok, Normal | 82 fps | 136 fps | 89 fps | 543 ms | 2,1 sn | 180 ms | 1324 MB |
+| Ekran kartı yok, Hafif | 65 fps | 127 fps | 88 fps | 128 ms | 4,1 sn | 49 ms | 620 MB |
 
 - 143 fps bu ekranın üst sınırıdır; RTX satırları sınıra dayanmıştır.
 - Bellek, uygulamanın bütün süreçlerinin özel belleğinin toplamıdır (boyadıktan sonra).
 - Hafif mod belleği her ayarda yaklaşık yüzde 40 ile 50 azaltır.
-- Dahili ekran kartında boyama yüzde 37 hızlanır.
-- Ekran kartı yokken Hafif mod boyamayı hızlandırmaz (Normal mod zaten küçültülmüş kopyalardan çizer); kazancı bellek, dört kat hızlı geri alma ve dört kat hızlı 3D güncellemedir. Dışa aktarma biraz yavaşlar, çünkü her katman tam boyuta büyütülür.
+- Dahili ekran kartında boyama yaklaşık üçte bir hızlanır.
+- Ekran kartı yokken Hafif mod boyamayı hızlandırmaz (Normal mod zaten küçültülmüş kopyalardan çizer); kazancı bellek, dört kat hızlı geri alma ve dört kat hızlı 3D güncellemedir. Dışa aktarma uzar (2,1 sn yerine 4,1 sn), çünkü her katman tam boyuta büyütülür.
+- 0.4.0'a göre zayıf donanımda hız arttı (aynı test, aynı makine): ekran kartı yokken boyama 54 → 82 fps (Normal) ve 45 → 65 fps (Hafif), gezinme 76 → 136 fps; dahili Intel'de boyama 85 → 103 fps (Normal) ve 116 → 136 fps (Hafif).
 - Başka donanımda sayılar farklı çıkar; kendi makinende `npm run perf` ile ölçebilirsin.
+
+**Bellek ölçümleri** (`npm run mem`, 11 Aralık 2026; 0.4.0 → 0.4.1)
+
+Aynı dizüstünde, aynı testle iki sürüm ölçüldü (0.4.0 için `--app=` ile o sürümün kaynak kopyası).
+Sahne ağır bir belgedir: AK-47, iki yüz de dolu, yüz başına 10 katman (3'ü maskeli), bir seçim ve 25 geri alma adımı.
+Sayılar uygulamanın bütün süreçlerinin ayrılmış belleğidir (MB). Her ayar bir kez koşturuldu; iki ayrı koşu arasında birkaç on MB oynar.
+
+| Ayar | Boşta | Dışa aktarma tepesi | Dönüştürme tepesi | Kaydetme tepesi | Proje açma tepesi |
+|---|---|---|---|---|---|
+| Hafif, ekran kartı yok | 1120 → 836 | 1462 → 946 | 1286 → 988 | 1264 → 938 | 1480 → 1113 |
+| Hafif, Intel UHD | 1439 → 1137 | 2117 → 1645 | 1633 → 1399 | 1645 → 1363 | 2160 → 1564 |
+| Hafif, RTX 4050 | 1543 → 1207 | 2405 → 2016 | 2401 → 1476 | 1847 → 1401 | 2190 → 1737 |
+| Normal, RTX 4050 | 3523 → 2498 | 4292 → 3438 | 4188 → 2958 | 4284 → 2919 | 5368 → 4530 |
+
+- "Boşta": 25 adımdan sonra, uygulama bir süre beklerken. Ana ekranın kendisi yaklaşık 220 ile 350 MB tutar.
+- Kazanç nereden geliyor: geri alma adımı başına tek kopya, küçülen şablon verisi, kaldırılan maske önbelleği, iş bitince ve boştayken bırakılan geçici tuvaller, haritaları tek tek üreten dışa aktarma.
+- Bedeli: dışa aktarma zayıf donanımda uzar, çünkü haritalar art arda üretilir. Bu belgede ekran kartı yokken yaklaşık 6,5 sn yerine 10 sn, dahili Intel'de 2,5 sn yerine 3,5 sn sürdü; RTX'te fark yok.
+- Dışa aktarılan dokular değişmedi: `npm run gold` 0.4.0 ile bit bit aynı sonucu verir.
+- Sonraki adımlar `docs/memory-plan.md` dosyasındadır (boş katmanlara tuval ayırmamak, görünmeyen yüzü sıkıştırılmış saklamak).
 
 ### Geliştiriciler için: test bayrakları
 
@@ -180,6 +200,9 @@ Bayraklar `npm start --` ya da `npx electron .` arkasına yazılır (örneğin `
 | `--userdata=DIR` | Ayarlar, yedekler ve (kurulu sürümde) test çıktıları için başka bir profil klasörü kullanır (birden çok test yan yana). |
 
 - `npm run perf` performans testini altı ayarda sırayla çalıştırır (GPU / dahili GPU / GPU'suz, her biri Normal ve Hafif) ve sonuçları tablo olarak yazar; ham sonuçlar `selftest/perf.json` dosyasına gider. Yalnızca bazılarını çalıştırmak için: `npm run perf -- --only=gpu-normal,nogpu-hafif`. `--repeat=3` her ayarı üç kez çalıştırıp ortancayı gösterir.
+- `npm run mem` bellek testini (`app/renderer/js/memtest.js`) beş ayarda çalıştırır: sabit bir belge kurar, sonra açılış, boyama, boşta bekleme, dışa aktarma, dönüştürme, kaydetme ve yeniden açma noktalarında belleği ölçer. Ham sonuçlar `selftest/mem.json` dosyasına gider. `--app=KLASÖR` eski bir sürümün kaynak klasörünü aynı testle ölçer (önce / sonra karşılaştırması için).
+- `npm run gold -- --save=DOSYA` sabit bir belgenin bütün çıktılarının (birleştirilmiş doku, malzeme haritaları, kaydedip açılan katmanlar) özetini kaydeder; `npm run gold -- --against=DOSYA` şimdiki kodla karşılaştırır. Bellek ya da hız için yapılan bir değişikliğin pikselleri değiştirmediğini böyle kanıtlarız. `--perf=hafif` Hafif modda çalıştırır.
+- `npm run fuzz` rastgele işlem testini (`app/renderer/js/fuzztest.js`) çalıştırır: sabit tohumlarla rastgele boyama, seçim, katman, maske, dönüştürme ve geri al / yinele adımları yapar; her adımdan sonra belgenin özetini beklenenle karşılaştırır ve hiçbir tuvalin bırakılmış olmadığını denetler. Hata olursa tohum ve adım numarasıyla yeniden üretilebilir. `npm run fuzz -- --perf=hafif` ya da `-- --lowend` ile öbür ayarlarda da çalışır.
 - Bayraklar birleştirilebilir: `--lowend --perf=normal` ekran kartı olmadan Normal modu dener.
 - Self test (`npm test`) Normal modda koşar; `--perf=hafif` eklenirse Hafif modda koşar.
 

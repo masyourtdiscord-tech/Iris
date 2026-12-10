@@ -11,7 +11,7 @@ contextBridge.exposeInMainWorld('api', {
   user: { path: I('user:path'), readJson: I('user:readJson'), writeJson: I('user:writeJson') },
   shell: { open: I('shell:open') },
   app: { text: I('app:text'), root: I('app:root') },
-  sys: { info: I('sys:info'), mem: I('sys:mem') },
+  sys: { info: I('sys:info'), mem: I('sys:mem'), gpumem: I('sys:gpumem') },
   win: { title: I('win:title'), close: I('win:close') },
   clip: { image: I('clip:image'), writeImage: I('clip:writeImage') },
   test: { capture: I('test:capture'), done: I('test:done') },

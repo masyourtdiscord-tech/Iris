@@ -1,28 +1,30 @@
 // Roblox export: one texture atlas (left face on top, right face below, <= 1024 px, Roblox's texture limit) with
 // SurfaceAppearance maps, and the weapon as an OBJ whose UVs point into that atlas. Each triangle takes the face it
 // looks towards (object normal.x >= 0 -> left). Meshes are split into parts of at most 19 000 triangles (Roblox: 20 000).
-import { canvas } from './util.js';
-import { flattenFace, materialMaps } from './doc.js';
+import { canvas, release } from './util.js';
+import { flattenFace, materialMap } from './doc.js';
 
 const MAX_TRIS = 19000, PAD = 8;
 
 export function buildAtlas(doc, size = 1024) {
   const k = Math.min(size / doc.W, (size - PAD) / 2 / doc.H), w = Math.round(doc.W * k), h = Math.round(doc.H * k), H = h * 2 + PAD;
   const lay = { k, w, h, W: size, H: Math.max(H, 4), top: { L: 0, R: h + PAD } };
-  const mk = () => { const c = canvas(lay.W, lay.H), g = c.getContext('2d'); return [c, g]; };
+  const mk = () => { const c = canvas(lay.W, lay.H, 'export'), g = c.getContext('2d'); return [c, g]; };
   const [col, cg] = mk(), [met, mg] = mk(), [rou, rg] = mk(), [hei, hg] = mk();
   cg.fillStyle = '#5b606a'; cg.fillRect(0, 0, lay.W, lay.H); mg.fillStyle = '#000'; mg.fillRect(0, 0, lay.W, lay.H); rg.fillStyle = '#8c8c8c'; rg.fillRect(0, 0, lay.W, lay.H); hg.fillStyle = '#808080'; hg.fillRect(0, 0, lay.W, lay.H);
   for (const s of ['L', 'R']) {
-    const y = lay.top[s], c = flattenFace(doc, s, '#5b606a'), mm = materialMaps(doc, s);
+    // one full-size map at a time (peak memory), each released once drawn; the emissive map is not used here, so it is never made
+    const y = lay.top[s], c = flattenFace(doc, s, '#5b606a');
     cg.imageSmoothingQuality = 'high'; cg.drawImage(c, 0, y, w, h);
     // the padding repeats the edge rows (and the last column when the atlas is wider than the face) so filtering never reaches
     // the other face or the fill; every map gets it, otherwise metal / roughness bleed at the seam and the normal map gets a false ridge there
     const pad = (g, src) => { const sw = src.width, sh = src.height; g.drawImage(src, 0, 0, sw, 1, 0, y - PAD / 2, w, PAD / 2); g.drawImage(src, 0, sh - 1, sw, 1, 0, y + h, w, PAD / 2); if (w < lay.W) g.drawImage(src, sw - 1, 0, 1, sh, w, y, Math.min(PAD / 2, lay.W - w), h); };
-    pad(cg, c);
-    const split = (src, ch) => { const t = canvas(w, h), tg = t.getContext('2d', { willReadFrequently: true }); tg.drawImage(src, 0, 0, w, h); const id = tg.getImageData(0, 0, w, h), d = id.data; for (let i = 0; i < d.length; i += 4) { const v = d[i + ch]; d[i] = d[i + 1] = d[i + 2] = v; d[i + 3] = 255; } tg.putImageData(id, 0, 0); return t; };
-    const ms = split(mm.mtl, 0), rs = split(mm.mtl, 1); mg.drawImage(ms, 0, y); rg.drawImage(rs, 0, y); hg.drawImage(mm.hei, 0, y, w, h); pad(mg, ms); pad(rg, rs); pad(hg, mm.hei);
+    pad(cg, c); release(c);
+    const split = (src, ch) => { const t = canvas(w, h, 'tmp'), tg = t.getContext('2d', { willReadFrequently: true }); tg.drawImage(src, 0, 0, w, h); const id = tg.getImageData(0, 0, w, h), d = id.data; for (let i = 0; i < d.length; i += 4) { const v = d[i + ch]; d[i] = d[i + 1] = d[i + 2] = v; d[i + 3] = 255; } tg.putImageData(id, 0, 0); return t; };
+    const mtl = materialMap(doc, s, 1, 'mtl'), ms = split(mtl, 0), rs = split(mtl, 1); release(mtl); mg.drawImage(ms, 0, y); rg.drawImage(rs, 0, y); pad(mg, ms); pad(rg, rs); release(ms, rs);
+    const hm = materialMap(doc, s, 1, 'hei'); hg.drawImage(hm, 0, y, w, h); pad(hg, hm); release(hm);
   }
-  const nor = normalFromHeight(hei, 3.0);
+  const nor = normalFromHeight(hei, 3.0); release(hei);
   return { lay, col, met, rou, nor };
 }
 // tangent-space normal map (OpenGL convention: green = up) from the height map

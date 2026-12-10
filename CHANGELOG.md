@@ -3,6 +3,53 @@
 Her sürümde gelenler. En yeni sürüm en üstte.
 Kaynak: README ve git geçmişi (`main` ve ayrıntılı geçmiş için `yerel-gecmis` dalı).
 
+## 0.4.1 (2026-12-11)
+
+Bellek turu ve hata düzeltmeleri. Dışa aktarılan dokular 0.4.0 ile bit bit aynıdır (`npm run gold` ile üç ayarda doğrulandı: ekran kartıyla Normal ve Hafif, ekran kartısız Hafif).
+
+### Bellek
+
+- **Geri alma geçmişi adım başına tek kopya tutar** (önceden iki). Geçmişten düşen adımların belleği hemen bırakılır.
+- Geçmiş bütçesi bilgisayarın RAM'ine göre ayarlanır (4 GB'lık bir bilgisayarda Hafif modda yaklaşık 120 MB, Normal modda yaklaşık 245 MB).
+- Seçimler geçmişte kopyalanmadan saklanır.
+- **Şablon verisi küçüldü:** parça haritası piksel başına 4 bayt yerine 1 bayt tutar, "dış alan" kopyası kaldırıldı, gölgelendirme görüntüsü yalnızca açıkken yüklenir.
+- Katman başına maske önbelleği kaldırıldı.
+- İşi biten geçici tuvaller hemen bırakılır. Uygulama boştayken fırça ve birleştirme tuvalleri bırakılır (Hafif modda 5 sn, Normal modda 30 sn sonra); ilk fırça darbesinde yeniden kurulur.
+- **Dışa aktarma haritaları tek tek üretir:** tepe bellek düşer. Bedeli: zayıf donanımda dışa aktarma uzar (ağır bir belgede ekran kartı yokken yaklaşık 6,5 sn yerine 10 sn, dahili Intel'de 2,5 sn yerine 3,5 sn).
+- Proje açarken ve kaydederken sıkıştırılmış kopyalar bellekte bekletilmez.
+- Canlı ayna, aynalanan katmanları yeniden oluşturmak yerine yerinde günceller.
+- Ana ekrana dönünce kapatılan belgenin belleği gerçekten bırakılır (katman paneli belgeyi bellekte tutuyordu).
+- Ölçüm (ağır belge, ayrılmış bellek): Hafif modda ekran kartı yokken boşta 1120 → 836 MB, dışa aktarma tepesi 1462 → 946 MB, proje açma tepesi 1480 → 1113 MB; Normal modda RTX ile boşta 3523 → 2498 MB. Tam tablo README'de ("Bellek ölçümleri").
+
+### Hız
+
+- Zayıf donanımda boyama ve gezinme hızlandı. Aynı test, aynı makine, 0.4.0 → 0.4.1:
+  - ekran kartı yok: boyama 54 → 82 fps (Normal), 45 → 65 fps (Hafif); gezinme 76 → 136 fps; geri alma 749 → 543 ms (Normal), 186 → 128 ms (Hafif);
+  - dahili Intel UHD: boyama 85 → 103 fps (Normal), 116 → 136 fps (Hafif).
+- RTX'te her şey zaten ekranın sınırındaydı (143 fps); değişmedi.
+
+### Düzeltmeler
+
+- **Kopyala / Kes / Yapıştır çalışıyor.** Electron 45 pano arabirimini değiştirdiği için kopyalama sistem panosuna hiç ulaşmıyor, yapıştırma da hata veriyordu. Artık çalışıyor: başka programdan kopyalanan görsel yapıştırılır, uygulama içinde kopyalanan parça aynı yere yapıştırılır. Pano yazılamazsa uygulama içi kopyala / yapıştır yine çalışır.
+- **Çökme yedeği:** "Yedeği sil" sorusuna hayır dendiğinde yedek artık ayrı bir proje dosyası olarak saklanır (Son projeler listesinde). Önceden bir sonraki kapanışta siliniyor ya da üzerine yazılıyordu.
+- Kurtarma başka bir nedenle başarısız olursa yedek korunur.
+- Yarım kalan dönüştürme varken pencere kapatılırsa ya da başka bir proje açılırsa uygulama sorar.
+- Dışa aktarma, klasörde başka bir dışa aktarım varsa üzerine yazmadan önce sorar. Aynı belgeyi aynı klasöre yeniden aktarırken sormaz.
+- Dışa aktarma sürerken düzenleme kilitlenir; bir dosya yazılamazsa geçici bellek yine bırakılır.
+- Grup taşınınca içindeki metin katmanının konumu da taşınır (geri al ve yinele ile birlikte).
+- 3D'de dikişin öbür yüzüne boyarken canlı ayna önce eşitlenir.
+- Resim Boyutu ve Tuval Boyutu geri alınınca seçim geri gelir.
+- Kısayol listesi: R tuşu Görünümü Döndür'dür (Parmak değil).
+- Başka dillerde Türkçe kalan birkaç metin çevrildi (şablon kurulu değil iletisi, ayarlama katmanı penceresi, opaklık ve sertlik bildirimleri, menüdeki ayarlama katmanları).
+
+### Testler ve araçlar
+
+- `npm run mem`: sabit bir belgeyle sekiz noktada bellek ölçümü; `--app=KLASÖR` eski bir sürümü aynı testle ölçer.
+- Self test: 27 işlemlik geri alma gidiş-dönüş testi (her adımda piksel ve seçim karşılaştırması), bellek defteri denetimleri, yeni düzeltmelerin denetimleri.
+- `npm run fuzz`: rastgele işlem testi (tohumlu; rastgele işlemler ve geri al / yinele; her adımda belge özeti ve "bırakılmış tuval yok" denetimi). Fırça ve simetri, klonlama, kes / kopyala, filtreler, ayarlama katmanları, stiller, gruplar, metin, kaydet / aç dahil.
+- `electron . --selftest=cliptest`: pano denemesi (sistem panosuna yazar; bu yüzden self testin parçası değildir).
+- Yalnızca testlerde: çöp toplamayı zorlama ve ekran kartı sürecinin belleğini okuma.
+
 ## 0.4.0 (2026-12-11)
 
 Zayıf bilgisayar sürümü: Hafif mod, hız ve bellek iyileştirmeleri, sağlamlaştırma.
