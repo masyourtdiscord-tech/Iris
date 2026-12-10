@@ -155,7 +155,8 @@ export function buildLayers(S) {
   const lockA = h('button', { class: 'btn small', title: 'Saydam pikselleri kilitle (sadece boyalı yerlere boya)', style: L && L.lockAlpha ? 'background:var(--acc2);color:#fff' : '', onclick: () => S.setLayerProp(L, 'lockAlpha', !L.lockAlpha, 'Saydamlık kilidi') }, '▦');
   const lock = h('button', { class: 'btn small', title: 'Katmanı kilitle', style: L && L.locked ? 'background:var(--acc2);color:#fff' : '', onclick: () => S.setLayerProp(L, 'locked', !L.locked, 'Kilit') }, '🔒');
   const target = S.maskEdit && L && L.mask ? h('span', { style: 'margin-left:auto;font-size:11px;color:var(--acc)' }, '◻ Maske düzenleniyor') : h('span', { style: 'margin-left:auto;color:var(--dim);font-size:11px' }, d.meta.custom ? '' : (d.side === 'L' ? 'Sol yüz' : 'Sağ yüz'));
-  pb.append(h('div', { class: 'lyr-top' }, blend, op, opn), h('div', { class: 'lyr-top' }, h('span', { style: 'color:var(--dim)' }, 'Kilit:'), lockA, lock, target));
+  blend.style.cssText = 'flex:1 1 90px;min-width:0'; op.style.cssText = 'flex:1 1 70px;min-width:50px'; opn.style.flex = 'none';
+  pb.append(h('div', { class: 'lyr-top', style: 'flex-wrap:wrap' }, blend, h('span', { style: 'color:var(--dim);font-size:11px' }, 'Opaklık'), op, opn), h('div', { class: 'lyr-top' }, h('span', { style: 'color:var(--dim)' }, 'Kilit:'), lockA, lock, target));
   const list = h('div', { class: 'lyr-list' }); let dragFrom = null; const byId = new Map(f.layers.map(l => [l.id, l]));
   const hidden = (ly) => { let p = ly.parent; while (p != null) { const g = byId.get(p); if (!g) return false; if (g.collapsed) return true; p = g.parent; } return false; };
   const depth = (ly) => { let n = 0, p = ly.parent; while (p != null) { n++; const g = byId.get(p); p = g ? g.parent : null; } return n; };

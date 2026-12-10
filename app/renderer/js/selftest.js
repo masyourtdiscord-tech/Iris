@@ -1,5 +1,5 @@
 // Self test (npm test): drives the real tools on a real template and saves screenshots to selftest/.
-import { loadImage, fileUrl, toast } from './util.js';
+import { loadImage, fileUrl, toast, readPixels } from './util.js';
 import { flattenFace } from './doc.js';
 
 export async function runSelfTest(S) {
@@ -123,6 +123,8 @@ export async function runSelfTest(S) {
   // split a layer into weapon parts (names guessed per gun)
   for (const gid of ['knife_bayonet', 'knife_karambit', 'knife_m9', 'knife_canis', 'knife_butterfly']) { await S.newDoc(gid); await wait(300); check(S.doc.meta.category === 'Bıçak' && S.doc.tpl.L.idData, 'bıçak şablonu ' + gid); log('PARCALAR', gid, S.nameParts(S.partStats(S.doc, 'L'), 'L', 6, 'Bıçak').map(p => p.name).join(', ')); }
   await shot('21_bicak_sablonu');
+  for (const gid of ['cb_ak47', 'cb_awp', 'cb_glock', 'cb_knife_karambit', 'cb_knife_m9']) { await S.newDoc(gid); await wait(300); check(S.doc.meta.set === 'cb' && S.doc.tpl.L.idData && S.doc.tpl.R.idData, 'CB şablonu ' + gid + ' (' + S.doc.meta.category + ')'); }
+  await shot('24_cb_sablonu'); { const list = await api.guns.list(); check(list.filter(g => g.set === 'cb').length === 40 && list.length >= 97, 'şablon listesi: ' + list.length + ' (CB ' + list.filter(g => g.set === 'cb').length + ')'); }
   for (const gid of ['ak47', 'awp', 'm4a4', 'glock18', 'deagle']) { await S.newDoc(gid); await wait(300); log('PARCALAR', gid, S.nameParts(S.partStats(S.doc, 'L'), 'L', 8, S.doc.meta.category).map(p => p.name).join(', ')); }
   await S.newDoc('awp'); await wait(400); S.select(0); await viaDialog(S.splitByParts()); const pl = S.doc.face.layers; check(pl.length >= 6, 'parçalara ayrıldı (' + pl.length + ' katman)');
   const hues = ['#d43a2f', '#ff7a1a', '#ffd23a', '#3fa34d', '#2a9df4', '#6a3fd0', '#ff4fa3', '#e9dcc0', '#1f6f5c', '#b03ad4'];
@@ -194,10 +196,27 @@ export async function runSelfTest(S) {
     S.doc.dirty = false; await S.showHome(); const rp = S.offerRecovery(); await viaDialog(rp); await wait(800); check(S.doc && S.doc.faces.L.layers.length === nL && S.doc.dirty, 'yedekten kurtarıldı'); await S.clearAutosave(); check(!(await api.fs.exists(up + '\\autosave\\son_calisma.kskin')), 'yedek temizlendi');
     S.keymap = { tools: { brush: 'N' }, cmds: { layerNew: 'CmdOrCtrl+Alt+K' } }; S.applyKeymap(); S.setTool('hand'); window.dispatchEvent(new KeyboardEvent('keydown', { key: 'n' })); await wait(50); check(S.tool.id === 'brush', 'özel araç kısayolu (N → fırça)');
     S.keymap = { tools: {}, cmds: {} }; S.applyKeymap(); window.dispatchEvent(new KeyboardEvent('keydown', { key: 'b' })); S.setTool('hand'); window.dispatchEvent(new KeyboardEvent('keydown', { key: 'b' })); await wait(50); check(S.tool.id === 'brush', 'kısayollar varsayılana döndü'); }
+  // ---- v0.3.1 fixes: wand on an empty layer, Ctrl straight line, paste into selection, live mirror, 3D colours ----
+  { await S.newDoc('ak47'); await wait(300); const d = S.doc, A = (c, x, y) => readPixels(c)[(Math.round(y) * c.width + Math.round(x)) * 4 + 3];
+    const P = gunPoint(0.3, 0.45); S.cmd('layerNew'); await wait(30); const Y = d.layer; S.fg = '#e8d000'; S.setTool('bucket'); S.opts.bucket.target = 'part'; S.opts.bucket.source = 'fg'; S.tools.bucket.down(ev(...P), P);
+    S.cmd('layerNew'); await wait(30); S.setTool('wand'); S.opts.wand.mode = 'color'; S.opts.wand.all = false; S.tools.wand.down(ev(...P), P); await wait(30);
+    let n = 0, y = 0; { const sd = readPixels(d.face.sel), yd = readPixels(Y.canvas); for (let i = 3; i < sd.length; i += 4) { if (sd[i] > 127) n++; if (yd[i] > 127) y++; } } check(n > 0 && Math.abs(n - y) < y * 0.05, 'değnek boş katmanda boyalı yeri seçti (' + n + ' / ' + y + ' px)'); S.cmd('selNone');
+    S.cmd('layerNew'); await wait(30); const LN = d.layer; S.setTool('brush'); S.opts.brush.size = 30; S.opts.brush.opacity = 100; S.opts.brush.brushId = 'hard'; S.fg = '#ff0000';
+    const a = [d.W * 0.2, d.H * 0.2], b = [d.W * 0.6, d.H * 0.2]; const T = S.tools.brush; T.down(ev(...a, { ctrlKey: true }), a); T.move(ev(d.W * 0.4, d.H * 0.6), [d.W * 0.4, d.H * 0.6]); T.move(ev(...b), b); T.up(ev(...b), b);
+    check(A(LN.canvas, d.W * 0.4, d.H * 0.2) === 255 && A(LN.canvas, d.W * 0.4, d.H * 0.6) === 0, 'Ctrl + sürükle düz çizgi'); await shot('22_duz_cizgi');
+    const pc = document.createElement('canvas'); pc.width = 400; pc.height = 300; const pg = pc.getContext('2d'); pg.fillStyle = '#2a9df4'; pg.fillRect(0, 0, 400, 300); const img = await loadImage(pc.toDataURL());
+    S.setTool('marquee'); const m0 = [d.W * 0.3, d.H * 0.3], m1 = [d.W * 0.45, d.H * 0.6]; S.tools.marquee.down(ev(...m0), m0); S.tools.marquee.move(ev(...m1), m1); S.tools.marquee.up(ev(...m1), m1);
+    await S.placeImage(img, 'Foto'); S.commitFloat('Taşı'); const PL = d.layer; check(!!PL.mask && A(PL.mask, d.W * 0.37, d.H * 0.45) > 200 && A(PL.mask, d.W * 0.6, d.H * 0.45) === 0 && A(PL.canvas, d.W * 0.37, d.H * 0.45) === 255, 'fotoğraf seçimin içine yerleşti (maske)'); await shot('23_secime_yerlestir');
+    const mp = S.cmd('mirrorSide'); await viaDialog(mp); check(d.mirrorLink && d.mirrorLink.to === 'R', 'aynalama bağlı');
+    S.select(d.faces.L.layers.indexOf(LN)); const c = [d.W * 0.8, d.H * 0.8]; T.down(ev(...c), c); T.up(ev(...c), c); await wait(500);
+    const RL = d.faces.R.layers[d.faces.L.layers.indexOf(LN)]; check(RL && A(RL.canvas, d.W - c[0], c[1]) === 255, 'sol yüzdeki yeni boya sağ yüze kendiliğinden geldi');
+    const T3 = performance.now(); for (let i = 0; i < 5; i++) S.syncMirror(); log('ayna senkronu (değişiklik yokken) ' + ((performance.now() - T3) / 5).toFixed(2) + ' ms');
+    S.cmd('toggleSide'); await wait(300); S.select(d.faces.R.layers.length - 1); T.down(ev(...c), c); T.up(ev(...c), c); check(!d.mirrorLink, 'sağ yüz düzenlenince bağlantı koptu');
+    await S.toggle3d(true); await wait(800); const THREE = await import('three'); check(S.p3().renderer.toneMapping === THREE.NeutralToneMapping, '3D renkleri soldurmayan ton eşleme'); await S.toggle3d(false); }
   // ---- interface languages ----
-  { const TRC = /[çğıöşüÇĞİÖŞÜ]/; const before = document.querySelector('#pLayers').textContent;
+  { await S.newDoc('ak47'); await wait(300); const TRC = /[çğıöşüÇĞİÖŞÜ]/; const before = document.querySelector('#pLayers').textContent;
     const leftovers = () => { const out = new Set(); const it = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); for (let n = it.nextNode(); n; n = it.nextNode()) { const el = n.parentElement; if (!el || el.closest('[data-noi18n],script,style') || !el.offsetParent) continue; const v = n.nodeValue.trim(); const D = S.menuLabels || {}; if (v && ((v in D && D[v] !== v) || (TRC.test(v) && S.lang !== 'de'))) out.add(v); } return [...out]; };
-    for (const code of ['en', 'de', 'ru']) { await S.changeLang(code); await wait(150); if (code !== 'tr') await shot('20_arayuz_' + code); if (code === 'en') { await S.showHome(); await wait(200); await shot('20_home_en'); await S.newDoc('ak47'); await wait(300); } const left = leftovers(); log(code + ' ekranda Türkçe kalan: ' + left.length + (left.length ? ' → ' + left.slice(0, 12).join(' | ') : '')); check(left.length === 0, code + ': ekran çevrildi');
+    for (const code of ['en', 'de', 'ru']) { await S.changeLang(code); await wait(150); if (code !== 'tr') await shot('20_arayuz_' + code); if (code === 'en') { await S.showHome(); await wait(200); await shot('20_home_en'); check(/two sides/.test(document.querySelector('#gunGrid').textContent), 'silah kartlarında iki yüz yazısı çevrildi'); await S.newDoc('ak47'); await wait(300); } const left = leftovers(); log(code + ' ekranda Türkçe kalan: ' + left.length + (left.length ? ' → ' + left.slice(0, 12).join(' | ') : '')); check(left.length === 0, code + ': ekran çevrildi');
       toast('Kaydedildi: deneme.kskin'); await wait(30); const tt = document.getElementById('toast'); check(tt && !/Kaydedildi/.test(tt.textContent) && tt.textContent.includes('deneme.kskin'), code + ': kalıplı metin çevrildi (' + (tt && tt.textContent) + ')'); }
     S.cmd('help'); await wait(100); const hp = document.querySelector('.help'); check(hp && /Выберите оружие/.test(hp.textContent), 'kılavuz seçili dilde'); document.querySelector('.modal .btn.accent, .modal button')?.click(); await wait(50);
     const { tr } = await import('./i18n.js'); const t0 = performance.now(); for (let i = 0; i < 20000; i++) tr('x ' + i + '  y ' + (i * 7)); const dt = performance.now() - t0; log('çeviri hızı: 20000 durum metni ' + dt.toFixed(1) + ' ms'); check(dt < 400, 'çeviri hızlı');

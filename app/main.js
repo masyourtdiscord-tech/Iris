@@ -7,7 +7,8 @@ const zlib = require('node:zlib');
 const ROOT = path.join(__dirname, '..');
 // in the installed app the templates sit next to app.asar (asarUnpack), so Explorer can open them too
 const GUNS = (() => { const p = path.join(ROOT, 'assets', 'guns'); const un = p.replace('app.asar', 'app.asar.unpacked'); return un !== p && fs.existsSync(un) ? un : p; })();
-const SELFTEST = process.argv.includes('--selftest');
+// --selftest runs the full self test; --selftest=<name> runs app/renderer/js/<name>.js (a focused check)
+const ST_ARG = process.argv.find(a => a === '--selftest' || a.startsWith('--selftest=')), SELFTEST = !!ST_ARG, ST_MODE = ST_ARG ? (ST_ARG.split('=')[1] || '1') : '';
 // user data lives in %APPDATA%\Iris Skin Studio; settings, brushes and backups of the old name move over once
 { const ad = app.getPath('appData'), nu = path.join(ad, 'Iris Skin Studio'), old = path.join(ad, 'Kontra Skin Studio');
   try { if (!fs.existsSync(nu) && fs.existsSync(old)) fs.cpSync(old, nu, { recursive: true, filter: (s) => !/^[\\/](Cache|Code Cache|GPUCache|Dawn\w*|GrShaderCache|ShaderCache|blob_storage|Crashpad|selftest|Local Storage|Session Storage|Network|Shared Dictionary|SharedStorage)([\\/]|$)/i.test(s.slice(old.length)) }); } catch (e) { console.warn('migrate', e.message); }
@@ -88,7 +89,7 @@ function createWindow() {
     icon: path.join(__dirname, 'icon.png'), show: false,
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: false, backgroundThrottling: false },
   });
-  win.loadFile(path.join(__dirname, 'renderer', 'index.html'), { query: SELFTEST ? { selftest: '1' } : {} });
+  win.loadFile(path.join(__dirname, 'renderer', 'index.html'), { query: SELFTEST ? { selftest: ST_MODE } : {} });
   win.once('ready-to-show', () => { if (SELFTEST) win.showInactive(); else { win.maximize(); win.show(); } });
   win.on('close', (e) => { if (win.__forceClose) return; e.preventDefault(); send('requestClose'); });
   const fileArg = process.argv.find(a => a.toLowerCase().endsWith('.kskin'));
@@ -96,7 +97,8 @@ function createWindow() {
 }
 
 // ---------- IPC ----------
-ipcMain.handle('guns:list', () => JSON.parse(fs.readFileSync(path.join(GUNS, 'index.json'), 'utf8')));
+// templates whose folder is missing (e.g. a set left out of a checkout) are simply not listed
+ipcMain.handle('guns:list', () => JSON.parse(fs.readFileSync(path.join(GUNS, 'index.json'), 'utf8')).filter(g => fs.existsSync(path.join(GUNS, g.id, 'meta.json'))));
 ipcMain.handle('guns:meta', (_e, id) => JSON.parse(fs.readFileSync(path.join(GUNS, id, 'meta.json'), 'utf8')));
 ipcMain.handle('guns:dir', () => GUNS);
 ipcMain.handle('guns:model', (_e, id) => { const b = zlib.gunzipSync(fs.readFileSync(path.join(GUNS, id, 'model.bin.gz'))); return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength); });

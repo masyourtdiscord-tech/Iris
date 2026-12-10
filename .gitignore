@@ -4,3 +4,5 @@ dist/
 .env
 selftest/
 dist-*/
+# templates from other games' models stay local (not published) until cleared
+assets/guns/cb_*/

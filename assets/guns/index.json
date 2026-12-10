@@ -397,5 +397,365 @@
     "category": "Bıçak",
     "W": 3072,
     "H": 616
+  },
+  {
+    "id": "cb_ak47",
+    "name": "AK-47",
+    "category": "Tüfek",
+    "set": "cb",
+    "setName": "CB Models 2026",
+    "W": 6144,
+    "H": 1908
+  },
+  {
+    "id": "cb_aug",
+    "name": "AUG",
+    "category": "Tüfek",
+    "set": "cb",
+    "setName": "CB Models 2026",
+    "W": 5928,
+    "H": 2506
+  },
+  {
+    "id": "cb_awp",
+    "name": "AWP",
+    "category": "Keskin Nişancı",
+    "set": "cb",
+    "setName": "CB Models 2026",
+    "W": 6144,
+    "H": 1376
+  },
+  {
+    "id": "cb_bizon",
+    "name": "PP-Bizon",
+    "category": "Hafif Makineli",
+    "set": "cb",
+    "setName": "CB Models 2026",
+    "W": 6144,
+    "H": 1538
+  },
+  {
+    "id": "cb_cz",
+    "name": "CZ75-Auto",
+    "category": "Tabanca",
+    "set": "cb",
+    "setName": "CB Models 2026",
+    "W": 3072,
+    "H": 2100
+  },
+  {
+    "id": "cb_deserteagle",
+    "name": "Desert Eagle",
+    "category": "Tabanca",
+    "set": "cb",
+    "setName": "CB Models 2026",
+    "W": 3144,
+    "H": 1948
+  },
+  {
+    "id": "cb_dualberettas",
+    "name": "Dual Berettas",
+    "category": "Tabanca",
+    "set": "cb",
+    "setName": "CB Models 2026",
+    "W": 3760,
+    "H": 2302
+  },
+  {
+    "id": "cb_famas",
+    "name": "FAMAS",
+    "category": "Tüfek",
+    "set": "cb",
+    "setName": "CB Models 2026",
+    "W": 6144,
+    "H": 1818
+  },
+  {
+    "id": "cb_fiveseven",
+    "name": "Five-SeveN",
+    "category": "Tabanca",
+    "set": "cb",
+    "setName": "CB Models 2026",
+    "W": 3072,
+    "H": 2146
+  },
+  {
+    "id": "cb_g3sg1",
+    "name": "G3SG1",
+    "category": "Keskin Nişancı",
+    "set": "cb",
+    "setName": "CB Models 2026",
+    "W": 6144,
+    "H": 1510
+  },
+  {
+    "id": "cb_galil",
+    "name": "Galil AR",
+    "category": "Tüfek",
+    "set": "cb",
+    "setName": "CB Models 2026",
+    "W": 6144,
+    "H": 1936
+  },
+  {
+    "id": "cb_glock",
+    "name": "Glock-18",
+    "category": "Tabanca",
+    "set": "cb",
+    "setName": "CB Models 2026",
+    "W": 3072,
+    "H": 1992
+  },
+  {
+    "id": "cb_knife_bayonet",
+    "name": "Bayonet",
+    "category": "Bıçak",
+    "set": "cb",
+    "setName": "CB Models 2026",
+    "W": 4216,
+    "H": 892
+  },
+  {
+    "id": "cb_knife_butterflyknife",
+    "name": "Butterfly Knife",
+    "category": "Bıçak",
+    "set": "cb",
+    "setName": "CB Models 2026",
+    "W": 4424,
+    "H": 728
+  },
+  {
+    "id": "cb_knife_falchionknife",
+    "name": "Falchion Knife",
+    "category": "Bıçak",
+    "set": "cb",
+    "setName": "CB Models 2026",
+    "W": 4920,
+    "H": 1134
+  },
+  {
+    "id": "cb_knife_gutknife",
+    "name": "Gut Knife",
+    "category": "Bıçak",
+    "set": "cb",
+    "setName": "CB Models 2026",
+    "W": 3688,
+    "H": 832
+  },
+  {
+    "id": "cb_knife_huntsmanknife",
+    "name": "Huntsman Knife",
+    "category": "Bıçak",
+    "set": "cb",
+    "setName": "CB Models 2026",
+    "W": 4600,
+    "H": 624
+  },
+  {
+    "id": "cb_knife_karambit",
+    "name": "Karambit",
+    "category": "Bıçak",
+    "set": "cb",
+    "setName": "CB Models 2026",
+    "W": 3088,
+    "H": 1828
+  },
+  {
+    "id": "cb_knife_m9",
+    "name": "M9 Bayonet",
+    "category": "Bıçak",
+    "set": "cb",
+    "setName": "CB Models 2026",
+    "W": 3072,
+    "H": 820
+  },
+  {
+    "id": "cb_m249",
+    "name": "M249",
+    "category": "Ağır Makineli",
+    "set": "cb",
+    "setName": "CB Models 2026",
+    "W": 6144,
+    "H": 1568
+  },
+  {
+    "id": "cb_m4a1",
+    "name": "M4A1-S",
+    "category": "Tüfek",
+    "set": "cb",
+    "setName": "CB Models 2026",
+    "W": 6144,
+    "H": 1632
+  },
+  {
+    "id": "cb_m4a4",
+    "name": "M4A4",
+    "category": "Tüfek",
+    "set": "cb",
+    "setName": "CB Models 2026",
+    "W": 6144,
+    "H": 2224
+  },
+  {
+    "id": "cb_mac10",
+    "name": "MAC-10",
+    "category": "Hafif Makineli",
+    "set": "cb",
+    "setName": "CB Models 2026",
+    "W": 3072,
+    "H": 3206
+  },
+  {
+    "id": "cb_mag7",
+    "name": "MAG-7",
+    "category": "Pompalı",
+    "set": "cb",
+    "setName": "CB Models 2026",
+    "W": 5448,
+    "H": 2148
+  },
+  {
+    "id": "cb_mp7",
+    "name": "MP7",
+    "category": "Hafif Makineli",
+    "set": "cb",
+    "setName": "CB Models 2026",
+    "W": 6144,
+    "H": 2726
+  },
+  {
+    "id": "cb_mp7sd",
+    "name": "MP7-SD",
+    "category": "Hafif Makineli",
+    "set": "cb",
+    "setName": "CB Models 2026",
+    "W": 6144,
+    "H": 2904
+  },
+  {
+    "id": "cb_mp9",
+    "name": "MP9",
+    "category": "Hafif Makineli",
+    "set": "cb",
+    "setName": "CB Models 2026",
+    "W": 6144,
+    "H": 2998
+  },
+  {
+    "id": "cb_negev",
+    "name": "Negev",
+    "category": "Ağır Makineli",
+    "set": "cb",
+    "setName": "CB Models 2026",
+    "W": 6144,
+    "H": 2046
+  },
+  {
+    "id": "cb_nova",
+    "name": "Nova",
+    "category": "Pompalı",
+    "set": "cb",
+    "setName": "CB Models 2026",
+    "W": 6144,
+    "H": 1310
+  },
+  {
+    "id": "cb_p2000",
+    "name": "P2000",
+    "category": "Tabanca",
+    "set": "cb",
+    "setName": "CB Models 2026",
+    "W": 3072,
+    "H": 2328
+  },
+  {
+    "id": "cb_p250",
+    "name": "P250",
+    "category": "Tabanca",
+    "set": "cb",
+    "setName": "CB Models 2026",
+    "W": 3072,
+    "H": 2322
+  },
+  {
+    "id": "cb_p90",
+    "name": "P90",
+    "category": "Hafif Makineli",
+    "set": "cb",
+    "setName": "CB Models 2026",
+    "W": 5360,
+    "H": 2350
+  },
+  {
+    "id": "cb_r8",
+    "name": "R8 Revolver",
+    "category": "Tabanca",
+    "set": "cb",
+    "setName": "CB Models 2026",
+    "W": 4552,
+    "H": 2340
+  },
+  {
+    "id": "cb_sawedoff",
+    "name": "Sawed-Off",
+    "category": "Pompalı",
+    "set": "cb",
+    "setName": "CB Models 2026",
+    "W": 6144,
+    "H": 1904
+  },
+  {
+    "id": "cb_scout",
+    "name": "SSG 08",
+    "category": "Keskin Nişancı",
+    "set": "cb",
+    "setName": "CB Models 2026",
+    "W": 6144,
+    "H": 1366
+  },
+  {
+    "id": "cb_sg",
+    "name": "SG 553",
+    "category": "Tüfek",
+    "set": "cb",
+    "setName": "CB Models 2026",
+    "W": 6144,
+    "H": 2494
+  },
+  {
+    "id": "cb_tec9",
+    "name": "Tec-9",
+    "category": "Tabanca",
+    "set": "cb",
+    "setName": "CB Models 2026",
+    "W": 3392,
+    "H": 2874
+  },
+  {
+    "id": "cb_ump",
+    "name": "UMP-45",
+    "category": "Hafif Makineli",
+    "set": "cb",
+    "setName": "CB Models 2026",
+    "W": 6144,
+    "H": 3030
+  },
+  {
+    "id": "cb_usp",
+    "name": "USP-S",
+    "category": "Tabanca",
+    "set": "cb",
+    "setName": "CB Models 2026",
+    "W": 5440,
+    "H": 2006
+  },
+  {
+    "id": "cb_xm",
+    "name": "XM1014",
+    "category": "Pompalı",
+    "set": "cb",
+    "setName": "CB Models 2026",
+    "W": 6144,
+    "H": 2416
   }
 ]

@@ -44,7 +44,7 @@ export function makeTools(S) {
 
   // ---------- painting tools ----------
   function paintTool(id, name, key, mode, extra = {}) {
-    const o = S.opts[id]; let st = null, st2 = null, sp = null, target = null, lastEnd = null; const addBoth = (x, y, p) => { st.add(x, y, p); if (st2) st2.add(doc().W - x, y, p); };
+    const o = S.opts[id]; let st = null, st2 = null, sp = null, target = null, lastEnd = null, line = null; const addBoth = (x, y, p) => { st.add(x, y, p); if (st2) st2.add(doc().W - x, y, p); };
     return {
       id, name, key, icon: extra.icon || id, mode,
       opts: [ { k: 'brush', type: 'brush' }, { k: 'size', label: 'Boyut', type: 'range', min: 1, max: 1500, unit: 'px', log: true },
@@ -55,7 +55,12 @@ export function makeTools(S) {
         ...(['brush', 'erase', 'dodge', 'burn'].includes(mode) ? [{ k: 'sym', type: 'select', label: 'Simetri', options: [['none', 'Yok'], ['x', 'Yatay (bu yüzde)'], ['face', 'Diğer yüze de'], ['both', 'İkisi']] }] : []),
         ...(extra.opts || []) ],
       cursorRadius: () => o.size / 2,
+      overlay(g, v) { if (!line) return; const [ax, ay] = v.toScr(...line.a), [bx, by] = v.toScr(...line.b); g.save(); g.lineCap = 'round'; g.strokeStyle = 'rgba(0,0,0,.55)'; g.lineWidth = Math.max(3, o.size * v.scale) + 2; g.beginPath(); g.moveTo(ax, ay); g.lineTo(bx, by); g.stroke(); g.strokeStyle = mode === 'erase' ? 'rgba(255,255,255,.6)' : S.fg; g.globalAlpha = 0.75; g.lineWidth = Math.max(1, o.size * v.scale); g.stroke(); g.restore(); },
       down(e, [x, y]) {
+        if (e.ctrlKey && !e.altKey) { if (!editable()) return; line = { a: [x, y], b: [x, y], p: pressureOf(e), e }; S.view.redrawOver(); return; }
+        this.begin(e, [x, y]);
+      },
+      begin(e, [x, y]) {
         if (mode === 'clone' && e.altKey) { S.cloneSrc = [x, y]; S.cloneOff = null; toast('Kaynak noktası seçildi. Şimdi boyayarak kopyala.'); return; }
         if (!editable()) return; if (mode === 'clone' && !S.cloneSrc) { toast('Önce Alt + tık ile kaynak noktası seç.'); return; }
         const brush = S.brushOf(id); const p = pressureOf(e);
@@ -74,11 +79,13 @@ export function makeTools(S) {
         sp = [x, y]; target = [x, y, p]; S.view.redraw();
       },
       move(e, [x, y]) {
+        if (line) { let bx = x, by = y; if (e.shiftKey) { const a = Math.atan2(y - line.a[1], x - line.a[0]), r = Math.hypot(x - line.a[0], y - line.a[1]), s = Math.round(a / (Math.PI / 4)) * (Math.PI / 4); bx = line.a[0] + Math.cos(s) * r; by = line.a[1] + Math.sin(s) * r; } line.b = [bx, by]; S.view.redrawOver(); return; }
         if (!st) return; const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [e]; const k = 1 - clamp(o.smoothing / 100) * 0.88;
         for (const ev of (evs.length ? evs : [e])) { const [dx, dy] = S.view.toDoc(ev.offsetX, ev.offsetY); target = [dx, dy, pressureOf(ev)]; sp = [sp[0] + (dx - sp[0]) * k, sp[1] + (dy - sp[1]) * k]; addBoth(sp[0], sp[1], target[2]); }
         S.view.redraw();
       },
       up() {
+        if (line) { const L0 = line; line = null; S.view.redrawOver(); if (Math.hypot(L0.b[0] - L0.a[0], L0.b[1] - L0.a[1]) < 1) return; const fe = { ...L0.e, ctrlKey: false, shiftKey: false }; this.begin(fe, L0.a); target = null; addBoth(L0.b[0], L0.b[1], L0.p); target = [L0.b[0], L0.b[1], L0.p]; }
         if (!st) return; if (o.smoothing > 0 && target) addBoth(target[0], target[1], target[2]);
         let item = st.end(name); lastEnd = target ? [target[0], target[1]] : null;
         if (st2) { const it2 = st2.end(name), D = doc(), other = D.side === 'L' ? 'R' : 'L'; if (it2) { D.edits[other]++; S.faceRev[other]++; const a = item; item = a ? { label: name + ' (simetri)', bytes: a.bytes + it2.bytes, undo() { a.undo(); it2.undo(); }, redo() { a.redo(); it2.redo(); } } : it2; } st2 = null; }
@@ -122,7 +129,8 @@ export function makeTools(S) {
       { k: 'tol', label: 'Tolerans', type: 'range', min: 0, max: 255 }, { k: 'contig', label: 'Bitişik', type: 'check' }, { k: 'all', label: 'Tüm katmanlar', type: 'check' }],
     down(e, [x, y]) { const D = doc(), op = selOp(e, S.opts.wand.op); let m;
       if (S.opts.wand.mode === 'part' && !doc().meta.custom) { m = partMask(tpl(), D.W, D.H, x, y); if (!m) { toast('Burada silah yok.'); return; } S.applySel(m, op, 'Parça seç'); return; }
-      const src = S.opts.wand.all || layer().kind !== 'pixel' && layer().kind ? S.flatten() : layer().canvas; const data = readPixels(src);
+      let src = S.opts.wand.all || layer().kind !== 'pixel' && layer().kind ? S.flatten() : layer().canvas; let data = readPixels(src);
+      if (src === layer().canvas && data[(Math.round(y) * D.W + Math.round(x)) * 4 + 3] === 0) { src = S.flatten(); data = readPixels(src); toast('Bu katman burada boş: tüm katmanlara bakılarak seçildi.'); }
       const a = floodMask(data, D.W, D.H, x, y, S.opts.wand.tol, S.opts.wand.contig); if (!a) return; S.applySel(maskFromAlphaArray(D.W, D.H, a), op, 'Sihirli değnek'); } };
 
   // ---------- move & free transform ----------

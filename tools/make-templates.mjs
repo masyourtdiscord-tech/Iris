@@ -139,10 +139,12 @@ for (const f of fs.readdirSync(SRC).filter(f => /^weapon_.*\.obj$/.test(f)).sort
   const head = Buffer.alloc(12); head.writeUInt32LE(pos.length / 3, 0); head.writeUInt32LE(idx.length, 4); head.writeUInt32LE(1, 8);
   const pad = Buffer.alloc((4 - (nq.length % 4)) % 4);
   fs.writeFileSync(path.join(dir, 'model.bin.gz'), zlib.gzipSync(Buffer.concat([head, Buffer.from(pos.buffer, pos.byteOffset, pos.byteLength), Buffer.from(nq.buffer), pad, Buffer.from(idx.buffer, idx.byteOffset, idx.byteLength)]), { level: 9 }));
-  const [name, cat] = NAMES[key] || [id, 'Diğer'];
-  const meta = { id, file: f, name, category: cat, W, H, z: win.z, y: win.y, parts: pr.count, convention: 'x: z from z[0] (muzzle, left on L) to z[1]; y: y from y[1] (top) to y[0]; L = seen from +X, R = seen from -X (muzzle right)' };
+  // OBJs from tools/roblox-viewmodels.mjs carry their own name / category / set in a first-line comment
+  let im = null; { const head = fs.readFileSync(path.join(SRC, f), 'utf8').slice(0, 600).split('\n')[0]; const mm = /^# iris-meta (\{.*\})/.exec(head); if (mm) im = JSON.parse(mm[1]); }
+  const [name, cat] = im ? [im.name, im.category] : (NAMES[key] || [id, 'Diğer']);
+  const meta = { id, file: f, name, category: cat, ...(im ? { set: im.set, setName: im.setName } : {}), W, H, z: win.z, y: win.y, parts: pr.count, convention: 'x: z from z[0] (muzzle, left on L) to z[1]; y: y from y[1] (top) to y[0]; L = seen from +X, R = seen from -X (muzzle right)' };
   fs.writeFileSync(path.join(dir, 'meta.json'), JSON.stringify(meta, null, 2));
-  index.push({ id, name, category: cat, W, H });
+  index.push({ id, name, category: cat, ...(im ? { set: im.set, setName: im.setName } : {}), W, H });
   console.log(id.padEnd(16), `${W}x${H}`, 'parts', pr.count, ((Date.now() - t0) / 1000).toFixed(1) + 's');
 }
 // merge into the existing list (guns and knives come from different folders)

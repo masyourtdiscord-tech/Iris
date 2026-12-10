@@ -3,7 +3,7 @@
 # Iris
 
 Iris, Kontra silah ve bıçak skinleri için Photoshop benzeri masaüstü çizim uygulaması (Windows, Electron).
-35 CS2 silahının ve 22 CS2 bıçağının şablonu içinde gelir. Katmanlarla çizersin, fotoğraf ve kendi fırçalarını eklersin, sonucu canlı 3D'de görürsün.
+35 CS2 silahının ve 22 CS2 bıçağının şablonu içinde gelir (yerel kurulumda CB Models 2026'nın 40 şablonu da). Katmanlarla çizersin, fotoğraf ve kendi fırçalarını eklersin, sonucu canlı 3D'de görürsün.
 Bitince Blender'a hazır doku haritalarını dışa aktarırsın.
 
 ## Özellikler
@@ -92,6 +92,19 @@ Bitince Blender'a hazır doku haritalarını dışa aktarırsın.
   - Bunun çalışması için repo herkese açık olmalı ve sürüm GitHub Releases'a `latest.yml` ile yüklenmeli: `npm run dist` sonrası `dist/` içindeki kurulum `.exe`'si, `.blockmap` ve `latest.yml` sürüme eklenir. Gizli repoda güncelleyici sürümü göremez.
 - **Diller.** Türkçe, English, Русский, Deutsch (Görünüm → Dil ya da açılış ekranı). Seçim hatırlanır.
 - **Kısayol özelleştirme.** Yardım → Kısayolları Özelleştir: araç tuşları ve menü kısayolları değiştirilebilir.
+
+### v0.3.1'de gelenler
+
+- **Bağlı ayna.** Bir yüzü diğerine aynaladığında o yüz canlı ayna olur: kaynak yüzde yaptığın her şey 3D'ye, dışa aktarıma ve kayda kendiliğinden gelir. Aynalanan yüzü kendin düzenlersen bağlantı kopar ve yüz bağımsız olur. Bağlantı projeyle birlikte kaydedilir.
+- **Düz çizgi.** Fırça, silgi ve benzer araçlarda Ctrl + sürükle düz çizgi çeker (Shift ile 45° adım). Shift + tık son noktadan düz çizgi çekmeye devam eder.
+- **Seçimin içine yerleştirme.** Seçim varken fotoğraf eklersen fotoğraf seçimi kaplar ve seçimden bir katman maskesi alır (Photoshop'taki "İçine Yapıştır").
+- **Sihirli değnek.** Varsayılan olarak tüm katmanlara bakar. Aktif katman tıklanan yerde boşsa kendiliğinden tüm katmanlara bakar.
+- **3D renkleri.** 3D önizleme rengi soldurmayan "Neutral" ton eşlemesine geçti; doygun renkler artık soluk görünmez.
+- **CB Models 2026.** 33 silah ve 7 bıçak ayrı bir bölümde. Roblox görünüm modellerinden `tools/roblox-viewmodels.mjs` ile üretilir (bıçaklar otomatik hizalanır). Bu modeller başka bir oyuna ait olduğu için repoya konmaz (`.gitignore`); uygulama klasörü olmayan şablonları listelemez.
+- **Dil.** İlk açılışta arayüz İngilizce. Metin ayıklayıcı artık JavaScript'i ayrıştırarak çalışıyor (acorn), kaçan metin kalmıyor.
+- **Döner tabla videosu.** Donanım kodlayıcı boş video döndürürse WebM ile kendiliğinden yeniden dener.
+- **Yeni logo.**
+- **Odaklı test.** `electron . --selftest=<ad>` yalnızca `app/renderer/js/<ad>.js` dosyasındaki `run(S)` testini çalıştırır.
 
 Çeviri metinleri `app/renderer/i18n/` altında. Arayüze yeni metin eklenince `node tools/i18n-extract.mjs` metin listesini (`source.json`) yeniler; eksik çeviriler `en/ru/de.json` dosyalarına eklenir.
 

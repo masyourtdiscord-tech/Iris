@@ -26,7 +26,7 @@ input[type=range] { accent-color: var(--acc); }
 .home-head { display: flex; align-items: center; gap: 18px; margin-bottom: 18px; }
 .brand { display: flex; align-items: center; gap: 12px; margin-right: auto; }
 .brand b { font-size: 20px; display: block; } .brand small { color: var(--dim); }
-.logo { width: 46px; height: 46px; display: block; filter: drop-shadow(0 2px 6px rgba(0,0,0,.35)); }
+.logo { width: 48px; height: 48px; display: block; border-radius: 11px; box-shadow: 0 2px 8px rgba(0,0,0,.35); }
 .brand b { letter-spacing: .5px; }
 #gunSearch { width: 320px; padding: 8px 12px; font-size: 14px; }
 #recent { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
@@ -178,3 +178,4 @@ input[type=range] { accent-color: var(--acc); }
 #toast { position: fixed; left: 50%; bottom: 40px; transform: translateX(-50%); background: rgba(20,20,20,.88); color: #fff; border: 1px solid #000; padding: 6px 14px; border-radius: 6px; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 60; }
 #toast.show { opacity: 1; }
 ::-webkit-scrollbar { width: 10px; height: 10px; } ::-webkit-scrollbar-thumb { background: #44474e; border-radius: 6px; } ::-webkit-scrollbar-track { background: transparent; }
+.set-title { margin: 34px 0 4px; padding-top: 18px; border-top: 1px solid var(--line, rgba(127,127,127,.25)); font-size: 20px; font-weight: 700; letter-spacing: .3px; }

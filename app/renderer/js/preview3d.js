@@ -8,7 +8,7 @@ import { RoomEnvironment } from '../vendor/RoomEnvironment.js';
 export class Preview3D {
   constructor(wrap) {
     this.wrap = wrap; this.renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, alpha: true }); this.ray = new THREE.Raycaster(); this.paintMode = false;
-    this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1)); this.renderer.toneMapping = THREE.AgXToneMapping; this.renderer.toneMappingExposure = 1.1;
+    this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1)); this.renderer.toneMapping = THREE.NeutralToneMapping; this.renderer.toneMappingExposure = 1.0;  // Neutral keeps the painted colours saturated (AgX washed them out)
     wrap.append(this.renderer.domElement);
     this.scene = new THREE.Scene(); this.scene.background = new THREE.Color('#16171b');
     const pm = new THREE.PMREMGenerator(this.renderer); this.envTex = pm.fromScene(new RoomEnvironment(), 0.04).texture; this.scene.environment = this.envTex;
@@ -93,11 +93,15 @@ diffuseColor.rgb *= kCol.rgb;`)
     return Promise.resolve(fn()).finally(done); }
   renderStill(w, h, bg) { return this.withSize(w, h, bg, () => { this.renderer.render(this.scene, this.camera); return new Promise(res => this.renderer.domElement.toBlob(b => b.arrayBuffer().then(res), 'image/png')); }); }
   // a full turn around the gun recorded from the canvas (MP4 when the platform can, WebM otherwise)
-  recordTurntable({ seconds = 6, w = 1920, h = 1080, fps = 30, bg = 'dark' } = {}, onProgress) {
-    return this.withSize(w, h, bg, () => new Promise((resolve, reject) => {
-      const types = ['video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm']; const type = types.find(t => window.MediaRecorder && MediaRecorder.isTypeSupported(t)); if (!type) { reject(new Error('Video kaydı desteklenmiyor')); return; }
-      const stream = this.renderer.domElement.captureStream(fps), rec = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: w * h * 6 }), chunks = []; rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
-      rec.onstop = async () => { const blob = new Blob(chunks, { type }); resolve({ buf: await blob.arrayBuffer(), ext: type.includes('mp4') ? 'mp4' : 'webm' }); };
+  // a hardware encoder can return nothing (busy GPU): then the next format is tried
+  async recordTurntable(opts = {}, onProgress) {
+    const types = ['video/mp4;codecs=avc1', 'video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'].filter(t => window.MediaRecorder && MediaRecorder.isTypeSupported(t)); if (!types.length) throw new Error('Video kaydı desteklenmiyor');
+    for (const type of types) { const r = await this._record(opts, onProgress, type); if (r.buf.byteLength > 2000) return r; console.warn('turntable: empty video with', type); }
+    throw new Error('Video kaydı boş çıktı'); }
+  _record({ seconds = 6, w = 1920, h = 1080, fps = 30, bg = 'dark' } = {}, onProgress, type) {
+    return this.withSize(w, h, bg, () => new Promise((resolve) => {
+      const stream = this.renderer.domElement.captureStream(fps), rec = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: w * h * 6 }), chunks = []; rec.ondataavailable = (e) => e.data.size && chunks.push(e.data); rec.onerror = () => { try { rec.stop(); } catch (e) { } };
+      rec.onstop = async () => { stream.getTracks().forEach(t => t.stop()); const blob = new Blob(chunks, { type }); resolve({ buf: await blob.arrayBuffer(), ext: type.includes('mp4') ? 'mp4' : 'webm' }); };
       const t = this.controls.target.clone(), off = this.camera.position.clone().sub(t), r = Math.hypot(off.x, off.z), y = off.y, a0 = Math.atan2(off.x, off.z), start = performance.now(), dur = seconds * 1000; this.recording = true;
       rec.start(250); const step = () => { const k = Math.min(1, (performance.now() - start) / dur), a = a0 + k * Math.PI * 2; this.camera.position.set(t.x + Math.sin(a) * r, t.y + y, t.z + Math.cos(a) * r); this.camera.lookAt(t); this.renderer.render(this.scene, this.camera); onProgress && onProgress(k);
         if (k < 1) requestAnimationFrame(step); else { this.renderer.render(this.scene, this.camera); setTimeout(() => { try { rec.requestData(); } catch (e) { } setTimeout(() => { this.recording = false; rec.stop(); }, 350); }, 150); } }; requestAnimationFrame(step); })); }

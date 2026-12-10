@@ -22,6 +22,7 @@ function translate(s) {
   let r = exact.get(core);
   if (r === undefined) for (const p of patterns) { const m = p.re.exec(core); if (m) { r = p.out.replace(/\{(\d+)\}/g, (_, i) => { const v = m[p.idx.indexOf(+i) + 1]; return exact.get(v) ?? v; }); break; } }
   if (r === undefined) r = bySegments(core);
+  if (r === undefined) { const m = /^(.*\S)\s+(\d+)$/.exec(core); if (m && exact.has(m[1])) r = exact.get(m[1]) + ' ' + m[2]; }   // 'Fırçam ' + n, 'Katman ' + n
   return r === undefined ? s : lead + r + trail;
 }
 // fallback for strings glued from pieces ("Fırça (B) · sağ tık: grup")
