@@ -1,0 +1,18 @@
+{
+  "id": "g3sg1",
+  "file": "weapon_snip_g3sg1.obj",
+  "name": "G3SG1",
+  "category": "Keskin Nişancı",
+  "W": 5856,
+  "H": 1562,
+  "z": [
+    29.334,
+    -14.019
+  ],
+  "y": [
+    -2.485,
+    9.076
+  ],
+  "parts": 46,
+  "convention": "x: z from z[0] (muzzle, left on L) to z[1]; y: y from y[1] (top) to y[0]; L = seen from +X, R = seen from -X (muzzle right)"
+}

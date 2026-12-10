@@ -1,0 +1,18 @@
+{
+  "id": "mag7",
+  "file": "weapon_shot_mag7.obj",
+  "name": "MAG-7",
+  "category": "Pompalı",
+  "W": 3488,
+  "H": 1430,
+  "z": [
+    18.946,
+    -6.88
+  ],
+  "y": [
+    -3.548,
+    7.047
+  ],
+  "parts": 32,
+  "convention": "x: z from z[0] (muzzle, left on L) to z[1]; y: y from y[1] (top) to y[0]; L = seen from +X, R = seen from -X (muzzle right)"
+}

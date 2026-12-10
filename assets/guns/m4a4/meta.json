@@ -1,0 +1,18 @@
+{
+  "id": "m4a4",
+  "file": "weapon_rif_m4a4.obj",
+  "name": "M4A4",
+  "category": "Tüfek",
+  "W": 4824,
+  "H": 1614,
+  "z": [
+    22.065,
+    -13.649
+  ],
+  "y": [
+    -4.1,
+    7.856
+  ],
+  "parts": 67,
+  "convention": "x: z from z[0] (muzzle, left on L) to z[1]; y: y from y[1] (top) to y[0]; L = seen from +X, R = seen from -X (muzzle right)"
+}

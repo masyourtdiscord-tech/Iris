@@ -1,0 +1,18 @@
+{
+  "id": "mp5sd",
+  "file": "weapon_smg_mp5sd.obj",
+  "name": "MP5-SD",
+  "category": "Hafif Makineli",
+  "W": 3840,
+  "H": 1674,
+  "z": [
+    22.912,
+    -5.517
+  ],
+  "y": [
+    -4.591,
+    7.809
+  ],
+  "parts": 26,
+  "convention": "x: z from z[0] (muzzle, left on L) to z[1]; y: y from y[1] (top) to y[0]; L = seen from +X, R = seen from -X (muzzle right)"
+}

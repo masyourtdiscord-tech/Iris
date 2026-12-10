@@ -1,0 +1,18 @@
+{
+  "id": "knife_stiletto",
+  "file": "weapon_knife_stiletto.obj",
+  "name": "Stiletto Knife",
+  "category": "Bıçak",
+  "W": 3072,
+  "H": 396,
+  "z": [
+    6.781,
+    -6.781
+  ],
+  "y": [
+    -0.873,
+    0.873
+  ],
+  "parts": 21,
+  "convention": "x: z from z[0] (muzzle, left on L) to z[1]; y: y from y[1] (top) to y[0]; L = seen from +X, R = seen from -X (muzzle right)"
+}

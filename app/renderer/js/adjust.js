@@ -1,0 +1,202 @@
+// Image adjustments and filters with live preview, plus the layer style / material / brush / fill dialogs and the help.
+import { HELP } from './help.js';
+import { currentLang } from './i18n.js';
+import { canvas, dialog, h, clamp, hex2rgb, toast } from './util.js';
+import { beginPixels, endPixels } from './history.js';
+import { MATERIALS, descendantIds } from './doc.js';
+
+// apply fn(srcCanvas) -> canvas to the active layer, only inside the selection
+function processed(layer, sel, fn) {
+  const W = layer.canvas.width, H = layer.canvas.height; const out = fn(layer.canvas);
+  if (!sel) return out; const r = canvas(W, H), g = r.getContext('2d'); g.drawImage(layer.canvas, 0, 0); g.globalCompositeOperation = 'destination-out'; g.drawImage(sel, 0, 0);
+  const t = canvas(W, H), tg = t.getContext('2d'); tg.drawImage(out, 0, 0); tg.globalCompositeOperation = 'destination-in'; tg.drawImage(sel, 0, 0);
+  g.globalCompositeOperation = 'source-over'; g.drawImage(t, 0, 0); return r;
+}
+const viaFilter = (f) => (src) => { const c = canvas(src.width, src.height), g = c.getContext('2d'); g.filter = f; g.drawImage(src, 0, 0); return c; };
+function viaPixels(fn) { return (src) => { const W = src.width, H = src.height, c = canvas(W, H), g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(src, 0, 0); const id = g.getImageData(0, 0, W, H); fn(id.data, W, H); g.putImageData(id, 0, 0); return c; }; }
+
+const ADJ = {
+  bc: { title: 'Parlaklık / Kontrast', fields: [{ key: 'b', label: 'Parlaklık', type: 'range', min: -100, max: 100, value: 0 }, { key: 'c', label: 'Kontrast', type: 'range', min: -100, max: 100, value: 0 }],
+    fn: (v) => viaFilter(`brightness(${1 + v.b / 100}) contrast(${1 + v.c / 100})`) },
+  hs: { title: 'Ton / Doygunluk', fields: [{ key: 'h', label: 'Ton', type: 'range', min: -180, max: 180, value: 0 }, { key: 's', label: 'Doygunluk', type: 'range', min: -100, max: 100, value: 0 }, { key: 'l', label: 'Açıklık', type: 'range', min: -100, max: 100, value: 0 }],
+    fn: (v) => viaFilter(`hue-rotate(${v.h}deg) saturate(${1 + v.s / 100}) brightness(${1 + v.l / 100})`) },
+  levels: { title: 'Düzeyler', fields: [{ key: 'lo', label: 'Siyah nokta', type: 'range', min: 0, max: 253, value: 0 }, { key: 'gm', label: 'Orta ton (gama)', type: 'range', min: 10, max: 300, value: 100 }, { key: 'hi', label: 'Beyaz nokta', type: 'range', min: 2, max: 255, value: 255 }],
+    fn: (v) => { const lut = new Uint8ClampedArray(256); for (let i = 0; i < 256; i++) { const t = clamp((i - v.lo) / Math.max(1, v.hi - v.lo)); lut[i] = 255 * Math.pow(t, 100 / v.gm); } return viaPixels(d => { for (let i = 0; i < d.length; i += 4) { d[i] = lut[d[i]]; d[i + 1] = lut[d[i + 1]]; d[i + 2] = lut[d[i + 2]]; } }); } },
+  balance: { title: 'Renk Dengesi', fields: [{ key: 'r', label: 'Camgöbeği ↔ Kırmızı', type: 'range', min: -100, max: 100, value: 0 }, { key: 'g', label: 'Macenta ↔ Yeşil', type: 'range', min: -100, max: 100, value: 0 }, { key: 'b', label: 'Sarı ↔ Mavi', type: 'range', min: -100, max: 100, value: 0 }],
+    fn: (v) => viaPixels(d => { for (let i = 0; i < d.length; i += 4) { const l = (d[i] + d[i + 1] + d[i + 2]) / 765, w = 4 * l * (1 - l) * 0.9 + 0.1; d[i] += v.r * w; d[i + 1] += v.g * w; d[i + 2] += v.b * w; } }) },
+  bw: { title: 'Siyah Beyaz', instant: true, fn: () => viaFilter('grayscale(1)') },
+  invert: { title: 'Negatif', instant: true, fn: () => viaFilter('invert(1)') },
+  tint: { title: 'Renk Tonu (Tint)', fields: [{ key: 'c', label: 'Renk', type: 'color', value: '#c9a456' }, { key: 'a', label: 'Güç', type: 'range', min: 0, max: 100, value: 100 }],
+    fn: (v) => { const [r, g, b] = hex2rgb(v.c); return viaPixels(d => { for (let i = 0; i < d.length; i += 4) { const l = (d[i] * 0.3 + d[i + 1] * 0.59 + d[i + 2] * 0.11) / 255, k = v.a / 100; const tr = l < 0.5 ? 2 * l * r : 255 - 2 * (1 - l) * (255 - r), tg = l < 0.5 ? 2 * l * g : 255 - 2 * (1 - l) * (255 - g), tb = l < 0.5 ? 2 * l * b : 255 - 2 * (1 - l) * (255 - b); d[i] += (tr - d[i]) * k; d[i + 1] += (tg - d[i + 1]) * k; d[i + 2] += (tb - d[i + 2]) * k; } }); } },
+  blur: { title: 'Gauss Bulanıklığı', fields: [{ key: 'r', label: 'Yarıçap (px)', type: 'range', min: 0, max: 100, step: 0.5, value: 4 }], fn: (v) => viaFilter(`blur(${v.r}px)`) },
+  sharpen: { title: 'Keskinleştir', fields: [{ key: 'a', label: 'Miktar', type: 'range', min: 0, max: 300, value: 80 }, { key: 'r', label: 'Yarıçap (px)', type: 'range', min: 0.5, max: 10, step: 0.5, value: 1.5 }],
+    fn: (v) => (src) => { const W = src.width, H = src.height, bl = canvas(W, H), bg = bl.getContext('2d', { willReadFrequently: true }); bg.filter = `blur(${v.r}px)`; bg.drawImage(src, 0, 0); const B = bg.getImageData(0, 0, W, H).data; const c = canvas(W, H), g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(src, 0, 0); const id = g.getImageData(0, 0, W, H), d = id.data, k = v.a / 100; for (let i = 0; i < d.length; i += 4) { d[i] += (d[i] - B[i]) * k; d[i + 1] += (d[i + 1] - B[i + 1]) * k; d[i + 2] += (d[i + 2] - B[i + 2]) * k; } g.putImageData(id, 0, 0); return c; } },
+  noise: { title: 'Gürültü Ekle', fields: [{ key: 'a', label: 'Miktar', type: 'range', min: 0, max: 100, value: 12 }, { key: 'mono', label: 'Tek renkli', type: 'check', value: true }],
+    fn: (v) => viaPixels(d => { let s = 7; const r = () => { s = (s * 16807) % 2147483647; return s / 2147483647 - 0.5; }; for (let i = 0; i < d.length; i += 4) { if (!d[i + 3]) continue; const n = r() * v.a * 2.55; d[i] += n; d[i + 1] += v.mono ? n : r() * v.a * 2.55; d[i + 2] += v.mono ? n : r() * v.a * 2.55; } }) },
+  emboss: { title: 'Kabartma', instant: true, fn: () => viaPixels((d, W, H) => { const s = new Uint8ClampedArray(d); for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) { const i = (y * W + x) * 4; for (let c = 0; c < 3; c++) d[i + c] = 128 + (s[i + c] - s[i - W * 4 - 4 + c]) * 2; } }) },
+  pixelate: { title: 'Pikselleştir', fields: [{ key: 's', label: 'Hücre boyutu (px)', type: 'range', min: 2, max: 200, value: 16 }],
+    fn: (v) => (src) => { const W = src.width, H = src.height, sm = canvas(Math.max(1, Math.round(W / v.s)), Math.max(1, Math.round(H / v.s))); sm.getContext('2d').drawImage(src, 0, 0, sm.width, sm.height); const c = canvas(W, H), g = c.getContext('2d'); g.imageSmoothingEnabled = false; g.drawImage(sm, 0, 0, W, H); return c; } },
+};
+// more filters (GPU where possible, CPU otherwise)
+let nseed = 1; const nrand = () => { nseed = (nseed * 16807) % 2147483647; return nseed / 2147483647; };
+function valueNoise(W, H, cell, seed) { const gw = Math.ceil(W / cell) + 2, gh = Math.ceil(H / cell) + 2, g = new Float32Array(gw * gh); nseed = seed; for (let i = 0; i < g.length; i++) g[i] = nrand();
+  const out = new Float32Array(W * H); for (let y = 0; y < H; y++) { const fy = y / cell, iy = fy | 0, ty = fy - iy, sy = ty * ty * (3 - 2 * ty); for (let x = 0; x < W; x++) { const fx = x / cell, ix = fx | 0, tx = fx - ix, sx = tx * tx * (3 - 2 * tx); const a = g[iy * gw + ix], b = g[iy * gw + ix + 1], c = g[(iy + 1) * gw + ix], d = g[(iy + 1) * gw + ix + 1]; out[y * W + x] = a + (b - a) * sx + (c - a) * sy + (a - b - c + d) * sx * sy; } } return out; }
+function linesBlur(S, r) { const d = S.doc, t = d.tpl[d.side], c = canvas(d.W, d.H), g = c.getContext('2d', { willReadFrequently: true }); g.filter = `blur(${Math.max(0.5, r)}px)`; g.drawImage(t.lines, 0, 0); g.filter = 'none'; return g.getImageData(0, 0, d.W, d.H).data; }
+Object.assign(ADJ, {
+  posterize: { title: 'Posterleştir', fields: [{ key: 'n', label: 'Düzey', type: 'range', min: 2, max: 32, value: 5 }], fn: (v) => viaPixels(d => { const k = 255 / (v.n - 1); for (let i = 0; i < d.length; i += 4) for (let c = 0; c < 3; c++) d[i + c] = Math.round(Math.round(d[i + c] / k) * k); }) },
+  threshold: { title: 'Eşik', fields: [{ key: 't', label: 'Eşik düzeyi', type: 'range', min: 1, max: 254, value: 128 }], fn: (v) => viaPixels(d => { for (let i = 0; i < d.length; i += 4) { const l = d[i] * 0.3 + d[i + 1] * 0.59 + d[i + 2] * 0.11; d[i] = d[i + 1] = d[i + 2] = l >= v.t ? 255 : 0; } }) },
+  motion: { title: 'Hareket Bulanıklığı', fields: [{ key: 'a', label: 'Açı', type: 'range', min: 0, max: 180, value: 0 }, { key: 'd', label: 'Uzaklık (px)', type: 'range', min: 1, max: 300, value: 40 }],
+    fn: (v) => (src) => { const c = canvas(src.width, src.height), g = c.getContext('2d'), n = Math.min(48, Math.max(6, Math.round(v.d / 3))), a = v.a * Math.PI / 180; g.globalCompositeOperation = 'lighter'; g.globalAlpha = 1 / n; for (let k = 0; k < n; k++) { const t = (k / (n - 1) - 0.5) * v.d; g.drawImage(src, Math.cos(a) * t, -Math.sin(a) * t); } return c; } },
+  wave: { title: 'Dalga', fields: [{ key: 'amp', label: 'Genlik (px)', type: 'range', min: 1, max: 200, value: 20 }, { key: 'len', label: 'Dalga boyu (px)', type: 'range', min: 10, max: 2000, value: 240 }, { key: 'dir', label: 'Yön', type: 'select', value: 'h', options: [['h', 'Yatay kayma'], ['v', 'Dikey kayma']] }],
+    fn: (v) => (src) => { const W = src.width, H = src.height, c = canvas(W, H), g = c.getContext('2d'); if (v.dir === 'h') for (let y = 0; y < H; y += 2) g.drawImage(src, 0, y, W, 2, Math.sin(y / v.len * Math.PI * 2) * v.amp, y, W, 2); else for (let x = 0; x < W; x += 2) g.drawImage(src, x, 0, 2, H, x, Math.sin(x / v.len * Math.PI * 2) * v.amp, 2, H); return c; } },
+  edges: { title: 'Kenar Bul', instant: true, fn: () => viaPixels((d, W, H) => { const s = new Uint8ClampedArray(d); const L = (i) => s[i] * 0.3 + s[i + 1] * 0.59 + s[i + 2] * 0.11;
+    for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) { const i = (y * W + x) * 4, r = W * 4; const gx = -L(i - r - 4) - 2 * L(i - 4) - L(i + r - 4) + L(i - r + 4) + 2 * L(i + 4) + L(i + r + 4), gy = -L(i - r - 4) - 2 * L(i - r) - L(i - r + 4) + L(i + r - 4) + 2 * L(i + r) + L(i + r + 4); const m = 255 - Math.min(255, Math.hypot(gx, gy)); d[i] = d[i + 1] = d[i + 2] = m; } }) },
+  glitch: { title: 'Glitch', fields: [{ key: 'shift', label: 'Renk kayması (px)', type: 'range', min: 0, max: 80, value: 12 }, { key: 'slices', label: 'Dilim sayısı', type: 'range', min: 0, max: 80, value: 18 }, { key: 'off', label: 'Dilim kayması (px)', type: 'range', min: 0, max: 400, value: 90 }, { key: 'seed', label: 'Rastgelelik', type: 'range', min: 1, max: 99, value: 7 }],
+    fn: (v) => viaPixels((d, W, H) => { const s = new Uint8ClampedArray(d); nseed = v.seed * 7919; const sh = Math.round(v.shift); for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const i = (y * W + x) * 4, xr = Math.min(W - 1, x + sh), xb = Math.max(0, x - sh); d[i] = s[(y * W + xr) * 4]; d[i + 2] = s[(y * W + xb) * 4 + 2]; d[i + 3] = Math.max(s[i + 3], s[(y * W + xr) * 4 + 3], s[(y * W + xb) * 4 + 3]); }
+      const s2 = new Uint8ClampedArray(d); for (let k = 0; k < v.slices; k++) { const y0 = Math.floor(nrand() * H), hh = 4 + Math.floor(nrand() * H / 20), dx = Math.round((nrand() - 0.5) * 2 * v.off); for (let y = y0; y < Math.min(H, y0 + hh); y++) for (let x = 0; x < W; x++) { const sx = x - dx; const i = (y * W + x) * 4; if (sx < 0 || sx >= W) { d[i + 3] = 0; continue; } const j = (y * W + sx) * 4; d[i] = s2[j]; d[i + 1] = s2[j + 1]; d[i + 2] = s2[j + 2]; d[i + 3] = s2[j + 3]; } } }) },
+  wear: { title: 'Kenar Aşınması (silah kenarlarında boya dökülür)', gunOnly: true, fields: [{ key: 'w', label: 'Genişlik (px)', type: 'range', min: 2, max: 80, value: 10 }, { key: 'a', label: 'Miktar', type: 'range', min: 0, max: 100, value: 45 }, { key: 'grain', label: 'Pürüz ölçeği', type: 'range', min: 2, max: 60, value: 9 }, { key: 'seed', label: 'Rastgelelik', type: 'range', min: 1, max: 99, value: 3 }],
+    fn: (v, S) => { const Lb = linesBlur(S, v.w / 2); return viaPixels((d, W, H) => { const n1 = valueNoise(W, H, v.grain, v.seed * 101), n2 = valueNoise(W, H, v.grain * 4, v.seed * 37 + 5), k = v.a / 100;
+      for (let i = 0, p = 0; i < d.length; i += 4, p++) { const e = Math.min(1, Lb[i + 3] / 255 * 4.5), nz = n1[p] * 0.6 + n2[p] * 0.4; const wear = Math.min(1, e) * (0.35 + k * 0.9) + (nz - 0.5) * 0.9 - 0.62; if (wear > 0) d[i + 3] *= Math.max(0, 1 - wear * 5); } }); } },
+  grime: { title: 'Kir / Eskitme', fields: [{ key: 'a', label: 'Miktar', type: 'range', min: 0, max: 100, value: 45 }, { key: 'scale', label: 'Leke ölçeği', type: 'range', min: 4, max: 200, value: 40 }, { key: 'col', label: 'Kir rengi', type: 'color', value: '#3a2a18' }, { key: 'seed', label: 'Rastgelelik', type: 'range', min: 1, max: 99, value: 11 }],
+    fn: (v, S) => { const Lb = S.doc.meta.custom ? null : linesBlur(S, 10); const [cr, cg, cb] = hex2rgb(v.col); return viaPixels((d, W, H) => { const n1 = valueNoise(W, H, v.scale, v.seed * 13), n2 = valueNoise(W, H, v.scale / 5 + 1, v.seed * 71), k = v.a / 100;
+      for (let i = 0, p = 0; i < d.length; i += 4, p++) { if (!d[i + 3]) continue; const cav = Lb ? Lb[i + 3] / 255 : 0, m = Math.min(1, Math.max(0, (n1[p] - 0.45) * 1.8 + (n2[p] - 0.5) * 0.5 + cav * 1.3) * k); d[i] += (cr - d[i]) * m; d[i + 1] += (cg - d[i + 1]) * m; d[i + 2] += (cb - d[i + 2]) * m; } }); } },
+});
+export async function runAdjust(S, key) {
+  const A = ADJ[key], L = S.doc.layer; if (!L) return; if ((L.kind || 'pixel') !== 'pixel') { toast('Ayarlamalar boya katmanlarında çalışır; tüm görüntü için Katman → Yeni Ayarlama Katmanı kullan.'); return; } if (A.gunOnly && S.doc.meta.custom) { toast('Bu efekt silah şablonu gerektirir.'); return; } if (L.locked) { toast('Katman kilitli.'); return; } if (L.text) { toast('Metin katmanı: önce sağ tık → Rasterleştir.'); return; }
+  const sel = S.doc.face.sel;
+  if (A.instant) { const tok = beginPixels(L); const out = processed(L, sel, A.fn({}, S)); L.ctx.clearRect(0, 0, out.width, out.height); L.ctx.drawImage(out, 0, 0); L.touch(); S.commit(endPixels(tok, A.title)); return; }
+  let timer = null, last = null; const preview = (v) => { clearTimeout(timer); timer = setTimeout(() => { last = processed(L, sel, A.fn(v, S)); S.live = { layer: L, canvas: last }; S.view.redraw(); }, 90); };
+  const v = await dialog({ title: A.title, fields: A.fields.map(f => ({ ...f })), onChange: preview });
+  clearTimeout(timer); S.live = null;
+  if (!v) { S.view.redraw(); return; }
+  const out = processed(L, sel, A.fn(v, S)); const tok = beginPixels(L); L.ctx.clearRect(0, 0, out.width, out.height); L.ctx.drawImage(out, 0, 0); L.touch(); S.commit(endPixels(tok, A.title));
+}
+
+// ---------- layer style (Photoshop-like: effect list on the left, settings on the right, live) ----------
+const BLEND_OPTS = [['source-over', 'Normal'], ['multiply', 'Çoğalt'], ['screen', 'Ekran'], ['overlay', 'Bindirme'], ['soft-light', 'Yumuşak Işık'], ['hard-light', 'Sert Işık'], ['color-dodge', 'Renk Soldurma'], ['color-burn', 'Renk Yakma'], ['lighter', 'Ekle'], ['color', 'Renk'], ['luminosity', 'Parlaklık']];
+export const STYLE_DEFS = [
+  { k: 'bevel', label: 'Eğim ve Kabartma', def: { size: 12, depth: 100, angle: 120, soften: 20, hiColor: '#ffffff', hiOpacity: 0.75, shColor: '#000000', shOpacity: 0.75 },
+    f: [['size', 'Boyut', 1, 100], ['depth', 'Derinlik %', 1, 300], ['soften', 'Yumuşatma', 0, 100], ['angle', 'Işık açısı', 0, 360], ['hiColor', 'Vurgu rengi', 'color'], ['hiOpacity', 'Vurgu opaklığı', 0, 1, 0.01], ['shColor', 'Gölge rengi', 'color'], ['shOpacity', 'Gölge opaklığı', 0, 1, 0.01]] },
+  { k: 'stroke', label: 'Kontur', def: { size: 6, color: '#000000', opacity: 1, pos: 'out' },
+    f: [['size', 'Boyut', 1, 120], ['pos', 'Konum', 'select', [['out', 'Dışarıda'], ['in', 'İçeride'], ['mid', 'Ortada']]], ['color', 'Renk', 'color'], ['opacity', 'Opaklık', 0, 1, 0.01]] },
+  { k: 'innerShadow', label: 'İç Gölge', def: { color: '#000000', opacity: 0.6, angle: 120, dist: 6, size: 10, blend: 'multiply' },
+    f: [['blend', 'Karışım', 'select', BLEND_OPTS], ['color', 'Renk', 'color'], ['opacity', 'Opaklık', 0, 1, 0.01], ['angle', 'Açı', 0, 360], ['dist', 'Uzaklık', 0, 200], ['size', 'Boyut', 0, 200]] },
+  { k: 'innerGlow', label: 'İç Parıltı', def: { color: '#fff3b0', opacity: 0.7, size: 16, blend: 'screen' },
+    f: [['blend', 'Karışım', 'select', BLEND_OPTS], ['color', 'Renk', 'color'], ['opacity', 'Opaklık', 0, 1, 0.01], ['size', 'Boyut', 1, 250]] },
+  { k: 'overlay', label: 'Renk Kaplama', def: { color: '#c9a456', opacity: 1, blend: 'source-over' },
+    f: [['blend', 'Karışım', 'select', BLEND_OPTS], ['color', 'Renk', 'color'], ['opacity', 'Opaklık', 0, 1, 0.01]] },
+  { k: 'gradOverlay', label: 'Degrade Kaplama', def: { c1: '#1f3d8a', c2: '#ff4fa3', angle: 90, opacity: 1, blend: 'source-over' },
+    f: [['blend', 'Karışım', 'select', BLEND_OPTS], ['c1', 'Başlangıç rengi', 'color'], ['c2', 'Bitiş rengi', 'color'], ['angle', 'Açı', 0, 360], ['opacity', 'Opaklık', 0, 1, 0.01]] },
+  { k: 'patOverlay', label: 'Desen Kaplama', def: { patId: 'carbon', scale: 100, opacity: 1, blend: 'source-over' },
+    f: [['blend', 'Karışım', 'select', BLEND_OPTS], ['patId', 'Desen', 'pattern'], ['scale', 'Ölçek %', 10, 1000], ['opacity', 'Opaklık', 0, 1, 0.01]] },
+  { k: 'glow', label: 'Dış Parıltı', def: { color: '#ffd23a', opacity: 0.85, size: 30, spread: 0, blend: 'screen' },
+    f: [['blend', 'Karışım', 'select', BLEND_OPTS], ['color', 'Renk', 'color'], ['opacity', 'Opaklık', 0, 1, 0.01], ['spread', 'Yayılma %', 0, 100], ['size', 'Boyut', 1, 300]] },
+  { k: 'shadow', label: 'Gölge', def: { color: '#000000', opacity: 0.6, angle: 120, dist: 10, spread: 0, size: 14, blend: 'multiply' },
+    f: [['blend', 'Karışım', 'select', BLEND_OPTS], ['color', 'Renk', 'color'], ['opacity', 'Opaklık', 0, 1, 0.01], ['angle', 'Açı', 0, 360], ['dist', 'Uzaklık', 0, 300], ['spread', 'Yayılma %', 0, 100], ['size', 'Boyut', 0, 250]] },
+];
+export const STYLE_PRESETS = [
+  ['Altın kabartma', { bevel: { on: true, size: 10, depth: 140, angle: 120, soften: 10, hiColor: '#fff6d0', hiOpacity: 0.9, shColor: '#5a3a00', shOpacity: 0.8 }, gradOverlay: { on: true, c1: '#8a5a12', c2: '#ffe08a', angle: 90, opacity: 1, blend: 'source-over' }, shadow: { on: true, color: '#000', opacity: 0.45, angle: 120, dist: 4, spread: 0, size: 8, blend: 'multiply' } }],
+  ['Krom', { bevel: { on: true, size: 14, depth: 180, angle: 110, soften: 0, hiColor: '#ffffff', hiOpacity: 1, shColor: '#000000', shOpacity: 0.9 }, gradOverlay: { on: true, c1: '#3d4148', c2: '#f4f6f9', angle: 90, opacity: 1, blend: 'source-over' } }],
+  ['Neon', { overlay: { on: true, color: '#ffffff', opacity: 0.85, blend: 'source-over' }, innerGlow: { on: true, color: '#00e5ff', opacity: 0.9, size: 10, blend: 'screen' }, glow: { on: true, color: '#00e5ff', opacity: 1, size: 40, spread: 10, blend: 'screen' } }],
+  ['Oyma (gravür)', { innerShadow: { on: true, color: '#000', opacity: 0.85, angle: 120, dist: 4, size: 5, blend: 'multiply' }, bevel: { on: true, size: 4, depth: 60, angle: 300, soften: 0, hiColor: '#ffffff', hiOpacity: 0.5, shColor: '#000', shOpacity: 0.3 } }],
+  ['Çıkartma (sticker)', { stroke: { on: true, size: 10, color: '#ffffff', opacity: 1, pos: 'out' }, shadow: { on: true, color: '#000', opacity: 0.5, angle: 120, dist: 6, spread: 0, size: 10, blend: 'multiply' } }],
+];
+export async function layerStyleDialog(S) {
+  const L = S.doc.layer; if (!L) return; if ((L.kind || 'pixel') !== 'pixel') { toast('Katman stili boya katmanlarında çalışır.'); return; } const old = JSON.parse(JSON.stringify(L.style || {}));
+  const st = {}; for (const d of STYLE_DEFS) st[d.k] = { on: false, ...d.def, ...(old[d.k] || {}) };
+  let cur = STYLE_DEFS.find(d => st[d.k].on)?.k || 'bevel';
+  const apply = () => { L.style = JSON.parse(JSON.stringify(st)); L.touch(); S.view.redraw(); };
+  return new Promise((resolve) => {
+    const root = document.getElementById('modalRoot'); const list = h('div', { style: 'display:flex;flex-direction:column;gap:2px;min-width:200px;border-right:1px solid var(--line);padding-right:10px' }), pane = h('div', { style: 'flex:1;display:grid;gap:10px;align-content:start;min-width:340px' });
+    const drawList = () => { list.innerHTML = ''; list.append(h('div', { class: 'hint', style: 'margin-bottom:4px' }, 'Hazır stiller:'), h('div', { style: 'display:flex;flex-wrap:wrap;gap:4px;margin-bottom:8px' }, STYLE_PRESETS.map(([n, p]) => h('button', { class: 'btn small', onclick: () => { for (const d of STYLE_DEFS) st[d.k] = { on: false, ...d.def }; for (const [k, v] of Object.entries(p)) st[k] = { ...st[k], ...v }; cur = Object.keys(p)[0]; apply(); drawList(); drawPane(); } }, n))));
+      for (const d of STYLE_DEFS) { const c = h('input', { type: 'checkbox', checked: st[d.k].on }); c.onclick = (e) => { e.stopPropagation(); st[d.k].on = c.checked; cur = d.k; apply(); drawList(); drawPane(); };
+        list.append(h('div', { style: `display:flex;gap:8px;align-items:center;padding:5px 6px;border-radius:4px;cursor:pointer;${cur === d.k ? 'background:var(--acc2);color:#fff' : ''}`, onclick: () => { cur = d.k; drawList(); drawPane(); } }, c, d.label)); } };
+    const drawPane = () => { const d = STYLE_DEFS.find(x => x.k === cur), e = st[cur]; pane.innerHTML = ''; pane.append(h('b', {}, d.label + (e.on ? '' : '  (kapalı — soldan işaretle)')));
+      for (const [k, label, a, b, step] of d.f) { let inp;
+        if (a === 'color') { inp = h('input', { type: 'color', value: e[k] }); inp.oninput = () => { e[k] = inp.value; e.on = true; apply(); }; }
+        else if (a === 'select') { inp = h('select', {}, b.map(([v, l]) => h('option', { value: v, selected: e[k] === v }, l))); inp.onchange = () => { e[k] = inp.value; e.on = true; apply(); }; }
+        else if (a === 'pattern') { inp = h('select', {}, S.patterns.map(p => h('option', { value: p.id, selected: e[k] === p.id }, p.name))); inp.onchange = () => { e[k] = inp.value; e.on = true; apply(); }; }
+        else { const r = h('input', { type: 'range', min: a, max: b, step: step || 1, value: e[k] }), n = h('input', { type: 'number', min: a, max: b, step: step || 1, value: e[k], style: 'width:64px' }); r.oninput = () => { e[k] = +r.value; n.value = r.value; e.on = true; apply(); }; n.onchange = () => { e[k] = +n.value; r.value = n.value; e.on = true; apply(); }; inp = h('span', { style: 'display:flex;gap:6px;align-items:center' }, r, n); }
+        pane.append(h('div', { class: 'row two' }, h('label', {}, label), inp)); }
+      drawList(); };
+    const close = (ok) => { root.innerHTML = ''; document.removeEventListener('keydown', key, true); if (!ok) { L.style = old; L.touch(); S.view.redraw(); resolve(false); return; } const neu = JSON.parse(JSON.stringify(st)); for (const k of Object.keys(neu)) if (!neu[k].on) delete neu[k]; L.style = neu; S.pushProp(L, 'style', old, neu, 'Katman stili'); resolve(true); };
+    const key = (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(false); } else if (e.key === 'Enter' && e.target.tagName !== 'INPUT') { e.stopPropagation(); close(true); } };
+    document.addEventListener('keydown', key, true);
+    const m = h('div', { class: 'modal', style: 'width:720px;max-width:none' }, h('h3', {}, 'Katman Stili — ' + L.name), h('div', { class: 'mb', style: 'display:flex;gap:14px' }, list, pane),
+      h('div', { class: 'mf' }, h('button', { class: 'btn', onclick: () => { for (const d of STYLE_DEFS) st[d.k].on = false; apply(); drawPane(); } }, 'Hepsini kapat'), h('span', { style: 'flex:1' }), h('button', { class: 'btn', onclick: () => close(false) }, 'İptal'), h('button', { class: 'btn accent', onclick: () => close(true) }, 'Tamam')));
+    root.innerHTML = ''; root.append(h('div', { class: 'back' }, m)); drawPane();
+  });
+}
+// ---------- material ----------
+export async function materialDialog(S) {
+  const L0 = S.doc.layer; if (!L0) return; const f = S.doc.face;
+  // a group sets the material of every paint layer inside it
+  const targets = L0.kind === 'group' ? (() => { const ids = descendantIds(f.layers, L0.id); return f.layers.filter(l => ids.has(l.id) && (l.kind || 'pixel') === 'pixel'); })() : L0.kind === 'adj' ? [] : [L0];
+  if (!targets.length) { toast('Bu katmanın malzemesi yok (içinde boya katmanı yok).'); return; }
+  const L = { get material() { return targets[0].material; }, set material(m) { for (const t of targets) t.material = { ...m }; } }; const olds = targets.map(t => ({ ...t.material })), old = { ...olds[0] };
+  const v = await dialog({ title: 'Malzeme — ' + L0.name + (targets.length > 1 ?   ( katman) : ''), width: 520, fields: [
+    { type: 'info', label: 'Bu katmanın boyadığı yerler 3D\'de ve dışa aktarılan haritalarda bu malzemeyle görünür. Önce bir hazır ayar seç, sonra ince ayar yap.' },
+    { key: 'type', label: 'Hazır ayar', type: 'select', value: old.type || 'custom', options: Object.entries(MATERIALS).map(([k, m]) => [k, m.label]) },
+    { key: 'metal', label: 'Metallik', type: 'range', min: 0, max: 100, value: Math.round(old.metal * 100) },
+    { key: 'rough', label: 'Pürüzlülük (mat)', type: 'range', min: 0, max: 100, value: Math.round(old.rough * 100) },
+    { key: 'coat', label: 'Vernik / cila', type: 'range', min: 0, max: 100, value: Math.round(old.coat * 100) },
+    { key: 'glow', label: 'Işıma (neon)', type: 'range', min: 0, max: 100, value: Math.round(old.glow * 100) },
+    { key: 'height', label: 'Kabartma (− oyma, + kabarık)', type: 'range', min: -100, max: 100, value: Math.round(old.height * 100) },
+  ], onChange: (vv) => { if (vv.type !== L.material.type && MATERIALS[vv.type] && vv.type !== 'custom') { const m = MATERIALS[vv.type]; L.material = { type: vv.type, ...m }; const root = document.querySelector('.modal'); const set = (i, x) => { const r = root.querySelectorAll('.row')[i]; if (!r) return; r.querySelector('input[type=range]').value = x; r.querySelector('input[type=number]').value = x; vv[['metal', 'rough', 'coat', 'glow', 'height'][i - 1]] = x; };
+      set(1, Math.round(m.metal * 100)); set(2, Math.round(m.rough * 100)); set(3, Math.round(m.coat * 100)); set(4, Math.round(m.glow * 100)); set(5, Math.round(m.height * 100)); }
+    L.material = { type: vv.type, label: undefined, metal: vv.metal / 100, rough: vv.rough / 100, coat: vv.coat / 100, glow: vv.glow / 100, height: vv.height / 100 }; S.schedule3d(); } });
+  if (!v) { targets.forEach((t, k) => { t.material = olds[k]; }); S.schedule3d(); return; }
+  const neu = { type: v.type, metal: v.metal / 100, rough: v.rough / 100, coat: v.coat / 100, glow: v.glow / 100, height: v.height / 100 };
+  const preset = MATERIALS[v.type]; if (preset && v.type !== 'custom' && ['metal', 'rough', 'coat', 'glow', 'height'].some(k => Math.abs(preset[k] - neu[k]) > 0.005)) neu.type = 'custom';
+  L.material = neu; S.commit({ label: 'Malzeme', bytes: 0, undo() { targets.forEach((t, k) => { t.material = olds[k]; }); }, redo() { for (const t of targets) t.material = { ...neu }; } }); S.refreshLayers();
+}
+
+// ---------- brush settings ----------
+export async function brushSettingsDialog(S, toolId) {
+  const b = S.brushOf(toolId), old = { ...b };
+  const v = await dialog({ title: 'Fırça Ayarları — ' + b.name, width: 560, fields: [
+    ...(b.kind === 'round' ? [{ key: 'hardness', label: 'Sertlik', type: 'range', min: 0, max: 100, value: Math.round((b.hardness ?? 1) * 100) }] : []),
+    { key: 'spacing', label: 'Aralık', type: 'range', min: 1, max: 300, value: Math.round(b.spacing * 100) },
+    { key: 'angle', label: 'Açı', type: 'range', min: -180, max: 180, value: b.angle || 0 },
+    { key: 'roundness', label: 'Yuvarlaklık', type: 'range', min: 5, max: 100, value: Math.round((b.roundness || 1) * 100) },
+    { key: 'sizeJitter', label: 'Boyut titreşimi', type: 'range', min: 0, max: 100, value: Math.round((b.sizeJitter || 0) * 100) },
+    { key: 'angleJitter', label: 'Açı titreşimi', type: 'range', min: 0, max: 100, value: Math.round((b.angleJitter || 0) * 100) },
+    { key: 'scatter', label: 'Saçılma', type: 'range', min: 0, max: 400, value: Math.round((b.scatter || 0) * 100) },
+    { key: 'count', label: 'Sayı (her adımda)', type: 'range', min: 1, max: 16, value: b.count || 1 },
+    { key: 'opacityJitter', label: 'Opaklık titreşimi', type: 'range', min: 0, max: 100, value: Math.round((b.opacityJitter || 0) * 100) },
+    { key: 'follow', label: 'Yönü çizgiyi izlesin', type: 'check', value: !!b.follow },
+    { key: 'pressureSize', label: 'Kalem basıncı → boyut', type: 'check', value: !!b.pressureSize },
+    { key: 'pressureOpacity', label: 'Kalem basıncı → opaklık', type: 'check', value: !!b.pressureOpacity },
+    { type: 'info', label: 'Renk dinamiği: her damlada renk biraz oynar (doğal, el yapımı görünüm)' },
+    { key: 'hueJitter', label: 'Ton titreşimi', type: 'range', min: 0, max: 100, value: Math.round((b.hueJitter || 0) * 100) },
+    { key: 'satJitter', label: 'Doygunluk titreşimi', type: 'range', min: 0, max: 100, value: Math.round((b.satJitter || 0) * 100) },
+    { key: 'briJitter', label: 'Parlaklık titreşimi', type: 'range', min: 0, max: 100, value: Math.round((b.briJitter || 0) * 100) },
+    { key: 'fgbgJitter', label: 'Ön plan ↔ arka plan', type: 'range', min: 0, max: 100, value: Math.round((b.fgbgJitter || 0) * 100) },
+    { type: 'info', label: 'Doku: seçtiğin desenin koyu yerleri boyayı inceltir (kumaş, karbon, beton gibi dokulu fırça)' },
+    { key: 'texture', label: 'Doku deseni', type: 'select', value: b.texture || '', options: [['', 'Yok'], ...S.patterns.map(p => [p.id, p.name])] },
+    { key: 'texDepth', label: 'Doku derinliği', type: 'range', min: 0, max: 100, value: Math.round((b.texDepth ?? 0.6) * 100) },
+    { key: 'texScale', label: 'Doku ölçeği %', type: 'range', min: 10, max: 400, value: b.texScale || 100 },
+  ], onChange: (vv) => { Object.assign(b, { hueJitter: vv.hueJitter / 100, satJitter: vv.satJitter / 100, briJitter: vv.briJitter / 100, fgbgJitter: vv.fgbgJitter / 100, texture: vv.texture || null, texDepth: vv.texDepth / 100, texScale: vv.texScale, hardness: (vv.hardness ?? (b.hardness ?? 1) * 100) / 100, spacing: vv.spacing / 100, angle: vv.angle, roundness: vv.roundness / 100, sizeJitter: vv.sizeJitter / 100, angleJitter: vv.angleJitter / 100, scatter: vv.scatter / 100, count: vv.count, opacityJitter: vv.opacityJitter / 100, follow: vv.follow, pressureSize: vv.pressureSize, pressureOpacity: vv.pressureOpacity }); } });
+  if (!v) { Object.assign(b, old); return; }
+  await S.saveBrushes(); S.refreshOptions(); toast('Fırça ayarları kaydedildi.');
+}
+
+// ---------- fill ----------
+export async function fillDialog(S) {
+  const v = await dialog({ title: 'Doldur', fields: [{ key: 'src', label: 'İçerik', type: 'select', value: 'fg', options: [['fg', 'Ön plan rengi'], ['bg', 'Arka plan rengi'], ['pattern', 'Seçili desen'], ['black', 'Siyah'], ['white', 'Beyaz'], ['gray', '%50 gri']] },
+    { key: 'scale', label: 'Desen ölçeği %', type: 'range', min: 10, max: 800, value: 100 }, { key: 'opacity', label: 'Opaklık %', type: 'range', min: 1, max: 100, value: 100 }, { key: 'info', type: 'info', label: 'Seçim varsa sadece seçimin içi, yoksa tüm katman doldurulur.' }] });
+  return v;
+}
+
+// ---------- help ----------
+export function helpDialog(kind) {
+  if (kind === 'shortcuts') {
+    const rows = [['B', 'Fırça'], ['E', 'Silgi'], ['S', 'Klonlama (Alt+tık kaynak)'], ['G', 'Degrade / Boya kovası (Shift+G değiştirir)'], ['I', 'Damlalık (fırçadayken Alt basılı tut)'], ['V', 'Taşı'], ['M', 'Seçim çerçevesi'], ['L', 'Kement'], ['W', 'Parça seç / Sihirli değnek'], ['T', 'Metin'], ['U', 'Şekil'], ['R', 'Parmak'], ['O', 'Soldurma / Yakma'], ['H / Boşluk', 'El (kaydır)'], ['Z', 'Yakınlaştır'],
+      ['[ ]', 'Fırça boyutu küçült / büyüt'], ['Shift + [ ]', 'Sertlik azalt / artır'], ['1…0', 'Opaklık %10…%100'], ['X', 'Ön plan / arka plan değiştir'], ['D', 'Siyah / beyaz'], ['Tab', 'Sol yüz ↔ Sağ yüz'],
+      ['Ctrl+Z / Ctrl+Shift+Z', 'Geri al / yinele'], ['Ctrl+T', 'Serbest dönüştür'], ['Ctrl+J', 'Katmanı çoğalt'], ['Ctrl+Shift+N', 'Yeni katman'], ['Ctrl+Shift+E', 'Aşağı birleştir'], ['Ctrl+Alt+G', 'Kırpma maskesi'],
+      ['Ctrl+A / Ctrl+D / Ctrl+Shift+I', 'Tümünü seç / seçimi kaldır / ters çevir'], ['Shift / Alt (seçimde)', 'Seçime ekle / çıkar'], ['Ctrl+U', 'Ton / doygunluk'], ['Ctrl+L', 'Düzeyler'], ['Ctrl+I', 'Negatif'], ['Ctrl+0 / Ctrl+1', 'Sığdır / %100'], ['Tekerlek', 'Yakınlaştır'], ['F3', '3D önizleme'], ['Ctrl+S', 'Kaydet'], ['Ctrl+E', 'Dokuları dışa aktar']];
+    return dialog({ title: 'Klavye Kısayolları', cancel: null, ok: 'Kapat', width: 620, body: h('table', {}, rows.map(([k, d]) => h('tr', {}, h('td', {}, h('kbd', {}, k)), h('td', {}, d)))) });
+  }
+  const body = h('div', { class: 'help', 'data-noi18n': '' }); body.innerHTML = HELP[currentLang()] || HELP.tr;
+  return dialog({ title: 'Kılavuz', cancel: null, ok: 'Anladım', width: 720, body });
+}

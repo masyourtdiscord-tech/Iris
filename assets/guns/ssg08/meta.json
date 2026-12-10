@@ -1,0 +1,18 @@
+{
+  "id": "ssg08",
+  "file": "weapon_snip_ssg08.obj",
+  "name": "SSG 08",
+  "category": "Keskin Nişancı",
+  "W": 6144,
+  "H": 1544,
+  "z": [
+    36.502,
+    -15.255
+  ],
+  "y": [
+    -3.879,
+    9.125
+  ],
+  "parts": 53,
+  "convention": "x: z from z[0] (muzzle, left on L) to z[1]; y: y from y[1] (top) to y[0]; L = seen from +X, R = seen from -X (muzzle right)"
+}

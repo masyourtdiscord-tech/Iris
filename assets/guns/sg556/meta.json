@@ -1,0 +1,18 @@
+{
+  "id": "sg556",
+  "file": "weapon_rif_sg556.obj",
+  "name": "SG 553",
+  "category": "Tüfek",
+  "W": 4792,
+  "H": 1744,
+  "z": [
+    26.073,
+    -9.421
+  ],
+  "y": [
+    -4.18,
+    8.741
+  ],
+  "parts": 49,
+  "convention": "x: z from z[0] (muzzle, left on L) to z[1]; y: y from y[1] (top) to y[0]; L = seen from +X, R = seen from -X (muzzle right)"
+}

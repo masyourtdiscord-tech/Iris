@@ -1,0 +1,18 @@
+{
+  "id": "mac10",
+  "file": "weapon_smg_mac10.obj",
+  "name": "MAC-10",
+  "category": "Hafif Makineli",
+  "W": 3072,
+  "H": 2960,
+  "z": [
+    8.559,
+    -4.597
+  ],
+  "y": [
+    -6.913,
+    5.764
+  ],
+  "parts": 34,
+  "convention": "x: z from z[0] (muzzle, left on L) to z[1]; y: y from y[1] (top) to y[0]; L = seen from +X, R = seen from -X (muzzle right)"
+}

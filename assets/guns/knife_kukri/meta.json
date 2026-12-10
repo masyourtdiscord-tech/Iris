@@ -1,0 +1,18 @@
+{
+  "id": "knife_kukri",
+  "file": "weapon_knife_kukri.obj",
+  "name": "Kukri Knife",
+  "category": "Bıçak",
+  "W": 3072,
+  "H": 642,
+  "z": [
+    8.422,
+    -8.422
+  ],
+  "y": [
+    -1.762,
+    1.762
+  ],
+  "parts": 27,
+  "convention": "x: z from z[0] (muzzle, left on L) to z[1]; y: y from y[1] (top) to y[0]; L = seen from +X, R = seen from -X (muzzle right)"
+}

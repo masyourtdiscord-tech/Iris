@@ -1,0 +1,18 @@
+{
+  "id": "knife_cord",
+  "file": "weapon_knife_cord.obj",
+  "name": "Paracord Knife",
+  "category": "Bıçak",
+  "W": 3072,
+  "H": 384,
+  "z": [
+    7.331,
+    -7.331
+  ],
+  "y": [
+    -0.918,
+    0.918
+  ],
+  "parts": 3,
+  "convention": "x: z from z[0] (muzzle, left on L) to z[1]; y: y from y[1] (top) to y[0]; L = seen from +X, R = seen from -X (muzzle right)"
+}

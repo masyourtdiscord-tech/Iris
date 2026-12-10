@@ -1,0 +1,18 @@
+{
+  "id": "knife_default_ct",
+  "file": "weapon_knife_default_ct.obj",
+  "name": "Knife (CT)",
+  "category": "Bıçak",
+  "W": 3072,
+  "H": 728,
+  "z": [
+    7.681,
+    -7.681
+  ],
+  "y": [
+    -1.821,
+    1.821
+  ],
+  "parts": 3,
+  "convention": "x: z from z[0] (muzzle, left on L) to z[1]; y: y from y[1] (top) to y[0]; L = seen from +X, R = seen from -X (muzzle right)"
+}

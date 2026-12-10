@@ -1,0 +1,79 @@
+{
+  "name": "iris-skin-studio",
+  "productName": "Iris",
+  "version": "0.3.0",
+  "description": "Iris: Kontra silah ve bıçak skinleri için Photoshop benzeri çizim uygulaması: katmanlar, fırçalar, fotoğraflar, tüm silah şablonları ve canlı 3D önizleme.",
+  "main": "app/main.js",
+  "author": "Iris",
+  "license": "UNLICENSED",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "test": "electron . --selftest",
+    "templates": "node tools/make-templates.mjs",
+    "dist": "electron-builder --win nsis portable --publish never"
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11",
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "com.iris.skinstudio",
+    "productName": "Iris",
+    "directories": {
+      "output": "dist"
+    },
+    "asarUnpack": [
+      "assets/**"
+    ],
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "masyourtdiscord-tech",
+        "repo": "Iris"
+      }
+    ],
+    "files": [
+      "app/**/*",
+      "assets/**/*",
+      "package.json",
+      "!selftest/**",
+      "!tools/**",
+      "!node_modules/three/src/**",
+      "!node_modules/three/build/three.cjs",
+      "!node_modules/three/build/three.webgpu*.js",
+      "!node_modules/three/build/three.tsl.js",
+      "!node_modules/three/build/*.min.js"
+    ],
+    "win": {
+      "icon": "app/icon.png",
+      "target": [
+        "nsis",
+        "portable"
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "shortcutName": "Iris",
+      "installerSidebar": "build/installerSidebar.bmp",
+      "uninstallerSidebar": "build/installerSidebar.bmp",
+      "installerHeader": "build/installerHeader.bmp"
+    },
+    "fileAssociations": [
+      {
+        "ext": "kskin",
+        "name": "Iris Skin Projesi",
+        "description": "Iris projesi"
+      }
+    ]
+  },
+  "allowScripts": {
+    "electron-winstaller": false
+  }
+}

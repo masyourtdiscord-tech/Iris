@@ -1,0 +1,18 @@
+{
+  "id": "scar20",
+  "file": "weapon_snip_scar20.obj",
+  "name": "SCAR-20",
+  "category": "Keskin Nişancı",
+  "W": 5816,
+  "H": 1520,
+  "z": [
+    30.104,
+    -12.956
+  ],
+  "y": [
+    -2.256,
+    8.991
+  ],
+  "parts": 48,
+  "convention": "x: z from z[0] (muzzle, left on L) to z[1]; y: y from y[1] (top) to y[0]; L = seen from +X, R = seen from -X (muzzle right)"
+}

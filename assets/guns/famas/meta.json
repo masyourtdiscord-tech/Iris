@@ -1,0 +1,18 @@
+{
+  "id": "famas",
+  "file": "weapon_rif_famas.obj",
+  "name": "FAMAS",
+  "category": "Tüfek",
+  "W": 4712,
+  "H": 1814,
+  "z": [
+    19.99,
+    -14.901
+  ],
+  "y": [
+    -4.836,
+    8.59
+  ],
+  "parts": 60,
+  "convention": "x: z from z[0] (muzzle, left on L) to z[1]; y: y from y[1] (top) to y[0]; L = seen from +X, R = seen from -X (muzzle right)"
+}

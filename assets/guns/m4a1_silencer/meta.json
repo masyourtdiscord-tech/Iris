@@ -1,0 +1,18 @@
+{
+  "id": "m4a1_silencer",
+  "file": "weapon_rif_m4a1_silencer.obj",
+  "name": "M4A1-S",
+  "category": "Tüfek",
+  "W": 6144,
+  "H": 1588,
+  "z": [
+    33.1,
+    -13.7
+  ],
+  "y": [
+    -4.1,
+    8
+  ],
+  "parts": 44,
+  "convention": "x: z from z[0] (muzzle, left on L) to z[1]; y: y from y[1] (top) to y[0]; L = seen from +X, R = seen from -X (muzzle right)"
+}

@@ -1,0 +1,401 @@
+[
+  {
+    "id": "m249",
+    "name": "M249",
+    "category": "Ağır Makineli",
+    "W": 6144,
+    "H": 1524
+  },
+  {
+    "id": "negev",
+    "name": "Negev",
+    "category": "Ağır Makineli",
+    "W": 5416,
+    "H": 1664
+  },
+  {
+    "id": "cz75a",
+    "name": "CZ75-Auto",
+    "category": "Tabanca",
+    "W": 3072,
+    "H": 2040
+  },
+  {
+    "id": "deagle",
+    "name": "Desert Eagle",
+    "category": "Tabanca",
+    "W": 3072,
+    "H": 1820
+  },
+  {
+    "id": "elite",
+    "name": "Dual Berettas",
+    "category": "Tabanca",
+    "W": 3072,
+    "H": 1980
+  },
+  {
+    "id": "fiveseven",
+    "name": "Five-SeveN",
+    "category": "Tabanca",
+    "W": 3072,
+    "H": 2138
+  },
+  {
+    "id": "glock18",
+    "name": "Glock-18",
+    "category": "Tabanca",
+    "W": 3072,
+    "H": 2050
+  },
+  {
+    "id": "hkp2000",
+    "name": "P2000",
+    "category": "Tabanca",
+    "W": 3072,
+    "H": 2444
+  },
+  {
+    "id": "p250",
+    "name": "P250",
+    "category": "Tabanca",
+    "W": 3072,
+    "H": 2180
+  },
+  {
+    "id": "revolver",
+    "name": "R8 Revolver",
+    "category": "Tabanca",
+    "W": 3072,
+    "H": 1892
+  },
+  {
+    "id": "taser",
+    "name": "Zeus x27",
+    "category": "Tabanca",
+    "W": 3072,
+    "H": 2250
+  },
+  {
+    "id": "tec9",
+    "name": "Tec-9",
+    "category": "Tabanca",
+    "W": 3072,
+    "H": 2386
+  },
+  {
+    "id": "usp_silencer",
+    "name": "USP-S",
+    "category": "Tabanca",
+    "W": 3072,
+    "H": 1274
+  },
+  {
+    "id": "ak47",
+    "name": "AK-47",
+    "category": "Tüfek",
+    "W": 5120,
+    "H": 1530
+  },
+  {
+    "id": "aug",
+    "name": "AUG",
+    "category": "Tüfek",
+    "W": 4136,
+    "H": 1898
+  },
+  {
+    "id": "famas",
+    "name": "FAMAS",
+    "category": "Tüfek",
+    "W": 4712,
+    "H": 1814
+  },
+  {
+    "id": "galilar",
+    "name": "Galil AR",
+    "category": "Tüfek",
+    "W": 4208,
+    "H": 1518
+  },
+  {
+    "id": "m4a1_silencer",
+    "name": "M4A1-S",
+    "category": "Tüfek",
+    "W": 6144,
+    "H": 1588
+  },
+  {
+    "id": "m4a4",
+    "name": "M4A4",
+    "category": "Tüfek",
+    "W": 4824,
+    "H": 1614
+  },
+  {
+    "id": "sg556",
+    "name": "SG 553",
+    "category": "Tüfek",
+    "W": 4792,
+    "H": 1744
+  },
+  {
+    "id": "mag7",
+    "name": "MAG-7",
+    "category": "Pompalı",
+    "W": 3488,
+    "H": 1430
+  },
+  {
+    "id": "nova",
+    "name": "Nova",
+    "category": "Pompalı",
+    "W": 5488,
+    "H": 1148
+  },
+  {
+    "id": "sawedoff",
+    "name": "Sawed-Off",
+    "category": "Pompalı",
+    "W": 3592,
+    "H": 746
+  },
+  {
+    "id": "xm1014",
+    "name": "XM1014",
+    "category": "Pompalı",
+    "W": 4832,
+    "H": 968
+  },
+  {
+    "id": "bizon",
+    "name": "PP-Bizon",
+    "category": "Hafif Makineli",
+    "W": 4304,
+    "H": 1234
+  },
+  {
+    "id": "mac10",
+    "name": "MAC-10",
+    "category": "Hafif Makineli",
+    "W": 3072,
+    "H": 2960
+  },
+  {
+    "id": "mp5sd",
+    "name": "MP5-SD",
+    "category": "Hafif Makineli",
+    "W": 3840,
+    "H": 1674
+  },
+  {
+    "id": "mp7",
+    "name": "MP7",
+    "category": "Hafif Makineli",
+    "W": 3072,
+    "H": 2266
+  },
+  {
+    "id": "mp9",
+    "name": "MP9",
+    "category": "Hafif Makineli",
+    "W": 3072,
+    "H": 1486
+  },
+  {
+    "id": "p90",
+    "name": "P90",
+    "category": "Hafif Makineli",
+    "W": 3072,
+    "H": 1348
+  },
+  {
+    "id": "ump45",
+    "name": "UMP-45",
+    "category": "Hafif Makineli",
+    "W": 3920,
+    "H": 1904
+  },
+  {
+    "id": "awp",
+    "name": "AWP",
+    "category": "Keskin Nişancı",
+    "W": 6144,
+    "H": 1238
+  },
+  {
+    "id": "g3sg1",
+    "name": "G3SG1",
+    "category": "Keskin Nişancı",
+    "W": 5856,
+    "H": 1562
+  },
+  {
+    "id": "scar20",
+    "name": "SCAR-20",
+    "category": "Keskin Nişancı",
+    "W": 5816,
+    "H": 1520
+  },
+  {
+    "id": "ssg08",
+    "name": "SSG 08",
+    "category": "Keskin Nişancı",
+    "W": 6144,
+    "H": 1544
+  },
+  {
+    "id": "knife_bayonet",
+    "name": "Bayonet",
+    "category": "Bıçak",
+    "W": 3072,
+    "H": 674
+  },
+  {
+    "id": "knife_bowie",
+    "name": "Bowie Knife",
+    "category": "Bıçak",
+    "W": 3072,
+    "H": 648
+  },
+  {
+    "id": "knife_butterfly",
+    "name": "Butterfly Knife",
+    "category": "Bıçak",
+    "W": 3072,
+    "H": 542
+  },
+  {
+    "id": "knife_canis",
+    "name": "Survival Knife",
+    "category": "Bıçak",
+    "W": 3072,
+    "H": 532
+  },
+  {
+    "id": "knife_cord",
+    "name": "Paracord Knife",
+    "category": "Bıçak",
+    "W": 3072,
+    "H": 384
+  },
+  {
+    "id": "knife_css",
+    "name": "Classic Knife",
+    "category": "Bıçak",
+    "W": 3072,
+    "H": 524
+  },
+  {
+    "id": "knife_default_ct",
+    "name": "Knife (CT)",
+    "category": "Bıçak",
+    "W": 3072,
+    "H": 728
+  },
+  {
+    "id": "knife_default_t",
+    "name": "Knife (T)",
+    "category": "Bıçak",
+    "W": 3072,
+    "H": 716
+  },
+  {
+    "id": "knife_falchion",
+    "name": "Falchion Knife",
+    "category": "Bıçak",
+    "W": 3072,
+    "H": 614
+  },
+  {
+    "id": "knife_flip",
+    "name": "Flip Knife",
+    "category": "Bıçak",
+    "W": 3072,
+    "H": 542
+  },
+  {
+    "id": "knife_gut",
+    "name": "Gut Knife",
+    "category": "Bıçak",
+    "W": 3072,
+    "H": 654
+  },
+  {
+    "id": "knife_karambit",
+    "name": "Karambit",
+    "category": "Bıçak",
+    "W": 3072,
+    "H": 2474
+  },
+  {
+    "id": "knife_kukri",
+    "name": "Kukri Knife",
+    "category": "Bıçak",
+    "W": 3072,
+    "H": 642
+  },
+  {
+    "id": "knife_m9",
+    "name": "M9 Bayonet",
+    "category": "Bıçak",
+    "W": 3072,
+    "H": 874
+  },
+  {
+    "id": "knife_navaja",
+    "name": "Navaja Knife",
+    "category": "Bıçak",
+    "W": 3072,
+    "H": 644
+  },
+  {
+    "id": "knife_outdoor",
+    "name": "Nomad Knife",
+    "category": "Bıçak",
+    "W": 3072,
+    "H": 646
+  },
+  {
+    "id": "knife_push",
+    "name": "Shadow Daggers",
+    "category": "Bıçak",
+    "W": 3072,
+    "H": 2390
+  },
+  {
+    "id": "knife_skeleton",
+    "name": "Skeleton Knife",
+    "category": "Bıçak",
+    "W": 3072,
+    "H": 584
+  },
+  {
+    "id": "knife_stiletto",
+    "name": "Stiletto Knife",
+    "category": "Bıçak",
+    "W": 3072,
+    "H": 396
+  },
+  {
+    "id": "knife_tactical",
+    "name": "Huntsman Knife",
+    "category": "Bıçak",
+    "W": 3072,
+    "H": 640
+  },
+  {
+    "id": "knife_talon",
+    "name": "Talon Knife",
+    "category": "Bıçak",
+    "W": 3072,
+    "H": 2412
+  },
+  {
+    "id": "knife_ursus",
+    "name": "Ursus Knife",
+    "category": "Bıçak",
+    "W": 3072,
+    "H": 616
+  }
+]

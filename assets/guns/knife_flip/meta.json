@@ -1,0 +1,18 @@
+{
+  "id": "knife_flip",
+  "file": "weapon_knife_flip.obj",
+  "name": "Flip Knife",
+  "category": "Bıçak",
+  "W": 3072,
+  "H": 542,
+  "z": [
+    6.53,
+    -6.53
+  ],
+  "y": [
+    -1.152,
+    1.152
+  ],
+  "parts": 11,
+  "convention": "x: z from z[0] (muzzle, left on L) to z[1]; y: y from y[1] (top) to y[0]; L = seen from +X, R = seen from -X (muzzle right)"
+}

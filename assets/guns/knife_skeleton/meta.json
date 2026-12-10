@@ -1,0 +1,18 @@
+{
+  "id": "knife_skeleton",
+  "file": "weapon_knife_skeleton.obj",
+  "name": "Skeleton Knife",
+  "category": "Bıçak",
+  "W": 3072,
+  "H": 584,
+  "z": [
+    6.452,
+    -6.452
+  ],
+  "y": [
+    -1.226,
+    1.226
+  ],
+  "parts": 2,
+  "convention": "x: z from z[0] (muzzle, left on L) to z[1]; y: y from y[1] (top) to y[0]; L = seen from +X, R = seen from -X (muzzle right)"
+}

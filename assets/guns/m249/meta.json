@@ -1,0 +1,18 @@
+{
+  "id": "m249",
+  "file": "weapon_mach_m249.obj",
+  "name": "M249",
+  "category": "Ağır Makineli",
+  "W": 6144,
+  "H": 1524,
+  "z": [
+    32.431,
+    -15.948
+  ],
+  "y": [
+    -4.984,
+    7.017
+  ],
+  "parts": 132,
+  "convention": "x: z from z[0] (muzzle, left on L) to z[1]; y: y from y[1] (top) to y[0]; L = seen from +X, R = seen from -X (muzzle right)"
+}

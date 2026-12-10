@@ -1,0 +1,18 @@
+{
+  "id": "aug",
+  "file": "weapon_rif_aug.obj",
+  "name": "AUG",
+  "category": "Tüfek",
+  "W": 4136,
+  "H": 1898,
+  "z": [
+    17.434,
+    -13.216
+  ],
+  "y": [
+    -6.267,
+    7.793
+  ],
+  "parts": 51,
+  "convention": "x: z from z[0] (muzzle, left on L) to z[1]; y: y from y[1] (top) to y[0]; L = seen from +X, R = seen from -X (muzzle right)"
+}

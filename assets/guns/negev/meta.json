@@ -1,0 +1,18 @@
+{
+  "id": "negev",
+  "file": "weapon_mach_negev.obj",
+  "name": "Negev",
+  "category": "Ağır Makineli",
+  "W": 5416,
+  "H": 1664,
+  "z": [
+    24.774,
+    -15.367
+  ],
+  "y": [
+    -4.871,
+    7.468
+  ],
+  "parts": 144,
+  "convention": "x: z from z[0] (muzzle, left on L) to z[1]; y: y from y[1] (top) to y[0]; L = seen from +X, R = seen from -X (muzzle right)"
+}

@@ -1,0 +1,18 @@
+{
+  "id": "knife_m9",
+  "file": "weapon_knife_m9.obj",
+  "name": "M9 Bayonet",
+  "category": "Bıçak",
+  "W": 3072,
+  "H": 874,
+  "z": [
+    7.749,
+    -7.749
+  ],
+  "y": [
+    -2.206,
+    2.206
+  ],
+  "parts": 4,
+  "convention": "x: z from z[0] (muzzle, left on L) to z[1]; y: y from y[1] (top) to y[0]; L = seen from +X, R = seen from -X (muzzle right)"
+}

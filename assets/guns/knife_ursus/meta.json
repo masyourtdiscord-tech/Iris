@@ -1,0 +1,18 @@
+{
+  "id": "knife_ursus",
+  "file": "weapon_knife_ursus.obj",
+  "name": "Ursus Knife",
+  "category": "Bıçak",
+  "W": 3072,
+  "H": 616,
+  "z": [
+    7.489,
+    -7.489
+  ],
+  "y": [
+    -1.5,
+    1.5
+  ],
+  "parts": 3,
+  "convention": "x: z from z[0] (muzzle, left on L) to z[1]; y: y from y[1] (top) to y[0]; L = seen from +X, R = seen from -X (muzzle right)"
+}

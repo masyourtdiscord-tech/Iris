@@ -1,0 +1,18 @@
+{
+  "id": "sawedoff",
+  "file": "weapon_shot_sawedoff.obj",
+  "name": "Sawed-Off",
+  "category": "Pompalı",
+  "W": 3592,
+  "H": 746,
+  "z": [
+    22.89,
+    -3.692
+  ],
+  "y": [
+    -0.867,
+    4.66
+  ],
+  "parts": 9,
+  "convention": "x: z from z[0] (muzzle, left on L) to z[1]; y: y from y[1] (top) to y[0]; L = seen from +X, R = seen from -X (muzzle right)"
+}

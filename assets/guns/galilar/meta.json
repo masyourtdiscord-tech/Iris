@@ -1,0 +1,18 @@
+{
+  "id": "galilar",
+  "file": "weapon_rif_galilar.obj",
+  "name": "Galil AR",
+  "category": "Tüfek",
+  "W": 4208,
+  "H": 1518,
+  "z": [
+    22.249,
+    -8.929
+  ],
+  "y": [
+    -4.827,
+    6.413
+  ],
+  "parts": 48,
+  "convention": "x: z from z[0] (muzzle, left on L) to z[1]; y: y from y[1] (top) to y[0]; L = seen from +X, R = seen from -X (muzzle right)"
+}

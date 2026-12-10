@@ -1,0 +1,18 @@
+{
+  "id": "knife_navaja",
+  "file": "weapon_knife_navaja.obj",
+  "name": "Navaja Knife",
+  "category": "Bıçak",
+  "W": 3072,
+  "H": 644,
+  "z": [
+    6.101,
+    -6.101
+  ],
+  "y": [
+    -1.279,
+    1.279
+  ],
+  "parts": 11,
+  "convention": "x: z from z[0] (muzzle, left on L) to z[1]; y: y from y[1] (top) to y[0]; L = seen from +X, R = seen from -X (muzzle right)"
+}

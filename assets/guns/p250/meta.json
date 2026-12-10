@@ -1,0 +1,18 @@
+{
+  "id": "p250",
+  "file": "weapon_pist_p250.obj",
+  "name": "P250",
+  "category": "Tabanca",
+  "W": 3072,
+  "H": 2180,
+  "z": [
+    7.498,
+    -0.565
+  ],
+  "y": [
+    -1.462,
+    4.26
+  ],
+  "parts": 19,
+  "convention": "x: z from z[0] (muzzle, left on L) to z[1]; y: y from y[1] (top) to y[0]; L = seen from +X, R = seen from -X (muzzle right)"
+}

@@ -1,0 +1,18 @@
+{
+  "id": "awp",
+  "file": "weapon_snip_awp.obj",
+  "name": "AWP",
+  "category": "Keskin Nişancı",
+  "W": 6144,
+  "H": 1238,
+  "z": [
+    41,
+    -13.1
+  ],
+  "y": [
+    -1.75,
+    9.15
+  ],
+  "parts": 83,
+  "convention": "x: z from z[0] (muzzle, left on L) to z[1]; y: y from y[1] (top) to y[0]; L = seen from +X, R = seen from -X (muzzle right)"
+}

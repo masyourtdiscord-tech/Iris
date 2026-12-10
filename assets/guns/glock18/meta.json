@@ -1,0 +1,18 @@
+{
+  "id": "glock18",
+  "file": "weapon_pist_glock18.obj",
+  "name": "Glock-18",
+  "category": "Tabanca",
+  "W": 3072,
+  "H": 2050,
+  "z": [
+    7.427,
+    -0.607
+  ],
+  "y": [
+    -1.308,
+    4.053
+  ],
+  "parts": 19,
+  "convention": "x: z from z[0] (muzzle, left on L) to z[1]; y: y from y[1] (top) to y[0]; L = seen from +X, R = seen from -X (muzzle right)"
+}

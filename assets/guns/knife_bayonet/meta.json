@@ -1,0 +1,18 @@
+{
+  "id": "knife_bayonet",
+  "file": "weapon_knife_bayonet.obj",
+  "name": "Bayonet",
+  "category": "Bıçak",
+  "W": 3072,
+  "H": 674,
+  "z": [
+    7.346,
+    -7.346
+  ],
+  "y": [
+    -1.614,
+    1.614
+  ],
+  "parts": 6,
+  "convention": "x: z from z[0] (muzzle, left on L) to z[1]; y: y from y[1] (top) to y[0]; L = seen from +X, R = seen from -X (muzzle right)"
+}

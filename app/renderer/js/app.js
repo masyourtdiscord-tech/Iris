@@ -1,0 +1,756 @@
+// Iris: application state, commands, input handling, files.
+import { readPixels, $, $$, h, canvas, cloneCanvas, clamp, toast, dialog, confirmBox, isTyping, loadImage, imageFromBytes, mimeOf, canvasToPngBytes, fileUrl, hex2rgb, rgb2hex } from './util.js';
+import { Doc, Layer, composeFace, flattenFace, flattenFaceAlpha, materialMaps, serialize, deserialize, MATERIALS, setPatternResolver, isGroup, isAdj, isPixel, descendantIds, childrenOf } from './doc.js';
+import { ADJ_TYPES, ADJ_DEFAULTS, ADJ_FIELDS } from './adjcore.js';
+import { History, beginPixels, endPixels } from './history.js';
+import { defaultBrushes, defaultPatterns, tipFromImage, parseABR, patternFromImage, saveUserBrushes, loadUserBrushes, saveUserPatterns, loadUserPatterns, DEFAULT_SWATCHES } from './brushes.js';
+import { combineSel, maskFromPath, invertMask, morphMask, maskBBox, cutOut, fillThrough, rectClip, Stroke } from './paint.js';
+import { View } from './view.js';
+import { drawMesh, squareToQuad, bezierPatch, gridFromQuad } from './mesh.js';
+import { buildAtlas, robloxObj, ROBLOX_README } from './roblox.js';
+import { setLang, tr, LANGS, currentLang } from './i18n.js';
+import { makeTools, TOOL_ORDER, tracePath, samplePath } from './tools.js';
+import { buildToolbar, buildOptions, buildColor, refreshColor, buildBrushPanel, buildLayers, buildHistory, contextMenu } from './ui.js';
+import { runAdjust, layerStyleDialog, materialDialog, brushSettingsDialog, fillDialog, helpDialog } from './adjust.js';
+
+const api = window.api;
+const SELFTEST = new URLSearchParams(location.search).get('selftest') === '1';
+const S = window.S = {
+  doc: null, fg: '#1b1d22', bg: '#ffffff', colorTarget: 'fg', brushes: [], patterns: [], pattern: null, swatches: [...DEFAULT_SWATCHES], live: null, float: null, floatDraw: null,
+  opts: {
+    brush: { brushId: 'hard', size: 40, opacity: 100, flow: 100, smoothing: 15, partLock: false, blendMode: 'source-over' },
+    eraser: { brushId: 'soft', size: 80, opacity: 100, flow: 100, smoothing: 10, partLock: false },
+    clone: { brushId: 'soft', size: 90, opacity: 100, flow: 100, smoothing: 10, aligned: true, partLock: false },
+    smudge: { brushId: 'soft', size: 70, strength: 55, smoothing: 10, partLock: false },
+    dodge: { brushId: 'soft', size: 150, opacity: 35, flow: 50, smoothing: 10, partLock: false },
+    burn: { brushId: 'soft', size: 150, opacity: 35, flow: 50, smoothing: 10, partLock: false },
+    marquee: { shape: 'rect', op: 'new', feather: 0 }, lasso: { kind: 'free', op: 'new', feather: 0 }, wand: { mode: 'part', op: 'new', tol: 32, contig: true, all: false },
+    move: { auto: false }, transform: {}, gradient: { kind: 'linear', colors: 'fgbg', opacity: 100, reverse: false, partLock: false },
+    bucket: { target: 'part', source: 'fg', patScale: 100, tol: 32, contig: true, all: false, opacity: 100 }, eyedropper: { sample: 'all', avg: '1' },
+    text: { font: 'Bahnschrift', size: 140, bold: true, italic: false }, pen: { width: 8 }, shape: { kind: 'rect', fill: true, stroke: false, width: 10, radius: 40, newLayer: true }, hand: {}, zoom: {},
+  },
+  faceRev: { L: 0, R: 0 },
+};
+S.hist = new History(() => { buildHistory(S); });
+S.view = new View($('#view'), $('#viewOver'), S);
+S.tools = makeTools(S);
+setPatternResolver((id) => (S.patterns.find(p => p.id === id) || {}).tile || null);
+S.tool = S.tools.brush;
+
+// ---------- settings ----------
+let settingsTimer = null;
+async function loadSettings() { const st = await api.user.readJson('settings.json', null); if (!st) return; if (st.opts) for (const k of Object.keys(st.opts)) if (S.opts[k]) Object.assign(S.opts[k], st.opts[k]); if (st.fg) S.fg = st.fg; if (st.bg) S.bg = st.bg; if (st.swatches) S.swatches = st.swatches; S.recent = st.recent || []; S.view.opts = { ...S.view.opts, ...(st.view || {}) }; if (st.theme) S.theme = st.theme; if (st.gradients) S.gradients.push(...st.gradients); if (st.keymap) S.keymap = st.keymap; if (st.lang) S.lang = st.lang; }
+function setTheme(t) { S.theme = t; document.body.dataset.theme = t; S.view.themeChanged(); buildColor(S); saveSettings(); }
+function saveSettings() { if (SELFTEST) return; clearTimeout(settingsTimer); settingsTimer = setTimeout(() => api.user.writeJson('settings.json', { opts: S.opts, fg: S.fg, bg: S.bg, swatches: S.swatches, recent: S.recent || [], view: S.view.opts, theme: S.theme, gradients: S.gradients.filter(g => g.user), keymap: S.keymap || null, lang: S.lang || 'tr' }), 600); }
+S.saveSwatches = saveSettings;
+
+// ---------- basic state helpers ----------
+S.brushOf = (toolId) => { const o = S.opts[toolId] || S.opts.brush; return S.brushes.find(b => b.id === o.brushId) || S.brushes[0]; };
+S.setFg = (c, fromPanel) => { S.fg = c; if (!fromPanel) refreshColor(S); else refreshSwatchesOnly(); saveSettings(); };
+S.setBg = (c, fromPanel) => { S.bg = c; if (!fromPanel) refreshColor(S); else refreshSwatchesOnly(); saveSettings(); };
+function refreshSwatchesOnly() { const f = $('.swatches .fg'), b = $('.swatches .bg'); if (f) { f.style.background = S.fg; b.style.background = S.bg; } }
+S.swapColors = () => { [S.fg, S.bg] = [S.bg, S.fg]; refreshColor(S); saveSettings(); };
+S.defaultColors = () => { S.fg = '#000000'; S.bg = '#ffffff'; refreshColor(S); saveSettings(); };
+S.setTool = (id) => {
+  if (S.float && id !== 'transform') S.commitFloat(S.float.kind === 'move' ? 'Taşı' : 'Serbest dönüştür');
+  if (S.tool && S.tool.id === 'lasso' && S.tool.pts) S.tool.pts = null;
+  S.tool = S.tools[id]; for (const grp of TOOL_ORDER) if (Array.isArray(grp) && grp.includes(id)) S.groupPick = { ...(S.groupPick || {}), [grp[0]]: id };
+  buildToolbar(S); buildOptions(S); setCursorForTool(); S.view.redraw(); if (S.brushTab === 'brush' || !S.brushTab) buildBrushPanel(S); $('#stTip').textContent = tipFor(id);
+};
+S.refreshOptions = () => buildOptions(S);
+S.refreshLayers = () => buildLayers(S);
+S.setCursor = (c) => { $('#view').style.cursor = c; };
+function setCursorForTool() { const id = S.tool.id; S.setCursor(['brush', 'eraser', 'clone', 'smudge', 'dodge', 'burn'].includes(id) ? 'none' : id === 'hand' ? 'grab' : id === 'zoom' ? 'zoom-in' : id === 'move' ? 'move' : id === 'text' ? 'text' : 'crosshair'); S.hideCursor = false; }
+const TIPS = { brush: 'İpucu: Shift + tık iki nokta arasında düz çizgi çeker · Alt basılı: damlalık', wand: 'İpucu: silahın bir parçasına tıkla, sadece o parça seçilir', bucket: 'İpucu: "Tüm parça" ile tek tıkla bir parçayı boya ya da desenle doldur', move: 'İpucu: Ctrl+T serbest dönüştürme', clone: 'İpucu: Alt + tık ile kaynak seç, sonra boya' };
+const tipFor = (id) => TIPS[id] || '';
+
+S.commit = (item) => { if (!item) return; S.hist.push(item); if (S.doc) S.doc.edits[S.doc.side]++; markDirty(); buildLayers(S); S.schedule3d(); S.view.redraw(); };
+// only one face painted? offer to build the other one by mirroring (asked once per moment, or on every export)
+async function offerMirror(when) {
+  const d = S.doc; if (!d || d.meta.custom) return; const cur = d.side, o = cur === 'L' ? 'R' : 'L';
+  // when switching faces, the face we are leaving is the painted one
+  const painted = when === 'switch' ? cur : (d.edits[cur] ? cur : d.edits[o] ? o : null); const empty = painted === 'L' ? 'R' : 'L';
+  if (!painted || !d.edits[painted] || d.edits[empty]) return;
+  if (when !== 'export' && d.mirrorAsked) return; d.mirrorAsked = true;
+  const nm = (x) => (x === 'L' ? 'sol' : 'sağ');
+  const ok = await dialog({ title: 'Diğer yüz boş', ok: 'Evet, aynala', cancel: 'Hayır, boş kalsın', fields: [{ type: 'info', label: `Sadece ${nm(painted)} yüzü boyadın; ${nm(empty)} yüz hâlâ boş. ${nm(painted)[0].toUpperCase() + nm(painted).slice(1)} yüzü aynalayıp ${nm(empty)} yüze de otomatik uygulayayım mı? (Yazılar ters dönmez. İstersen sonra ${nm(empty)} yüzü ayrıca düzenlersin; Geri Al ile de dönebilirsin.)` }] });
+  if (!ok) return; const keep = d.side; d.side = painted; await mirrorSide(false); d.side = keep; buildLayers(S); S.view.redraw();
+}
+S.offerMirror = offerMirror; S.__update3d = () => update3d();
+function markDirty() { if (!S.doc) return; S.doc.dirty = true; S.faceRev[S.doc.side]++; updateTitle(); }
+function updateTitle() { const d = S.doc; api.win.title((d ? `${d.dirty ? '• ' : ''}${d.path ? d.path.split(/[\\/]/).pop() : tr('Adsız skin')} — ${d.meta.name} — ` : '') + 'Iris'); }
+S.histJump = (n) => { if (S.float) S.cancelFloat(); S.hist.jump(n); afterHist(); };
+function afterHist() { S.faceRev.L++; S.faceRev.R++; markDirty(); buildLayers(S); buildOptions(S); S.schedule3d(); S.view.redraw(); }
+
+// ---------- selection with history ----------
+const selSnap = (f) => (f.sel ? cloneCanvas(f.sel) : null);
+function pushSel(face, before, label) { const after = selSnap(face); const W = S.doc.W, H = S.doc.H;
+  S.hist.push({ label, bytes: W * H * 4, undo() { face.sel = before ? cloneCanvas(before) : null; face.selRev++; }, redo() { face.sel = after ? cloneCanvas(after) : null; face.selRev++; } }); S.view.redraw(); }
+S.applySel = (mask, op, label) => { const f = S.doc.face, before = selSnap(f); combineSel(f, mask, op, S.doc.W, S.doc.H); pushSel(f, before, label); };
+S.setSel = (mask, label) => { const f = S.doc.face, before = selSnap(f); if (!before && !mask) return; f.sel = mask; f.selRev++; pushSel(f, before, label); };
+
+// ---------- sampling ----------
+S.flatten = () => flattenFaceAlpha(S.doc, S.doc.side);
+S.sampleColor = (x, y, layerOnly, n = 1) => { const d = S.doc; const x0 = Math.floor(x - (n - 1) / 2), y0 = Math.floor(y - (n - 1) / 2); const c = canvas(n, n), g = c.getContext('2d', { willReadFrequently: true });
+  if (layerOnly) g.drawImage(d.layer.canvas, -x0, -y0); else composeFace(g, d.face, d.W, d.H, [1, -x0, -y0], null, n, n);
+  const p = g.getImageData(0, 0, n, n).data; let r = 0, gg = 0, b = 0, a = 0; for (let i = 0; i < p.length; i += 4) { const al = p[i + 3]; r += p[i] * al; gg += p[i + 1] * al; b += p[i + 2] * al; a += al; } if (!a) return null; return rgb2hex(r / a, gg / a, b / a); };
+S.pickLayerAt = ([x, y]) => { const f = S.doc.face; for (let i = f.layers.length - 1; i >= 0; i--) { const L = f.layers[i]; if (!L.visible) continue; const a = readPixels(L.canvas, Math.floor(x), Math.floor(y), 1, 1)[3]; if (a > 10) { S.select(i); return true; } } toast('Bu noktada boyalı katman yok.'); return false; };
+
+// ---------- layers ----------
+S.select = (i) => { if (S.float) S.commitFloat('Taşı'); S.doc.face.active = i; S.maskEdit = false; S.multi = null; buildLayers(S); buildOptions(S); };
+// structural edits keep the whole stack plus every layer's parent / collapsed state, so undo restores groups too
+const snapFace = (f) => ({ layers: [...f.layers], active: f.active, meta: f.layers.map(l => [l, l.parent, l.collapsed]) });
+const restoreFace = (f, s) => { f.layers = [...s.layers]; f.active = s.active; for (const [l, p, c] of s.meta) { l.parent = p; l.collapsed = c; } };
+function layerItem(face, label, before, after, beforeActive, afterActive) { return { label, bytes: 0, undo() { face.layers = [...before]; face.active = beforeActive; }, redo() { face.layers = [...after]; face.active = afterActive; } }; }
+function structural(label, fn, face = S.doc.face) { const b = snapFace(face); fn(face); const a = snapFace(face); S.commit({ label, bytes: 0, undo() { restoreFace(face, b); }, redo() { restoreFace(face, a); } }); }
+// index range of a layer and (for a group) all its descendants: [start, end] inclusive, group header at end
+function blockOf(f, L) { const ids = isGroup(L) ? descendantIds(f.layers, L.id) : new Set(); const end = f.layers.indexOf(L); let start = end; while (start > 0 && ids.has(f.layers[start - 1].id)) start--; return [start, end]; }
+// where a new layer goes: above the active one in the same group; inside (on top) when the active layer is a group
+function insertPoint(f) { const A = f.layer; if (!A) return { at: f.layers.length, parent: null }; if (isGroup(A) && !A.collapsed) return { at: f.layers.indexOf(A), parent: A.id }; return { at: f.layers.indexOf(A) + 1, parent: A.parent ?? null }; }
+S.addLayer = (name, draw, { label = 'Yeni katman', kind = 'pixel' } = {}) => { let L; structural(label, (f) => { const ip = insertPoint(f); L = new Layer(name || `Katman ${f.layers.filter(isPixel).length}`, S.doc.W, S.doc.H, kind); L.parent = ip.parent; if (draw) draw(L); L.touch(); f.layers.splice(ip.at, 0, L); f.active = ip.at; }); return L; };
+S.renameLayer = async (L) => { const v = await dialog({ title: 'Katmanı yeniden adlandır', fields: [{ key: 'n', label: 'Ad', type: 'text', value: L.name }] }); if (v && v.n && v.n !== L.name) S.setLayerProp(L, 'name', v.n, 'Ad değiştir'); };
+S.setLayerProp = (L, k, v, label) => { const old = L[k]; if (old === v) return; L[k] = v; S.pushProp(L, k, old, v, label); };
+S.pushProp = (L, k, oldV, newV, label) => { L[k] = newV; L.touch(); S.commit({ label, bytes: 0, undo() { L[k] = oldV; L.touch(); }, redo() { L[k] = newV; L.touch(); } }); };
+// move a layer (with its group contents) so it lands at panel row `toIdx`; `into` puts it inside that group
+S.moveLayer = (fromIdx, toIdx, into = null) => structural('Katman sırası', (f) => {
+  const L = f.layers[fromIdx], target = f.layers[toIdx]; if (!L || !target || L === target) return; if (isGroup(L) && descendantIds(f.layers, L.id).has(target.id)) return;
+  const [s0, e0] = blockOf(f, L), block = f.layers.splice(s0, e0 - s0 + 1); const ti = f.layers.indexOf(target);
+  // dropped on a group: on top inside it; dropped on any other row: right above that row, in the same group
+  const inside = into && isGroup(target); const at = inside ? ti : ti + 1; L.parent = inside ? target.id : (target.parent ?? null);
+  f.layers.splice(at, 0, ...block); f.active = f.layers.indexOf(L); });
+S.groupLayers = (ids = null) => { const f = S.doc.face; const sel = ids ? f.layers.filter(l => ids.has(l.id)) : [f.layer]; if (!sel.length || !sel[0]) return;
+  structural('Grupla', (ff) => { const top = sel.reduce((a, l) => Math.max(a, ff.layers.indexOf(l)), -1), parent = sel[sel.length - 1].parent ?? null;
+    const blocks = sel.map(l => blockOf(ff, l)); const moved = []; for (const [a, b] of blocks.sort((x, y) => y[0] - x[0])) moved.unshift(...ff.layers.splice(a, b - a + 1));
+    const G = new Layer('Grup ' + (ff.layers.filter(isGroup).length + 1), S.doc.W, S.doc.H, 'group'); G.parent = parent; for (const l of sel) l.parent = G.id;
+    const at = Math.min(ff.layers.length, Math.max(0, top - moved.length + 1)); ff.layers.splice(at, 0, ...moved, G); ff.active = ff.layers.indexOf(G); }); };
+S.ungroup = (G) => { if (!G || !isGroup(G)) return; structural('Grubu çöz', (f) => { for (const l of f.layers) if (l.parent === G.id) l.parent = G.parent ?? null; const i = f.layers.indexOf(G); f.layers.splice(i, 1); f.active = Math.max(0, i - 1); }); };
+// masks
+const maskPseudo = (L) => ({ canvas: L.mask, ctx: L.mask.getContext('2d'), lockAlpha: false, locked: L.locked, visible: true, text: null, touch() { L.touch(); }, get rev() { return L.rev; } });
+S.maskTarget = () => { const L = S.doc && S.doc.layer; return S.maskEdit && L && L.mask ? maskPseudo(L) : null; };
+S.addMask = (fromSel) => { const d = S.doc, L = d.layer; if (!L) return; if (L.mask) { toast('Bu katmanın zaten maskesi var.'); return; } const sel = d.face.sel;
+  L.addMask(!fromSel, fromSel && sel ? sel : null); const m = L.mask; S.maskEdit = true; S.commit({ label: fromSel ? 'Seçimden maske' : 'Maske ekle', bytes: d.W * d.H * 4, undo() { L.mask = null; L.touch(); S.maskEdit = false; }, redo() { L.mask = m; L.touch(); } });
+  toast('Maske eklendi. Siyah boyarsan gizler, beyaz boyarsan geri getirir.'); buildOptions(S); };
+S.maskOp = (op) => { const d = S.doc, L = d.layer; if (!L || !L.mask) { toast('Bu katmanda maske yok.'); return; } const m = L.mask;
+  if (op === 'toggle') { S.setLayerProp(L, 'maskOn', !L.maskOn, L.maskOn ? 'Maskeyi kapat' : 'Maskeyi aç'); return; }
+  if (op === 'delete') { S.maskEdit = false; S.commit({ label: 'Maskeyi sil', bytes: 0, undo() { L.mask = m; L.touch(); }, redo() { L.mask = null; L.touch(); } }); L.mask = null; L.touch(); buildLayers(S); return; }
+  if (op === 'invert') { const tok = beginPixels(maskPseudo(L)); const g = m.getContext('2d'), c = cloneCanvas(m); g.clearRect(0, 0, m.width, m.height); g.fillStyle = '#fff'; g.fillRect(0, 0, m.width, m.height); g.globalCompositeOperation = 'destination-out'; g.drawImage(c, 0, 0); g.globalCompositeOperation = 'source-over'; L.touch(); S.commit(endPixels(tok, 'Maskeyi ters çevir')); return; }
+  if (op === 'apply') { if (!isPixel(L)) return; const tok = beginPixels(L); const g = L.ctx; g.globalCompositeOperation = 'destination-in'; g.drawImage(m, 0, 0); g.globalCompositeOperation = 'source-over'; const pix = endPixels(tok, 'Maskeyi uygula'); L.mask = null; L.touch(); S.maskEdit = false;
+    S.commit({ label: 'Maskeyi uygula', bytes: pix.bytes, undo() { pix.undo(); L.mask = m; L.touch(); }, redo() { pix.redo(); L.mask = null; L.touch(); } }); return; }
+  if (op === 'select') S.setSel(cloneCanvas(m), 'Maskeyi seç');
+};
+// adjustment layers (non-destructive): created with live preview, double-click to edit
+S.newAdjLayer = async (type) => { const T = ADJ_TYPES.find(a => a[0] === type); if (!T) return; const L = S.addLayer(T[1], null, { label: 'Ayarlama katmanı: ' + T[1], kind: 'adj' }); L.adj = { type, v: { ...ADJ_DEFAULTS[type] } }; L.touch(); if ((ADJ_FIELDS[type] || []).length) await S.editAdj(L, true); };
+S.editAdj = async (L, fresh = false) => { const a = L.adj, old = JSON.parse(JSON.stringify(a)); const fields = (ADJ_FIELDS[a.type] || []).map(([k, label, mn, mx]) => mn === 'color' ? { key: k, label, type: 'color', value: a.v[k] } : { key: k, label, type: 'range', min: mn, max: mx, value: a.v[k] });
+  if (!fields.length) return; const v = await dialog({ title: (ADJ_TYPES.find(t => t[0] === a.type) || [, ''])[1] + ' (ayarlama katmanı)', fields, onChange: (vv) => { L.adj = { type: a.type, v: { ...a.v, ...vv } }; L.touch(); S.view.redraw(); S.schedule3d(); } });
+  if (!v) { L.adj = old; L.touch(); S.view.redraw(); if (fresh) S.cmd('undo'); return; } const neu = { type: a.type, v: { ...a.v, ...v } }; if (!fresh) S.pushProp(L, 'adj', old, neu, 'Ayarlamayı düzenle'); else { L.adj = neu; L.touch(); } };S.rasterize = (L) => { if (!L.text) return; const t = L.text; S.commit({ label: 'Rasterleştir', bytes: 0, undo() { L.text = t; }, redo() { L.text = null; } }); L.text = null; buildLayers(S); };
+// a layer mirrored for the other face; text stays readable (re-typed at the mirrored place instead of flipped)
+function mirroredCopy(L, name) { const d = S.doc, n = new Layer(name, d.W, d.H, L.kind || 'pixel');
+  Object.assign(n, { visible: L.visible, opacity: L.opacity, blend: L.blend, clip: L.clip, lockAlpha: L.lockAlpha, material: { ...L.material }, style: JSON.parse(JSON.stringify(L.style || {})), adj: L.adj ? JSON.parse(JSON.stringify(L.adj)) : null, collapsed: L.collapsed, parent: L.parent, maskOn: L.maskOn });
+  if (L.mask) { n.addMask(false); const mg = n.mask.getContext('2d'); mg.translate(d.W, 0); mg.scale(-1, 1); mg.drawImage(L.mask, 0, 0); mg.setTransform(1, 0, 0, 1, 0, 0); n.maskOn = L.maskOn; }
+  if (!isPixel(L)) return n;
+  if (L.text) { const t = L.text, g = n.ctx; g.font = `${t.italic ? 'italic ' : ''}${t.bold ? '700 ' : '400 '}${t.size}px "${t.font}"`; try { g.letterSpacing = (t.spacing || 0) + 'px'; } catch (e) { }
+    const w = Math.max(...String(t.str).split('\n').map(s => g.measureText(s).width)); const left = t.align === 'center' ? t.x - w / 2 : t.align === 'right' ? t.x - w : t.x; const nl = d.W - (left + w);
+    n.text = { ...t, x: t.align === 'center' ? nl + w / 2 : t.align === 'right' ? nl + w : nl }; if (t.path) n.text.path = t.path.map(([x, y]) => [d.W - x, y]).reverse(); renderText(n); return n; }
+  n.ctx.translate(d.W, 0); n.ctx.scale(-1, 1); n.ctx.drawImage(L.canvas, 0, 0); n.ctx.setTransform(1, 0, 0, 1, 0, 0); return n; }
+S.copyLayerToOtherSide = (L) => { if (!isPixel(L)) { toast('Bu işlem piksel katmanları için.'); return; } const d = S.doc, o = d.side === 'L' ? 'R' : 'L', of = d.faces[o]; const n = mirroredCopy(L, L.name + ' (aynalı)'); n.clip = false; n.parent = null;
+  const before = [...of.layers], ba = of.active; of.layers.push(n); of.active = of.layers.length - 1;
+  S.commit(layerItem(of, 'Diğer yüze kopyala', before, [...of.layers], ba, of.active)); d.edits[o]++; S.faceRev[o]++; toast(`Katman ${o === 'L' ? 'sol' : 'sağ'} yüze aynalanarak kopyalandı.`); };
+
+// text layers
+function renderText(L) { const t = L.text, g = L.ctx; g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, L.canvas.width, L.canvas.height);
+  g.font = `${t.italic ? 'italic ' : ''}${t.bold ? '700 ' : '400 '}${t.size}px "${t.font}"`; g.textBaseline = 'top'; g.textAlign = t.align || 'left'; g.fillStyle = t.color; try { g.letterSpacing = (t.spacing || 0) + 'px'; } catch (e) { }
+  if (t.path && t.path.length > 1) { drawTextOnPath(g, t); try { g.letterSpacing = '0px'; } catch (e) { } L.touch(); return; }
+  const lines = String(t.str).split('\n'); lines.forEach((ln, i) => g.fillText(ln, t.x, t.y + i * t.size * (t.lh || 1.15))); try { g.letterSpacing = '0px'; } catch (e) { } L.touch(); }
+// letters placed one by one along the path, sitting on it, rotated with it
+function drawTextOnPath(g, t) { const P = t.path, cum = [0]; for (let i = 1; i < P.length; i++) cum.push(cum[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1])); const total = cum[cum.length - 1];
+  const str = String(t.str).replace(/\n/g, ' '), sp = t.spacing || 0; g.textBaseline = 'alphabetic'; g.textAlign = 'center'; try { g.letterSpacing = '0px'; } catch (e) { }
+  const ws = [...str].map(ch => g.measureText(ch).width + sp), len = ws.reduce((a, b) => a + b, 0); let d = t.align === 'center' ? (total - len) / 2 : t.align === 'right' ? total - len : (t.offset || 0);
+  const at = (dist) => { let i = 1; while (i < cum.length - 1 && cum[i] < dist) i++; const seg = cum[i] - cum[i - 1] || 1, k = Math.max(0, Math.min(1, (dist - cum[i - 1]) / seg)); return [P[i - 1][0] + (P[i][0] - P[i - 1][0]) * k, P[i - 1][1] + (P[i][1] - P[i - 1][1]) * k, Math.atan2(P[i][1] - P[i - 1][1], P[i][0] - P[i - 1][0])]; };
+  [...str].forEach((ch, k) => { const mid = d + ws[k] / 2; if (mid >= 0 && mid <= total) { const [x, y, a] = at(mid); g.save(); g.translate(x, y); g.rotate(a); g.fillText(ch, 0, -(t.rise || 0)); g.restore(); } d += ws[k]; }); }
+async function textDialog(t) {
+  const ta = h('textarea', { style: 'width:100%;height:90px;background:#1b1c1f;color:#fff;border:1px solid #3d4046;border-radius:4px;padding:6px;font-size:15px' }); ta.value = t.str;
+  const v = await dialog({ title: 'Metin', width: 560, body: ta, fields: [
+    { key: 'font', label: 'Yazı tipi', type: 'select', value: t.font, options: S.tools.text.opts[0].options }, { key: 'size', label: 'Boyut (px)', type: 'number', value: t.size, min: 4, max: 3000 },
+    { key: 'color', label: 'Renk', type: 'color', value: t.color }, { key: 'bold', label: 'Kalın', type: 'check', value: t.bold }, { key: 'italic', label: 'İtalik', type: 'check', value: t.italic },
+    { key: 'spacing', label: 'Harf aralığı (px)', type: 'number', value: t.spacing || 0, min: -200, max: 400 }, { key: 'align', label: 'Hizalama', type: 'select', value: t.align || 'left', options: [['left', 'Sol'], ['center', 'Orta'], ['right', 'Sağ']] }] });
+  if (!v) return null; return { ...t, ...v, str: ta.value };
+}
+S.newText = async (x, y) => { const o = S.opts.text; const t = await textDialog({ str: 'KONTRA', font: o.font, size: o.size, color: S.fg, bold: o.bold, italic: o.italic, spacing: 0, align: 'left', x, y }); if (!t || !t.str.trim()) return;
+  S.addLayer(t.str.split('\n')[0].slice(0, 24), (L) => { L.text = t; renderText(L); }, { label: 'Metin' }); };
+S.editText = async (L) => { const t = await textDialog(L.text); if (!t) return; const tok = beginPixels(L), old = L.text; L.text = t; renderText(L); const it = endPixels(tok, 'Metni düzenle'); S.commit({ ...it, undo() { it.undo(); L.text = old; }, redo() { it.redo(); L.text = t; } }); };
+S.hitText = (L, x, y) => readPixels(L.canvas, Math.floor(x), Math.floor(y), 1, 1)[3] > 0;
+
+// ---------- floating content (move / free transform) ----------
+// moving a group: every pixel layer (and mask) inside it shifts together
+S.beginGroupMove = () => { const d = S.doc, f = d.face, G = d.layer, ids = isGroup(G) ? descendantIds(f.layers, G.id) : new Set(); ids.add(G.id);
+  const items = []; for (const l of f.layers) if (ids.has(l.id)) { if (isPixel(l)) items.push({ l, key: 'canvas', snap: cloneCanvas(l.canvas) }); if (l.mask) items.push({ l, key: 'mask', snap: cloneCanvas(l.mask) }); }
+  if (!items.length) { toast('Grupta taşınacak piksel yok.'); return null; } return { items, dx: 0, dy: 0 }; };
+S.updateGroupMove = (gm, dx, dy) => { if (dx === gm.dx && dy === gm.dy) return; gm.dx = dx; gm.dy = dy; for (const it of gm.items) { const c = it.l[it.key], g = c.getContext('2d'); g.clearRect(0, 0, c.width, c.height); g.drawImage(it.snap, dx, dy); it.l.touch(); } S.view.redraw(); };
+S.endGroupMove = (gm) => { if (!gm.dx && !gm.dy) return; const after = gm.items.map(it => cloneCanvas(it.l[it.key]));
+  const put = (arr) => gm.items.forEach((it, k) => { const c = it.l[it.key], g = c.getContext('2d'); g.clearRect(0, 0, c.width, c.height); g.drawImage(arr[k], 0, 0); it.l.touch(); });
+  const before = gm.items.map(it => it.snap); S.commit({ label: 'Grubu taşı', bytes: gm.items.length * S.doc.W * S.doc.H * 8, undo() { put(before); }, redo() { put(after); } }); };
+S.beginFloat = (kind) => {
+  if (S.float) return; const d = S.doc, L = d.layer; if (!L) return; if (!isPixel(L)) { toast(kind === 'move' ? 'Grubu taşımak için Taşı aracıyla sürükle.' : 'Serbest dönüştürme piksel katmanlarında çalışır.'); return; } const sel = d.face.sel;
+  const content = sel ? cutOut(L, sel, d.W, d.H) : cloneCanvas(L.canvas); const bb = maskBBox(content); if (!bb) { toast(sel ? 'Seçimin içinde bu katmanda piksel yok.' : 'Katman boş.'); return; }
+  const img = canvas(bb.w, bb.h); img.getContext('2d').drawImage(content, bb.x, bb.y, bb.w, bb.h, 0, 0, bb.w, bb.h);
+  const base = cloneCanvas(L.canvas), bg = base.getContext('2d'); if (sel) { bg.globalCompositeOperation = 'destination-out'; bg.drawImage(sel, 0, 0); } else bg.clearRect(0, 0, d.W, d.H);
+  S.float = { kind, L, img, w: bb.w, h: bb.h, cx: bb.x + bb.w / 2, cy: bb.y + bb.h / 2, sx: 1, sy: 1, rot: 0, base, tok: beginPixels(L), sel0: sel ? cloneCanvas(sel) : null, x0: bb.x + bb.w / 2, y0: bb.y + bb.h / 2 };
+  S.updateFloat();
+};
+// free = affine (move / scale / rotate); distort = 4 free corners (perspective); warp = 4x4 control points (bend)
+function drawFloat(g, F, N) { g.save(); g.imageSmoothingQuality = 'high';
+  if (F.mode === 'distort') drawMesh(g, F.img, squareToQuad(F.q), N || (S.floatDragging ? 10 : 28));
+  else if (F.mode === 'warp') drawMesh(g, F.img, bezierPatch(F.P), N || (S.floatDragging ? 12 : 32));
+  else { g.translate(F.cx, F.cy); g.rotate(F.rot); g.scale(F.sx, F.sy); g.drawImage(F.img, -F.w / 2, -F.h / 2); }
+  g.restore(); }
+// switch the free transform mode, carrying the current shape over
+S.setFloatMode = (mode) => { const F = S.float; if (!F || F.mode === mode) return; const q = S.floatCorners(); if (mode === 'distort') F.q = q.map(p => [...p]); else if (mode === 'warp') F.P = gridFromQuad(F.mode === 'distort' ? F.q : q); else { /* back to free: keep the affine box */ }
+  F.mode = mode; S.updateFloat(); S.refreshOptions(); };
+S.warpPreset = (kind, k = 0.35) => { const F = S.float; if (!F) return; if (F.mode !== 'warp') S.setFloatMode('warp'); const q = [F.P[0], F.P[3], F.P[15], F.P[12]].map(p => [...p]), base = gridFromQuad(q), hgt = Math.hypot(q[3][0] - q[0][0], q[3][1] - q[0][1]);
+  F.P = base.map((p, n) => { const i = n % 4, j = (n / 4) | 0, u = i / 3, v = j / 3; let dy = 0, dx = 0; if (kind === 'arc') dy = -Math.sin(Math.PI * u) * hgt * k; else if (kind === 'arcDown') dy = Math.sin(Math.PI * u) * hgt * k; else if (kind === 'bulge') { dy = (v - 0.5) * 2 * Math.sin(Math.PI * u) * hgt * k * 0.6; } else if (kind === 'flag') dy = Math.sin(u * Math.PI * 2) * hgt * k * 0.5; return [p[0] + dx, p[1] + dy]; });
+  S.updateFloat(); };
+S.updateFloat = () => { const F = S.float; if (!F) return; const d = S.doc; const live = Stroke.shared('floatLive', d.W, d.H), lg = live.getContext('2d'); lg.setTransform(1, 0, 0, 1, 0, 0); lg.clearRect(0, 0, d.W, d.H); lg.drawImage(F.base, 0, 0); drawFloat(lg, F); S.live = { layer: F.L, canvas: live }; S.view.redraw(); };
+S.floatCorners = () => { const F = S.float; if (F.mode === 'distort') return F.q; if (F.mode === 'warp') return [F.P[0], F.P[3], F.P[15], F.P[12]]; const c = Math.cos(F.rot), s = Math.sin(F.rot); return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => { const x = a * F.w / 2 * F.sx, y = b * F.h / 2 * F.sy; return [F.cx + x * c - y * s, F.cy + x * s + y * c]; }); };
+S.commitFloat = (label) => {
+  const F = S.float; if (!F) return; S.float = null; const d = S.doc, L = F.L, face = d.face;
+  const moved = F.mode === 'distort' || F.mode === 'warp' || F.cx !== F.x0 || F.cy !== F.y0 || F.sx !== 1 || F.sy !== 1 || F.rot !== 0; S.floatDragging = false;
+  if (!moved) { S.live = null; if (S.tool.id === 'transform') S.setTool(S.prevTool || 'move'); S.view.redraw(); return; }
+  const g = L.ctx; g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, d.W, d.H); g.drawImage(F.base, 0, 0); drawFloat(g, F); L.touch(); S.live = null;
+  let item = endPixels(F.tok, label);
+  // the selection follows the content
+  if (F.sel0) { const before = F.sel0, m = canvas(d.W, d.H), mg = m.getContext('2d'); const tmpF = { ...F, img: (() => { const c = canvas(F.w, F.h); c.getContext('2d').drawImage(before, F.x0 - F.w / 2, F.y0 - F.h / 2, F.w, F.h, 0, 0, F.w, F.h); return c; })() }; drawFloat(mg, tmpF); face.sel = m; face.selRev++;
+    const after = cloneCanvas(m), it = item; item = { label, bytes: it.bytes, undo() { it.undo(); face.sel = cloneCanvas(before); face.selRev++; }, redo() { it.redo(); face.sel = cloneCanvas(after); face.selRev++; } }; }
+  // a text layer that was only moved stays editable
+  if (L.text) { const t = L.text; if ((!F.mode || F.mode === 'free') && F.sx === 1 && F.sy === 1 && F.rot === 0 && !F.sel0) { const ddx = F.cx - F.x0, ddy = F.cy - F.y0; const nt = { ...t, x: t.x + ddx, y: t.y + ddy, path: t.path ? t.path.map(([x, y]) => [x + ddx, y + ddy]) : undefined }; L.text = nt; const it = item; item = { ...it, undo() { it.undo(); L.text = t; }, redo() { it.redo(); L.text = nt; } }; } else { L.text = null; const it = item; item = { ...it, undo() { it.undo(); L.text = t; }, redo() { it.redo(); L.text = null; } }; } }
+  S.commit(item); if (S.tool.id === 'transform') S.setTool(S.prevTool || 'move');
+};
+S.cancelFloat = () => { if (!S.float) return; S.float = null; S.live = null; if (S.tool.id === 'transform') S.setTool(S.prevTool || 'move'); S.view.redraw(); };
+function freeTransform() { if (!S.doc) return; const L = S.doc.layer; if (!L || L.locked) { toast('Katman kilitli.'); return; } if (!S.float) { S.prevTool = S.tool.id === 'transform' ? S.prevTool : S.tool.id; S.beginFloat('transform'); } if (S.float) { S.float.kind = 'transform'; S.setTool('transform'); } }
+
+// ---------- clipboard / photos ----------
+async function placeImage(img, name) {
+  const d = S.doc, tpl = d.tpl[d.side]; const bb = maskBBox(tpl.mask) || { x: 0, y: 0, w: d.W, h: d.H };
+  const k = Math.min(bb.w * 0.6 / img.width, bb.h * 0.8 / img.height, 1e9); const w = img.width * k, hh = img.height * k;
+  S.addLayer(name || 'Fotoğraf', (L) => { L.ctx.imageSmoothingQuality = 'high'; L.ctx.drawImage(img, bb.x + (bb.w - w) / 2, bb.y + (bb.h - hh) / 2, w, hh); }, { label: 'Fotoğraf yerleştir' });
+  S.doc.face.sel = null; S.doc.face.selRev++; freeTransform(); toast('Köşelerden boyutlandır, dışarıdan döndür, Enter ile uygula.');
+}
+S.placeImage = placeImage;
+async function copySel(cut) { const d = S.doc, L = d.layer, sel = d.face.sel; const c = cutOut(L, sel, d.W, d.H), bb = maskBBox(c); if (!bb) { toast('Kopyalanacak piksel yok.'); return; }
+  const crop = canvas(bb.w, bb.h); crop.getContext('2d').drawImage(c, bb.x, bb.y, bb.w, bb.h, 0, 0, bb.w, bb.h); const url = crop.toDataURL('image/png'); S.clip = { canvas: crop, x: bb.x, y: bb.y, len: url.length }; api.clip.writeImage(url);
+  if (cut) { if (L.locked) return; const tok = beginPixels(L, bb); const g = L.ctx; g.save(); if (sel) { g.globalCompositeOperation = 'destination-out'; g.drawImage(sel, 0, 0); } else g.clearRect(0, 0, d.W, d.H); g.restore(); L.touch(); S.commit(endPixels(tok, 'Kes')); } else toast('Kopyalandı.'); }
+async function paste() { const url = await api.clip.image(); if (!url) { toast('Panoda görsel yok.'); return; }
+  if (S.clip && Math.abs(url.length - S.clip.len) < 64) { const c = S.clip; S.addLayer('Yapıştırılan', (L) => L.ctx.drawImage(c.canvas, c.x, c.y), { label: 'Yapıştır' }); return; }
+  const img = await loadImage(url); placeImage(img, 'Yapıştırılan'); }
+async function openImageFiles(paths) { for (const p of paths) { const low = p.toLowerCase(); if (low.endsWith('.abr')) { await importBrushFiles([p]); continue; } if (low.endsWith('.kskin')) { await openProject(p); continue; }
+  try { const img = await imageFromBytes(await api.fs.read(p), mimeOf(p)); await placeImage(img, p.split(/[\\/]/).pop().replace(/\.[^.]+$/, '')); } catch (e) { toast('Açılamadı: ' + p.split(/[\\/]/).pop()); } } }
+
+// ---------- brushes & patterns ----------
+async function importBrushFiles(paths) { let n = 0; for (const p of paths) { const name = p.split(/[\\/]/).pop().replace(/\.[^.]+$/, ''); const buf = await api.fs.read(p);
+    if (p.toLowerCase().endsWith('.abr')) { let tips = []; try { tips = parseABR(buf); } catch (e) { } if (!tips.length) { toast('Bu .abr dosyasında okunabilen fırça bulunamadı.'); continue; } tips.forEach((t, i) => { S.brushes.push({ id: 'u' + Date.now() + '_' + n, name: tips.length > 1 ? `${name} ${i + 1}` : name, kind: 'image', tip: t, spacing: 0.25, angle: 0, roundness: 1, sizeJitter: 0, angleJitter: 0, scatter: 0, count: 1, opacityJitter: 0, pressureSize: true, pressureOpacity: false, follow: false, flow: 1 }); n++; }); }
+    else { const img = await imageFromBytes(buf, mimeOf(p)); S.brushes.push({ id: 'u' + Date.now() + '_' + n, name, kind: 'image', tip: tipFromImage(img), spacing: 0.25, angle: 0, roundness: 1, sizeJitter: 0, angleJitter: 0, scatter: 0, count: 1, opacityJitter: 0, pressureSize: true, pressureOpacity: false, follow: false, flow: 1 }); n++; } }
+  if (n) { const last = S.brushes[S.brushes.length - 1]; const tid = ['eraser', 'clone', 'smudge', 'dodge', 'burn'].includes(S.tool.id) ? S.tool.id : 'brush'; S.opts[tid].brushId = last.id; await saveUserBrushes(S.brushes); buildBrushPanel(S); buildOptions(S); toast(`${n} fırça eklendi.`); } }
+S.saveBrushes = () => saveUserBrushes(S.brushes);
+S.deleteBrush = async (id) => { S.brushes = S.brushes.filter(b => b.id !== id); for (const o of Object.values(S.opts)) if (o.brushId === id) o.brushId = 'hard'; await saveUserBrushes(S.brushes); buildOptions(S); };
+S.deletePattern = async (id) => { S.patterns = S.patterns.filter(p => p.id !== id); if (S.pattern && S.pattern.id === id) S.pattern = S.patterns[0]; await saveUserPatterns(S.patterns); };
+function selectionCrop(flat = true) { const d = S.doc, sel = d.face.sel; if (!sel) { toast('Önce bir alan seç (M, L ya da W).'); return null; } const src = flat ? flattenFaceAlpha(d, d.side) : d.layer.canvas; const c = cutOut({ canvas: src }, sel, d.W, d.H), bb = maskBBox(c); if (!bb) { toast('Seçimde piksel yok.'); return null; }
+  const crop = canvas(bb.w, bb.h); crop.getContext('2d').drawImage(c, bb.x, bb.y, bb.w, bb.h, 0, 0, bb.w, bb.h); return crop; }
+S.brushSettings = (tid) => brushSettingsDialog(S, tid);
+S.materialDialog = () => materialDialog(S);
+
+// ---------- sides ----------
+async function setSide(s) { if (!S.doc || S.doc.side === s) return; if (S.float) S.commitFloat('Taşı'); await offerMirror('switch'); S.doc.side = s; $$('.side-tab').forEach(b => b.classList.toggle('on', b.dataset.side === s)); buildLayers(S); S.view.antsKey = ''; S.view.redraw(); }
+async function mirrorSide(ask = true) { const d = S.doc, o = d.side === 'L' ? 'R' : 'L'; if (ask && !(await confirmBox('Diğer yüze aynala', `${d.side === 'L' ? 'Sol' : 'Sağ'} yüzün tüm katmanları yatay çevrilip ${o === 'L' ? 'sol' : 'sağ'} yüze kopyalanacak. O yüzdeki mevcut katmanların yerini alır (Geri Al ile dönebilirsin).`, 'Aynala'))) return;
+  const of = d.faces[o], before = [...of.layers], ba = of.active; const idm = new Map(); const nl = d.face.layers.map(L => { const n = mirroredCopy(L, L.name); idm.set(L.id, n.id); return n; }); for (const n of nl) if (n.parent != null) n.parent = idm.get(n.parent) ?? null;
+  of.layers = nl; of.active = d.face.active; S.commit(layerItem(of, 'Diğer yüze aynala', before, nl, ba, of.active)); d.edits[o]++; S.faceRev[o]++; toast(`Aynalandı: ${o === 'L' ? 'sol' : 'sağ'} yüz de hazır (Tab ile bak).`); }
+
+// ---------- commands (menu + buttons) ----------
+const needDoc = new Set(['exportRoblox', 'viewRulers', 'viewGuides', 'viewGrid', 'viewSnap', 'gridSize', 'guideNew', 'guideClear', 'viewRotReset', 'viewRotL', 'viewRotR', 'transformDistort', 'transformWarp', 'pathToSel', 'pathFill', 'pathStroke', 'pathShape', 'pathText', 'pathDelete', 'layerGroup', 'layerUngroup', 'groupNew', 'maskAdd', 'maskFromSel', 'maskInvert', 'maskApply', 'maskDelete', 'maskToggle', 'maskEdit', 'splitParts', 'layerViaCut', 'imageSize', 'canvasSize', 'save', 'saveAs', 'place', 'export', 'exportSide', 'undo', 'redo', 'cut', 'copy', 'paste', 'fill', 'strokeSel', 'transform', 'flipH', 'flipV', 'defineBrush', 'definePattern', 'mirrorSide', 'toggleSide', 'layerNew', 'layerDup', 'layerDel', 'layerClip', 'layerMerge', 'layerFlatten', 'layerStyle', 'layerMaterial', 'layerViaCopy', 'layerUp', 'layerDown', 'selAll', 'selNone', 'selInvert', 'selGun', 'selLayer', 'selGrow', 'selShrink', 'selFeather', 'zoomIn', 'zoomOut', 'zoomFit', 'zoom100', 'viewLines', 'viewShade', 'viewParts', 'viewDim', 'view3d']);
+S.cmd = async (c) => {
+  if (isTyping() && ['undo', 'redo', 'cut', 'copy', 'paste', 'selAll'].includes(c)) { document.execCommand({ undo: 'undo', redo: 'redo', cut: 'cut', copy: 'copy', paste: 'paste', selAll: 'selectAll' }[c]); return; }
+  if ($('#modalRoot').children.length && c !== 'requestClose') return;
+  if (needDoc.has(c) && !S.doc) { if (c !== 'paste') toast('Önce bir silah seç ya da proje aç.'); return; }
+  const d = S.doc, f = d && d.face, L = d && d.layer;
+  if (c.startsWith('theme:')) { setTheme(c.slice(6)); return; }
+  if (c.startsWith('adjLayer:')) { if (!S.doc) return; await S.newAdjLayer(c.slice(9)); return; }
+  if (c.startsWith('adj:') || c.startsWith('flt:')) { if (S.float) S.commitFloat('Taşı'); return runAdjust(S, c.slice(4)); }
+  switch (c) {
+    case 'new': if (S.doc && S.doc.dirty && !(await confirmBox('Yeni skin', 'Kaydedilmemiş değişiklikler kaybolacak. Devam edilsin mi?', 'Devam'))) return; showHome(); break;
+    case 'open': { const p = await api.dlg.open({ filters: [{ name: 'Proje ya da resim', extensions: ['kskin', 'png', 'jpg', 'jpeg', 'webp', 'bmp', 'gif'] }], properties: ['openFile'] }); if (!p) return; if (p[0].toLowerCase().endsWith('.kskin')) await openProject(p[0]); else await openImageAsDoc(p[0]); break; }
+    case 'newImage': await newImageDialog(); break;
+    case 'imageSize': await resizeDoc('image'); break; case 'canvasSize': await resizeDoc('canvas'); break;
+    case 'openPath': break;
+    case 'save': await saveProject(false); break; case 'saveAs': await saveProject(true); break;
+    case 'place': { const p = await api.dlg.open({ filters: [{ name: 'Görseller', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp'] }], properties: ['openFile', 'multiSelections'] }); if (p) await openImageFiles(p); break; }
+    case 'export': if (d.meta.custom) await exportImage(); else await exportMaps(); break;
+    case 'exportRoblox': await exportRoblox(); break;
+    case 'exportSide': await exportImage(); break;
+    case 'undo': if (S.float) { S.cancelFloat(); return; } if (S.hist.undo()) afterHist(); break;
+    case 'redo': if (S.hist.redo()) afterHist(); break;
+    case 'copy': await copySel(false); break; case 'cut': await copySel(true); break; case 'paste': if (!S.doc) return; await paste(); break;
+    case 'fill': { if (!L || L.locked) return; const v = await fillDialog(S); if (!v) return; const tok = beginPixels(L); const col = { fg: S.fg, bg: S.bg, black: '#000', white: '#fff', gray: '#808080' }[v.src]; fillThrough(L, f.sel, { color: col, pattern: v.src === 'pattern' ? S.pattern?.tile : null, patScale: v.scale / 100, opacity: v.opacity / 100, W: d.W, H: d.H }); S.commit(endPixels(tok, 'Doldur')); break; }
+    case 'strokeSel': { if (!f.sel) { toast('Önce bir seçim yap.'); return; } const v = await dialog({ title: 'Kontur', fields: [{ key: 'w', label: 'Kalınlık (px)', type: 'range', min: 1, max: 100, value: 8 }, { key: 'pos', label: 'Konum', type: 'select', value: 'out', options: [['out', 'Dışarıda'], ['in', 'İçeride'], ['mid', 'Ortada']] }, { key: 'c', label: 'Renk', type: 'color', value: S.fg }] }); if (!v) return;
+      const outer = v.pos === 'in' ? f.sel : morphMask(f.sel, v.pos === 'mid' ? v.w / 2 : v.w), inner = v.pos === 'out' ? f.sel : morphMask(f.sel, -(v.pos === 'mid' ? v.w / 2 : v.w)); const ring = cloneCanvas(outer), rg = ring.getContext('2d'); rg.globalCompositeOperation = 'destination-out'; rg.drawImage(inner, 0, 0);
+      const tok = beginPixels(L); fillThrough(L, ring, { color: v.c, W: d.W, H: d.H }); S.commit(endPixels(tok, 'Kontur')); break; }
+    case 'transform': freeTransform(); break;
+    case 'transformDistort': freeTransform(); if (S.float) S.setFloatMode('distort'); break; case 'transformWarp': freeTransform(); if (S.float) S.setFloatMode('warp'); break;
+    case 'gradientEdit': await gradientEditor(); break;
+    case 'pathToSel': case 'pathFill': case 'pathStroke': case 'pathShape': case 'pathText': case 'pathDelete': await pathCmd(c); break;
+    case 'flipH': case 'flipV': { if (!L || L.locked) return; S.beginFloat('transform'); if (!S.float) return; if (c === 'flipH') S.float.sx = -1; else S.float.sy = -1; S.commitFloat(c === 'flipH' ? 'Yatay çevir' : 'Dikey çevir'); break; }
+    case 'defineBrush': { const crop = selectionCrop(true); if (!crop) return; const v = await dialog({ title: 'Seçimden fırça', fields: [{ key: 'n', label: 'Fırça adı', type: 'text', value: 'Fırçam ' + (S.brushes.filter(b => !b.builtin).length + 1) }, { type: 'info', label: 'Koyu yerler boyar, açık yerler boş kalır (Photoshop gibi). Saydam alanlar da boş kalır.' }] }); if (!v) return;
+      const white = canvas(crop.width, crop.height), wg = white.getContext('2d'); wg.fillStyle = '#fff'; wg.fillRect(0, 0, crop.width, crop.height); wg.drawImage(crop, 0, 0);
+      S.brushes.push({ id: 'u' + Date.now(), name: v.n, kind: 'image', tip: tipFromImage(white, { useAlpha: false }), spacing: 0.25, angle: 0, roundness: 1, sizeJitter: 0, angleJitter: 0, scatter: 0, count: 1, opacityJitter: 0, pressureSize: true, pressureOpacity: false, follow: false, flow: 1 });
+      S.opts.brush.brushId = S.brushes[S.brushes.length - 1].id; await saveUserBrushes(S.brushes); S.setTool('brush'); toast('Fırça eklendi ve seçildi.'); break; }
+    case 'definePattern': { const crop = selectionCrop(true); if (!crop) return; const v = await dialog({ title: 'Seçimden desen', fields: [{ key: 'n', label: 'Desen adı', type: 'text', value: 'Desenim ' + (S.patterns.filter(p => !p.builtin).length + 1) }] }); if (!v) return;
+      const pt = { id: 'p' + Date.now(), name: v.n, tile: patternFromImage(crop) }; S.patterns.push(pt); S.pattern = pt; await saveUserPatterns(S.patterns); S.brushTab = 'pattern'; buildBrushPanel(S); toast('Desen eklendi.'); break; }
+    case 'importBrush': { const p = await api.dlg.open({ filters: [{ name: 'Fırça (PNG, JPG, Photoshop .abr)', extensions: ['abr', 'png', 'jpg', 'jpeg', 'webp'] }], properties: ['openFile', 'multiSelections'] }); if (p) await importBrushFiles(p); break; }
+    case 'importPattern': { const p = await api.dlg.open({ filters: [{ name: 'Görseller', extensions: ['png', 'jpg', 'jpeg', 'webp'] }], properties: ['openFile', 'multiSelections'] }); if (!p) return;
+      for (const q of p) { const img = await imageFromBytes(await api.fs.read(q), mimeOf(q)); const pt = { id: 'p' + Date.now() + Math.random(), name: q.split(/[\\/]/).pop().replace(/\.[^.]+$/, ''), tile: patternFromImage(img) }; S.patterns.push(pt); S.pattern = pt; }
+      await saveUserPatterns(S.patterns); S.brushTab = 'pattern'; buildBrushPanel(S); toast('Desen eklendi.'); break; }
+    case 'mirrorSide': if (d.meta.custom) { toast('Boş resimde tek yüz var.'); return; } await mirrorSide(); break;
+    case 'toggleSide': if (!d.meta.custom) setSide(d.side === 'L' ? 'R' : 'L'); break;
+    case 'layerNew': S.addLayer(); break;
+    case 'layerDup': { if (!L) return; structural('Katmanı çoğalt', (ff) => { const [a, b] = blockOf(ff, L), map = new Map(); const copies = ff.layers.slice(a, b + 1).map(o => { const n = new Layer(o === L ? o.name + ' kopya' : o.name, d.W, d.H, o.kind || 'pixel'); map.set(o.id, n.id);
+        if (isPixel(o)) n.ctx.drawImage(o.canvas, 0, 0); Object.assign(n, { visible: o.visible, opacity: o.opacity, blend: o.blend, clip: o.clip, lockAlpha: o.lockAlpha, material: { ...o.material }, style: JSON.parse(JSON.stringify(o.style || {})), text: o.text ? { ...o.text } : null, adj: o.adj ? JSON.parse(JSON.stringify(o.adj)) : null, collapsed: o.collapsed, maskOn: o.maskOn, parent: o.parent });
+        if (o.mask) { n.addMask(false); n.mask.getContext('2d').drawImage(o.mask, 0, 0); n.maskOn = o.maskOn; } n.touch(); return n; });
+      for (const n of copies) if (map.has(n.parent)) n.parent = map.get(n.parent); ff.layers.splice(b + 1, 0, ...copies); ff.active = b + copies.length; }); break; }
+    case 'layerDel': { const multi = S.multi && S.multi.size > 1 ? f.layers.filter(l => S.multi.has(l.id)) : [L]; if (!multi[0]) return; if (f.layers.length - multi.length < 1) { toast('Son katman silinemez.'); return; }
+      structural(multi.length > 1 ? 'Katmanları sil' : (isGroup(L) ? 'Grubu sil' : 'Katmanı sil'), (ff) => { for (const x of multi) { if (!ff.layers.includes(x)) continue; const [a, b] = blockOf(ff, x); ff.layers.splice(a, b - a + 1); }
+        if (!ff.layers.length) ff.layers.push(new Layer('Katman 1', d.W, d.H)); ff.active = Math.min(ff.layers.length - 1, Math.max(0, ff.active - 1)); }); S.multi = null; S.maskEdit = false; break; }
+    case 'layerClip': { if (!L) return; const sib = childrenOf(f.layers, L.parent ?? null); if (sib.indexOf(L) === 0 && !L.clip) { toast('En alttaki katman kırpılamaz.'); return; } S.setLayerProp(L, 'clip', !L.clip, L.clip ? 'Kırpma maskesini kaldır' : 'Kırpma maskesi'); break; }
+    case 'layerMerge': {
+      if (isGroup(L)) { structural('Grubu birleştir', (ff) => { const [a, b] = blockOf(ff, L), n = new Layer(L.name, d.W, d.H); composeFace(n.ctx, { layers: ff.layers.slice(a, b + 1).map(x => x === L ? Object.assign(Object.create(Object.getPrototypeOf(x)), x, { opacity: 1, blend: 'source-over' }) : x) }, d.W, d.H, null, null, d.W, d.H);
+        Object.assign(n, { parent: L.parent, opacity: L.opacity, blend: L.blend, visible: L.visible }); const first = ff.layers.slice(a, b).find(isPixel); if (first) n.material = { ...first.material }; n.touch(); ff.layers.splice(a, b - a + 1, n); ff.active = a; }); break; }
+      const sib = childrenOf(f.layers, L.parent ?? null), si = sib.indexOf(L), lo = sib[si - 1]; if (!lo || !isPixel(lo) || !isPixel(L)) { toast('Altında birleştirilecek bir piksel katmanı yok.'); return; } const up = L; const tok = beginPixels(lo);
+      const c2 = canvas(d.W, d.H); composeFace(c2.getContext('2d'), { layers: [Object.assign(Object.create(Object.getPrototypeOf(lo)), lo, { opacity: 1, blend: 'source-over', clip: false, style: {}, parent: null }), Object.assign(Object.create(Object.getPrototypeOf(up)), up, { parent: null })] }, d.W, d.H, null, null, d.W, d.H);
+      lo.ctx.clearRect(0, 0, d.W, d.H); lo.ctx.drawImage(c2, 0, 0); lo.touch(); const pix = endPixels(tok, 'Aşağı birleştir'); const b0 = snapFace(f); f.layers.splice(f.layers.indexOf(up), 1); f.active = f.layers.indexOf(lo); const a0 = snapFace(f);
+      S.commit({ label: 'Aşağı birleştir', bytes: pix.bytes, undo() { pix.undo(); restoreFace(f, b0); }, redo() { pix.redo(); restoreFace(f, a0); } }); break; }
+    case 'layerFlatten': { const vis = f.layers.filter(x => x.visible && isPixel(x)); if (vis.length < 2) return; const n = new Layer('Birleştirilmiş', d.W, d.H); composeFace(n.ctx, f, d.W, d.H, null, null, d.W, d.H); n.material = { ...(vis[vis.length - 1].material) };
+      structural('Görünenleri birleştir', (ff) => { const keep = ff.layers.filter(x => !x.visible); for (const k of keep) k.parent = null; ff.layers = [...keep, n]; ff.active = ff.layers.length - 1; }); break; }
+    case 'layerGroup': S.groupLayers(S.multi && S.multi.size > 1 ? S.multi : null); S.multi = null; break;
+    case 'layerUngroup': { const G = isGroup(L) ? L : f.layers.find(x => x.id === L.parent); if (!G) { toast('Seçili katman bir grupta değil.'); return; } S.ungroup(G); break; }
+    case 'groupNew': S.addLayer('Grup ' + (f.layers.filter(isGroup).length + 1), null, { label: 'Yeni grup', kind: 'group' }); break;
+    case 'maskAdd': S.addMask(false); break; case 'maskFromSel': if (!f.sel) { toast('Önce bir seçim yap.'); return; } S.addMask(true); break;
+    case 'maskInvert': S.maskOp('invert'); break; case 'maskApply': S.maskOp('apply'); break; case 'maskDelete': S.maskOp('delete'); break; case 'maskToggle': S.maskOp('toggle'); break;
+    case 'maskEdit': if (!L || !L.mask) { toast('Bu katmanda maske yok.'); return; } S.maskEdit = !S.maskEdit; buildLayers(S); buildOptions(S); toast(S.maskEdit ? 'Maske düzenleniyor: siyah gizler, beyaz gösterir.' : 'Katman pikselleri düzenleniyor.'); break;    case 'layerStyle': await layerStyleDialog(S); buildLayers(S); break;
+    case 'layerMaterial': await materialDialog(S); break;
+    case 'splitParts': await splitByParts(); break;
+    case 'layerViaCut': { if (!f.sel) { toast('Önce ayırmak istediğin yeri seç (Kement, Çerçeve ya da Parça Seç).'); return; } if (L.locked) return; const c2 = cutOut(L, f.sel, d.W, d.H), tok = beginPixels(L);
+      const g2 = L.ctx; g2.save(); g2.globalCompositeOperation = 'destination-out'; g2.drawImage(f.sel, 0, 0); g2.restore(); L.touch(); const pix = endPixels(tok, 'Kes');
+      const n = new Layer(L.name + ' (kesilen)', d.W, d.H); Object.assign(n, { opacity: L.opacity, blend: L.blend, material: { ...L.material }, style: JSON.parse(JSON.stringify(L.style || {})) }); n.ctx.drawImage(c2, 0, 0);
+      const before = [...f.layers], ba = f.active; f.layers.splice(f.active + 1, 0, n); f.active++; const after = [...f.layers], aa = f.active;
+      S.commit({ label: 'Seçimi yeni katmana kes', bytes: pix.bytes, undo() { pix.undo(); f.layers = [...before]; f.active = ba; }, redo() { pix.redo(); f.layers = [...after]; f.active = aa; } }); break; }
+    case 'layerViaCopy': { const c2 = cutOut(L, f.sel, d.W, d.H); S.addLayer(L.name + ' parça', (n) => n.ctx.drawImage(c2, 0, 0), { label: 'Seçimi yeni katmana' }); break; }
+    case 'layerUp': { const sib = childrenOf(f.layers, L.parent ?? null), nx = sib[sib.indexOf(L) + 1]; if (nx) S.moveLayer(f.layers.indexOf(L), f.layers.indexOf(nx)); break; }
+    case 'layerDown': { const sib = childrenOf(f.layers, L.parent ?? null), pv = sib[sib.indexOf(L) - 1]; if (pv) { S.moveLayer(f.layers.indexOf(pv), f.layers.indexOf(L)); f.active = f.layers.indexOf(L); buildLayers(S); } break; }
+    case 'selAll': S.setSel(maskFromPath(d.W, d.H, g => g.rect(0, 0, d.W, d.H)), 'Tümünü seç'); break;
+    case 'selNone': if (f.sel) S.setSel(null, 'Seçimi kaldır'); break;
+    case 'selInvert': { const before = selSnap(f); invertMask(f, d.W, d.H); pushSel(f, before, 'Seçimi ters çevir'); break; }
+    case 'selGun': S.setSel(cloneCanvas(d.tpl[d.side].mask), 'Silahı seç'); break;
+    case 'selLayer': if (!isPixel(L)) { toast('Piksel katmanı seç.'); return; } S.setSel(cloneCanvas(L.canvas), 'Saydamlığı seç'); break;
+    case 'selGrow': case 'selShrink': case 'selFeather': { if (!f.sel) { toast('Önce bir seçim yap.'); return; } const v = await dialog({ title: { selGrow: 'Seçimi genişlet', selShrink: 'Seçimi daralt', selFeather: 'Seçimi yumuşat' }[c], fields: [{ key: 'r', label: 'Miktar (px)', type: 'range', min: 1, max: 200, value: 10 }] }); if (!v) return;
+      S.setSel(morphMask(f.sel, c === 'selShrink' ? -v.r : v.r, c === 'selFeather'), { selGrow: 'Genişlet', selShrink: 'Daralt', selFeather: 'Yumuşat' }[c]); break; }
+    case 'zoomIn': S.view.zoomAt(1.25, S.view.cw / 2, S.view.ch / 2); break; case 'zoomOut': S.view.zoomAt(0.8, S.view.cw / 2, S.view.ch / 2); break;
+    case 'zoomFit': S.view.fit(); break;
+    case 'viewRulers': setView('rulers', !S.view.opts.rulers); S.view.fit(); break; case 'viewGuides': setView('guides', !S.view.opts.guides); break; case 'viewGrid': setView('grid', !S.view.opts.grid); break; case 'viewSnap': setView('snap', !S.view.opts.snap); toast(S.view.opts.snap ? 'Yapışma açık' : 'Yapışma kapalı'); break;
+    case 'gridSize': { const v = await dialog({ title: 'Izgara aralığı', fields: [{ key: 'g', label: 'Aralık (px)', type: 'number', value: S.view.opts.gridSize, min: 2, max: 2000 }] }); if (v) { S.view.opts.gridSize = Math.max(2, +v.g); S.view.opts.grid = true; S.view.redrawOver(); saveSettings(); } break; }
+    case 'guideNew': { const v = await dialog({ title: 'Yeni kılavuz', fields: [{ key: 'dir', label: 'Yön', type: 'select', value: 'v', options: [['v', 'Dikey'], ['h', 'Yatay']] }, { key: 'pos', label: 'Konum (px)', type: 'number', value: Math.round(d.W / 2), min: 0, max: 99999 }] }); if (v) { d.guides = d.guides || { v: [], h: [] }; d.guides[v.dir].push(+v.pos); S.view.opts.guides = true; S.view.redrawOver(); markDirty(); } break; }
+    case 'guideClear': if (d.guides) { d.guides = { v: [], h: [] }; S.view.redrawOver(); markDirty(); } break;
+    case 'viewRotReset': S.view.setRotation(0); break; case 'viewRotL': S.view.setRotation(S.view.rot - Math.PI / 2); break; case 'viewRotR': S.view.setRotation(S.view.rot + Math.PI / 2); break; case 'zoom100': S.view.setZoom(1); break;
+    case 'viewLines': setView('lines', !S.view.opts.lines); break; case 'viewShade': setView('shade', !S.view.opts.shade); break; case 'viewParts': setView('parts', !S.view.opts.parts); break; case 'viewDim': setView('dim', !S.view.opts.dim); break;
+    case 'view3d': toggle3d(); break;
+    case 'help': helpDialog(); break; case 'lang:tr': case 'lang:en': case 'lang:ru': case 'lang:de': await changeLang(c.slice(5)); break; case 'keymap': await keymapDialog(); break;
+    case 'checkUpdate': { S.manualUpdate = true; const r = await api.update.check(); if (r.state === 'dev') toast('Geliştirme sürümünde güncelleme denetlenmez.'); else if (r.state === 'unavailable') toast('Güncelleyici bulunamadı.'); else if (r.state === 'error') toast('Güncelleme denetlenemedi: ' + r.message, 4000); else toast('Güncelleme denetleniyor…'); break; } case 'shortcuts': helpDialog('shortcuts'); break;
+    case 'openGuns': api.shell.open(await api.guns.dir()); break;
+    case 'requestClose': await requestClose(); break;
+  }
+};
+api.onMenu((c, arg) => { if (c === 'openPath') openProject(arg); else S.cmd(c); });
+function setView(k, v) { S.view.opts[k] = v; const id = { lines: '#vLines', shade: '#vShade', parts: '#vParts', dim: '#vDim' }[k]; if (id) $(id).checked = v; S.view.redraw(); S.view.redrawOver(); saveSettings(); }
+for (const [id, k] of [['#vLines', 'lines'], ['#vShade', 'shade'], ['#vParts', 'parts'], ['#vDim', 'dim']]) $(id).onchange = (e) => setView(k, e.target.checked);
+$$('.side-tab').forEach(b => b.onclick = () => setSide(b.dataset.side));
+
+// ---------- pointer input ----------
+const viewEl = $('#view'); let spaceDown = false, panning = null, activePointer = null, altPick = false;
+viewEl.addEventListener('pointerdown', (e) => {
+  if (!S.doc || $('#modalRoot').children.length) return; viewEl.setPointerCapture(e.pointerId); activePointer = e.pointerId; let p = S.view.toDoc(e.offsetX, e.offsetY);
+  const R = S.view.rulerPx(); if (R && e.button === 0 && (e.offsetY < R || e.offsetX < R) && !S.view.rot) { S.view.opts.guides = true; S.guideDrag = { dir: e.offsetY < R ? 'h' : 'v', pos: e.offsetY < R ? p[1] : p[0] }; return; }
+  const G = S.doc.guides; if (e.button === 0 && G && S.view.opts.guides && (S.tool.id === 'move' || e.ctrlKey)) { const tol = 4 / S.view.scale; let hit = null; G.v.forEach((x, i) => { if (Math.abs(p[0] - x) < tol) hit = { dir: 'v', i }; }); G.h.forEach((y, i) => { if (Math.abs(p[1] - y) < tol) hit = { dir: 'h', i }; });
+    if (hit) { const arr = hit.dir === 'v' ? G.v : G.h; const pos = arr.splice(hit.i, 1)[0]; S.guideDrag = { dir: hit.dir, pos }; return; } }
+  if (S.tool.snaps && !e.altKey) p = S.view.snap(p);
+  if (e.button === 1 || spaceDown || (e.button === 0 && S.tool.id === 'hand')) { panning = [e.offsetX, e.offsetY]; S.setCursor('grabbing'); return; }
+  if (e.button === 2) return;
+  if (e.altKey && ['brush', 'eraser', 'gradient', 'bucket', 'shape', 'smudge', 'dodge', 'burn'].includes(S.tool.id)) { altPick = true; S.tools.eyedropper.down(e, p); return; }
+  if (S.float && S.tool.id !== 'transform' && S.tool.id !== 'move') S.commitFloat('Taşı');
+  S.tool.down && S.tool.down(e, p);
+});
+viewEl.addEventListener('pointermove', (e) => {
+  if (!S.doc) return; let p = S.view.toDoc(e.offsetX, e.offsetY); S.view.mouse = [e.offsetX, e.offsetY];
+  if (S.guideDrag) { const q = S.view.snap(p); S.guideDrag.pos = Math.round(S.guideDrag.dir === 'v' ? q[0] : q[1]); S.view.redrawOver(); return; }
+  if (S.tool.snaps && !e.altKey && e.buttons) p = S.view.snap(p);
+  $('#stPos').textContent = `x ${Math.round(p[0])}  y ${Math.round(p[1])}`;
+  if (panning) { S.view.pan(e.offsetX - panning[0], e.offsetY - panning[1]); panning = [e.offsetX, e.offsetY]; return; }
+  if (altPick) { S.tools.eyedropper.move(e, p); return; }
+  if (S.tool.move) S.tool.move(e, p); S.view.redrawOver();
+});
+const endPointer = (e) => { if (S.guideDrag) { const gd = S.guideDrag, d = S.doc, R = S.view.rulerPx(); S.guideDrag = null; const overRuler = R && (e.offsetY < R || e.offsetX < R); if (!overRuler && gd.pos >= 0 && gd.pos <= (gd.dir === 'v' ? d.W : d.H)) { d.guides = d.guides || { v: [], h: [] }; d.guides[gd.dir].push(gd.pos); markDirty(); } S.view.redrawOver(); return; }
+  if (panning) { panning = null; setCursorForTool(); if (spaceDown) S.setCursor('grab'); return; } if (altPick) { altPick = false; return; } if (S.tool.up && S.doc) S.tool.up(e, S.view.toDoc(e.offsetX, e.offsetY)); activePointer = null; };
+viewEl.addEventListener('pointerup', endPointer); viewEl.addEventListener('pointercancel', endPointer);
+viewEl.addEventListener('pointerleave', () => { S.view.mouse = null; S.view.redrawOver(); });
+viewEl.addEventListener('contextmenu', (e) => { e.preventDefault(); if (!S.doc) return; const p = S.view.toDoc(e.offsetX, e.offsetY);
+  contextMenu(e.clientX, e.clientY, [{ label: 'Bu parçayı seç', fn: () => { const m = partMaskAt(p); if (m) S.applySel(m, 'new', 'Parça seç'); } }, { label: 'Parçayı seçime ekle', fn: () => { const m = partMaskAt(p); if (m) S.applySel(m, 'add', 'Parça ekle'); } }, { label: 'Seçimi kaldır', fn: () => S.cmd('selNone') }, '-',
+    { label: 'Buradaki katmanı seç', fn: () => S.pickLayerAt(p) }, { label: 'Yeni katman', fn: () => S.cmd('layerNew') }, { label: 'Serbest dönüştür (Ctrl+T)', fn: () => S.cmd('transform') }, { label: 'Fotoğraf yerleştir…', fn: () => S.cmd('place') }, '-', { label: 'Ekrana sığdır', fn: () => S.view.fit() }]); });
+import { partMask } from './paint.js';
+const partMaskAt = (p) => partMask(S.doc.tpl[S.doc.side], S.doc.W, S.doc.H, p[0], p[1]);
+viewEl.addEventListener('wheel', (e) => { if (!S.doc) return; e.preventDefault(); if (e.shiftKey) { S.view.pan(-e.deltaY, 0); return; } S.view.zoomAt(Math.pow(1.0015, -e.deltaY), e.offsetX, e.offsetY); $('#stZoom').textContent = Math.round(S.view.scale * 100) + '%'; }, { passive: false });
+S.onViewChange = () => { $('#stZoom').textContent = Math.round(S.view.scale * 100) + '%' + (S.view.rot ? '  ·  ' + Math.round(S.view.rot * 180 / Math.PI) + '°' : ''); };
+
+// ---------- keyboard ----------
+let TOOL_KEYS = {}; function rebuildToolKeys() { TOOL_KEYS = {}; for (const t of Object.values(S.tools)) if (typeof t.key === 'string' && t.key && !t.hidden) (TOOL_KEYS[t.key.toLowerCase()] = TOOL_KEYS[t.key.toLowerCase()] || []).push(t.id); } rebuildToolKeys();
+window.addEventListener('keydown', (e) => {
+  if ($('#modalRoot').children.length || isTyping() || !S.doc || $('#editor').hidden) return;
+  if (S.tool.onKey && S.tool.onKey(e)) { e.preventDefault(); return; }
+  if (S.float && (e.key === 'Enter')) { S.commitFloat(S.float.kind === 'move' ? 'Taşı' : 'Serbest dönüştür'); e.preventDefault(); return; }
+  if (S.float && e.key === 'Escape') { S.cancelFloat(); e.preventDefault(); return; }
+  if (e.key === ' ' && !spaceDown) { spaceDown = true; S.setCursor('grab'); S.hideCursor = true; e.preventDefault(); return; }
+  if (e.key === 'Tab') { e.preventDefault(); S.cmd('toggleSide'); return; }
+  if (e.key === '\\') { e.preventDefault(); S.cmd('maskEdit'); return; }
+  if (e.ctrlKey || e.metaKey) return;
+  const k = e.key.toLowerCase();
+  if (k === 'delete' || k === 'backspace') { const d = S.doc, L = d.layer; if (!L || L.locked) return; if (!d.face.sel) { toast('Silmek için önce seçim yap (ya da katmanı sil).'); return; } const tok = beginPixels(L); const g = L.ctx; g.save(); g.globalCompositeOperation = 'destination-out'; g.drawImage(d.face.sel, 0, 0); g.restore(); L.touch(); S.commit(endPixels(tok, 'Sil')); return; }
+  if (k.startsWith('arrow') && S.tool.id === 'move') { const s = e.shiftKey ? 10 : 1; const dx = k === 'arrowleft' ? -s : k === 'arrowright' ? s : 0, dy = k === 'arrowup' ? -s : k === 'arrowdown' ? s : 0; S.tools.move.nudge(dx, dy); e.preventDefault(); return; }
+  if (k === '[' || k === ']') { const o = S.opts[S.tool.id]; if (!o) return; if (e.shiftKey) { const b = S.brushOf(S.tool.id); if (b.kind === 'round') { b.hardness = clamp((b.hardness ?? 1) + (k === ']' ? 0.25 : -0.25)); toast('Sertlik %' + Math.round(b.hardness * 100)); } } else if (o.size != null) { o.size = clamp(Math.round(o.size * (k === ']' ? 1.15 : 1 / 1.15) + (k === ']' ? 1 : -1)), 1, 1500); } buildOptions(S); S.view.redraw(); return; }
+  if (/^[0-9]$/.test(k)) { const o = S.opts[S.tool.id]; if (o && o.opacity != null) { o.opacity = k === '0' ? 100 : +k * 10; buildOptions(S); toast('Opaklık %' + o.opacity); } return; }
+  if (k === 'x') { S.swapColors(); return; } if (k === 'd') { S.defaultColors(); return; }
+  if (k === 'escape') { if (S.doc.face.sel) S.cmd('selNone'); return; }
+  const ids = TOOL_KEYS[k]; if (ids) { let id = ids[0]; if (ids.includes(S.tool.id)) id = e.shiftKey ? ids[(ids.indexOf(S.tool.id) + 1) % ids.length] : S.tool.id; else { const grp = TOOL_ORDER.find(g => Array.isArray(g) && g.includes(ids[0])); if (grp && S.groupPick && S.groupPick[grp[0]] && ids.includes(S.groupPick[grp[0]])) id = S.groupPick[grp[0]]; } S.setTool(id); }
+});
+window.addEventListener('keyup', (e) => { if (e.key === ' ') { spaceDown = false; setCursorForTool(); } });
+
+// ---------- drag & drop ----------
+const stage = $('#stage');
+stage.addEventListener('dragover', (e) => { e.preventDefault(); stage.classList.add('drop'); });
+stage.addEventListener('dragleave', () => stage.classList.remove('drop'));
+stage.addEventListener('drop', async (e) => { e.preventDefault(); stage.classList.remove('drop'); const paths = [...e.dataTransfer.files].map(f => api.filePath(f)).filter(Boolean); if (paths.length && S.doc) await openImageFiles(paths); });
+document.addEventListener('dragover', (e) => e.preventDefault()); document.addEventListener('drop', async (e) => { e.preventDefault(); if (S.doc) return; const paths = [...e.dataTransfer.files].map(f => api.filePath(f)); const kp = paths.find(p => p.toLowerCase().endsWith('.kskin')); if (kp) openProject(kp); });
+
+// ---------- 3D preview ----------
+let P3 = null, p3timer = null; const maps3d = {};
+async function ensure3d() { if (P3) return P3; const { Preview3D } = await import('./preview3d.js'); P3 = new Preview3D($('#p3canvasWrap')); return P3; }
+async function toggle3d(force) { const el = $('#preview3d'); const on = force ?? el.hidden; if (on && S.doc && S.doc.meta.custom) { toast('3D önizleme sadece silah skinlerinde var.'); return; } if (on && el.hidden && force === undefined) await offerMirror('3d'); el.hidden = !on; if (!on) { P3 && P3.show(false); return; } const p = await ensure3d(); p.show(true); if (S.doc && p.gunId !== S.doc.meta.id) { p.setGun(S.doc.meta, await api.guns.model(S.doc.meta.id)); p.gunId = S.doc.meta.id; maps3d.rev = {}; } update3d(true); }
+// the 3D preview works on maps at most 2048 px wide (about 9x less to compose and upload than the full texture),
+// only for the face that changed, and waits until painting pauses
+S.schedule3d = () => { if (!P3 || $('#preview3d').hidden) return; clearTimeout(p3timer); p3timer = setTimeout(() => { if (S.live) { S.schedule3d(); return; } (window.requestIdleCallback || setTimeout)(() => update3d(), { timeout: 400 }); }, 350); };
+function update3d(all) { if (!P3 || !S.doc) return; const d = S.doc; maps3d.rev = maps3d.rev || {}; const k = Math.min(1, 2048 / d.W), w = Math.round(d.W * k), hh = Math.round(d.H * k);
+  const changed = [];
+  for (const s of ['L', 'R']) { if (!all && maps3d.rev[s] === S.faceRev[s] && maps3d[s]) continue; changed.push(s); const col = flattenFace(d, s, '#5b606a', k), mm = materialMaps(d, s, k);
+    const tgt = maps3d[s] && maps3d[s].color.width === w && maps3d[s].color.height === hh ? maps3d[s] : (maps3d[s] = { color: canvas(w, hh), mtl: canvas(w, hh), hei: canvas(w, hh), emi: canvas(w, hh) });
+    for (const [key, src] of [['color', col], ['mtl', mm.mtl], ['hei', mm.hei], ['emi', mm.emi]]) { const g = tgt[key].getContext('2d'); g.clearRect(0, 0, w, hh); g.drawImage(src, 0, 0); }
+    maps3d.rev[s] = S.faceRev[s]; }
+  if (changed.length) P3.setMaps(maps3d, changed); }
+// ---- 3D panel: paint on the model, still render, turntable video ----
+function sideNoAsk(s) { if (!S.doc || S.doc.side === s) return; S.doc.side = s; $$('.side-tab').forEach(b => b.classList.toggle('on', b.dataset.side === s)); buildLayers(S); S.view.antsKey = ''; S.view.redraw(); }
+function hitToDoc(hit) { const d = S.doc, m = d.meta, side = hit.n.x >= 0 ? 'L' : 'R', u = (m.z[0] - hit.p.z) / (m.z[0] - m.z[1]), v = (m.y[1] - hit.p.y) / (m.y[1] - m.y[0]); return { side, p: [(side === 'L' ? u : 1 - u) * d.W, v * d.H] }; }
+const fakeEv = (dp, e) => { const [sx, sy] = S.view.toScr(dp[0], dp[1]); return { offsetX: sx, offsetY: sy, pointerType: e.pointerType || 'mouse', pressure: e.pressure || 0.5, buttons: 1, detail: 1, shiftKey: false, altKey: false, ctrlKey: false, getCoalescedEvents: () => [] }; };
+let p3s = null, p3live = 0;
+function update3dLive() { if (!P3 || !S.doc || !S.live || performance.now() - p3live < 110) return; p3live = performance.now(); const d = S.doc, s = d.side, k = Math.min(1, 2048 / d.W); if (!maps3d[s]) return;
+  const col = flattenFace(d, s, '#5b606a', k, S.live), g = maps3d[s].color.getContext('2d'); g.clearRect(0, 0, col.width, col.height); g.drawImage(col, 0, 0); P3.setMaps(maps3d, [s]); }
+function wire3dPaint() { const dom = P3.renderer.domElement; if (dom._wired) return; dom._wired = true;
+  dom.addEventListener('pointerdown', (e) => { if (!P3.paintMode || e.button !== 0 || !S.doc) return; const hit = P3.pick(e.clientX, e.clientY); if (!hit) return; e.preventDefault(); try { dom.setPointerCapture(e.pointerId); } catch (err) { /* synthetic events */ }
+    if (!['brush', 'eraser', 'clone', 'dodge', 'burn', 'smudge'].includes(S.tool.id)) S.setTool('brush'); const h3 = hitToDoc(hit); sideNoAsk(h3.side); p3s = { side: h3.side }; S.tool.down(fakeEv(h3.p, e), h3.p); update3dLive(); });
+  dom.addEventListener('pointermove', (e) => { if (!p3s || !e.buttons) return; const hit = P3.pick(e.clientX, e.clientY); if (!hit) return; const h3 = hitToDoc(hit);
+    if (h3.side !== p3s.side) { S.tool.up(); sideNoAsk(h3.side); p3s.side = h3.side; S.tool.down(fakeEv(h3.p, e), h3.p); } else S.tool.move(fakeEv(h3.p, e), h3.p); update3dLive(); });
+  const end = () => { if (!p3s) return; p3s = null; S.tool.up(); maps3d.rev = {}; S.schedule3d(); }; dom.addEventListener('pointerup', end); dom.addEventListener('pointercancel', end); }
+$('#p3paint').onclick = (e) => { if (!P3) return; P3.setPaintMode(!P3.paintMode); e.currentTarget.classList.toggle('on', P3.paintMode); wire3dPaint(); toast(P3.paintMode ? '3D boyama açık: sol tık boyar, sağ tık döndürür.' : '3D boyama kapalı.'); };
+$('#p3render').onclick = async () => { if (!P3) return; const v = await dialog({ title: '3D Render', fields: [{ key: 'size', label: 'Boyut', type: 'select', value: '1920x1080', options: [['1920x1080', 'Full HD — 1920 × 1080'], ['2560x1440', '2K — 2560 × 1440'], ['3840x2160', '4K — 3840 × 2160'], ['2048x2048', 'Kare — 2048 × 2048']] }, { key: 'bg', label: 'Arka plan', type: 'select', value: 'dark', options: [['dark', 'Koyu'], ['light', 'Açık'], ['transparent', 'Saydam (PNG)']] }] }); if (!v) return;
+  const [w, hh] = v.size.split('x').map(Number); const p = await api.dlg.save({ defaultPath: `${S.doc.meta.id}_render.png`, filters: [{ name: 'PNG', extensions: ['png'] }] }); if (!p) return; toast('Render alınıyor…'); await api.fs.write(p, await P3.renderStill(w, hh, v.bg)); toast('Kaydedildi: ' + p.split(/[\\/]/).pop()); };
+$('#p3video').onclick = async () => { if (!P3) return; const v = await dialog({ title: 'Döner Tabla Videosu', fields: [{ key: 'sec', label: 'Süre (sn)', type: 'range', min: 3, max: 20, value: 6 }, { key: 'size', label: 'Boyut', type: 'select', value: '1920x1080', options: [['1280x720', '720p'], ['1920x1080', '1080p'], ['1080x1080', 'Kare 1080'], ['1080x1920', 'Dikey (telefon) 1080 × 1920']] }, { key: 'fps', label: 'Kare hızı', type: 'select', value: '30', options: [['30', '30 fps'], ['60', '60 fps']] }, { key: 'bg', label: 'Arka plan', type: 'select', value: 'dark', options: [['dark', 'Koyu'], ['light', 'Açık']] }] }); if (!v) return;
+  const [w, hh] = v.size.split('x').map(Number); toast('Video kaydediliyor… (' + v.sec + ' sn)', v.sec * 1000 + 2000); try { const out = await P3.recordTurntable({ seconds: +v.sec, w, h: hh, fps: +v.fps, bg: v.bg }); const p = await api.dlg.save({ defaultPath: `${S.doc.meta.id}_doner_tabla.${out.ext}`, filters: [{ name: out.ext.toUpperCase(), extensions: [out.ext] }] }); if (p) { await api.fs.write(p, out.buf); toast('Kaydedildi: ' + p.split(/[\\/]/).pop()); } } catch (err) { toast('Video alınamadı: ' + err.message, 4000); } };
+$('#btn3d').onclick = () => toggle3d(); $('#p3close').onclick = () => toggle3d(false); $('#p3reset').onclick = () => P3 && P3.reset(); $('#p3fps').onclick = () => P3 && P3.fps(); $('#p3env').onchange = (e) => P3 && P3.setEnv(e.target.value);
+{ const box = $('#preview3d'), head = $('.p3-head', box), rz = $('.p3-resize', box); let drag = null;
+  head.addEventListener('pointerdown', (e) => { if (e.target.closest('button,select')) return; const r = box.getBoundingClientRect(), pr = box.parentElement.getBoundingClientRect(); drag = { mode: 'move', x: e.clientX, y: e.clientY, l: r.left - pr.left, t: r.top - pr.top }; head.setPointerCapture(e.pointerId); });
+  rz.addEventListener('pointerdown', (e) => { const r = box.getBoundingClientRect(); drag = { mode: 'size', x: e.clientX, y: e.clientY, w: r.width, h: r.height, r: r.right, b: r.bottom }; rz.setPointerCapture(e.pointerId); e.stopPropagation(); });
+  const mv = (e) => { if (!drag) return; if (drag.mode === 'move') { box.style.left = (drag.l + e.clientX - drag.x) + 'px'; box.style.top = (drag.t + e.clientY - drag.y) + 'px'; box.style.right = 'auto'; box.style.bottom = 'auto'; } else { box.style.width = Math.max(320, drag.w - (e.clientX - drag.x)) + 'px'; box.style.height = Math.max(220, drag.h - (e.clientY - drag.y)) + 'px'; } };
+  head.addEventListener('pointermove', mv); rz.addEventListener('pointermove', mv); head.addEventListener('pointerup', () => drag = null); rz.addEventListener('pointerup', () => drag = null); }
+
+// ---------- files ----------
+async function saveProject(as, forcePath) { const d = S.doc; if (S.float) S.commitFloat('Taşı'); let p = forcePath || d.path; if (!forcePath && (as || !p)) { p = await api.dlg.save({ defaultPath: `${d.meta.id}_skin.kskin`, filters: [{ name: 'Kontra Skin projesi', extensions: ['kskin'] }] }); if (!p) return false; }
+  toast('Kaydediliyor…', 8000); const json = await serialize(d, { fg: S.fg, bg: S.bg, guides: d.guides || null }); await api.fs.write(p, await api.gz.pack(json)); d.path = p; d.dirty = false; updateTitle(); addRecent(p); if (!SELFTEST) clearAutosave(); toast('Kaydedildi: ' + p.split(/[\\/]/).pop()); return true; }
+async function openProject(p) { try { toast('Açılıyor…', 8000); const json = await api.gz.unpack(await api.fs.read(p)); const pj = JSON.parse(json); const meta = pj.gun === 'custom' ? pj.meta : await api.guns.meta(pj.gun); const { doc, extra } = await deserialize(json, meta, await api.guns.dir()); doc.path = p; doc.edits = { L: 1, R: 1 }; if (extra.guides) doc.guides = extra.guides; setDoc(doc); if (extra.fg) S.setFg(extra.fg); addRecent(p); toast('Açıldı: ' + p.split(/[\\/]/).pop()); }
+  catch (e) { console.error(e); toast('Açılamadı: ' + e.message, 4000); } }
+function addRecent(p) { S.recent = [p, ...(S.recent || []).filter(x => x !== p)].slice(0, 8); saveSettings(); }
+async function exportMaps(dirArg) {
+  const d = S.doc; if (S.float) S.commitFloat('Taşı'); if (!dirArg) await offerMirror('export'); const dir = dirArg || await api.dlg.dir({ title: 'Dokuların kaydedileceği klasörü seç' }); if (!dir) return; toast('Dışa aktarılıyor…', 20000);
+  const base = dir.replace(/[\\/]+$/, '') + '\\'; const SN = { L: 'SOL', R: 'SAG' };
+  for (const s of ['L', 'R']) { const col = flattenFace(d, s), mm = materialMaps(d, s);
+    await api.fs.write(base + `skin_${SN[s]}.png`, await canvasToPngBytes(col)); await api.fs.write(base + `mtl_${SN[s]}.png`, await canvasToPngBytes(mm.mtl));
+    await api.fs.write(base + `yukseklik_${SN[s]}.png`, await canvasToPngBytes(mm.hei)); await api.fs.write(base + `isima_${SN[s]}.png`, await canvasToPngBytes(mm.emi));
+    await api.fs.write(base + `skin_bulanik_${SN[s]}.png`, await canvasToPngBytes(blurMap(col, d.tpl[s].mask, 16))); }
+  // Blender script + the model as OBJ, so the folder works on its own
+  const m = d.meta; let py = await api.app.text('blender/skin_uygula.py');
+  py = py.replaceAll('__GUN_NAME__', m.name).replaceAll('__ID__', m.id.toUpperCase()).replace('__MODEL__', `weapon_${m.id}.obj`).replace('__U_Z__', `(${m.z[0]}, ${m.z[1]})`).replace('__V_Y__', `(${m.y[0]}, ${m.y[1]})`).replace('__ASPECT__', (d.H / d.W).toFixed(4));
+  await api.fs.writeText(base + 'blender_uygula.py', py); await api.fs.writeText(base + `weapon_${m.id}.obj`, objText(await api.guns.model(m.id))); await api.fs.writeText(base + 'bilgi.json', JSON.stringify({ ...m, app: 'Kontra Skin Studio', exported: new Date().toISOString() }, null, 2));
+  toast('Dışa aktarıldı → ' + dir, 4000); if (!dirArg) api.shell.open(dir);
+}
+function objText(buf) { const dv = new DataView(buf), nv = dv.getUint32(0, true), ni = dv.getUint32(4, true); let o = 12; const P = new Float32Array(buf, o, nv * 3); o += nv * 12; const N = new Int8Array(buf, o, nv * 3); o += nv * 3; o += (4 - (nv * 3) % 4) % 4; const I = new Uint32Array(buf.slice(o, o + ni * 4));
+  const out = ['# Iris export (Valve CS2 weapon geometry)']; for (let i = 0; i < nv; i++) out.push(`v ${P[i * 3].toFixed(5)} ${P[i * 3 + 1].toFixed(5)} ${P[i * 3 + 2].toFixed(5)}`); for (let i = 0; i < nv; i++) out.push(`vn ${(N[i * 3] / 127).toFixed(4)} ${(N[i * 3 + 1] / 127).toFixed(4)} ${(N[i * 3 + 2] / 127).toFixed(4)}`);
+  for (let i = 0; i < ni; i += 3) out.push(`f ${I[i] + 1}//${I[i] + 1} ${I[i + 1] + 1}//${I[i + 1] + 1} ${I[i + 2] + 1}//${I[i + 2] + 1}`); return out.join('\n'); }
+function blurMap(col, mask, B) { const W = col.width, H = col.height, w = Math.ceil(W / B), hh = Math.ceil(H / B); const t = canvas(W, H), tg = t.getContext('2d'); tg.drawImage(col, 0, 0); tg.globalCompositeOperation = 'destination-in'; tg.drawImage(mask, 0, 0);
+  const s = canvas(w, hh), sg = s.getContext('2d', { willReadFrequently: true }); sg.imageSmoothingQuality = 'high'; sg.drawImage(t, 0, 0, w, hh); const id = sg.getImageData(0, 0, w, hh), p = id.data;
+  for (let pass = 0; pass < 40; pass++) { let any = false; const q = new Uint8ClampedArray(p); for (let y = 0; y < hh; y++) for (let x = 0; x < w; x++) { const i = (y * w + x) * 4; if (q[i + 3] > 40) continue; let r = 0, g = 0, b = 0, n = 0; for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const xx = x + dx, yy = y + dy; if (xx < 0 || yy < 0 || xx >= w || yy >= hh) continue; const j = (yy * w + xx) * 4; if (q[j + 3] > 40) { r += q[j]; g += q[j + 1]; b += q[j + 2]; n++; } } if (n) { p[i] = r / n; p[i + 1] = g / n; p[i + 2] = b / n; p[i + 3] = 255; any = true; } } if (!any) break; }
+  for (let i = 3; i < p.length; i += 4) p[i] = 255; sg.putImageData(id, 0, 0); return s; }
+async function requestClose() { if (S.doc && S.doc.dirty) { const r = await api.dlg.ask({ type: 'question', buttons: ['Kaydet', 'Kaydetme', 'İptal'].map(tr), defaultId: 0, cancelId: 2, title: 'Iris', message: tr('Değişiklikler kaydedilsin mi?') }); if (r === 2) return; if (r === 0 && !(await saveProject(false))) return; } if (!SELFTEST) await clearAutosave(); api.win.close(); }
+
+// ---------- home / documents ----------
+let GUNS = [];
+async function showHome() {
+  $('#editor').hidden = true; $('#home').hidden = false; if (P3) toggle3d(false); S.doc = null; updateTitle();
+  if (!GUNS.length) GUNS = await api.guns.list(); const dir = await api.guns.dir(); const q = ($('#gunSearch').value || '').toLowerCase();
+  const grid = $('#gunGrid'); grid.innerHTML = ''; const cats = ['Tüfek', 'Keskin Nişancı', 'Tabanca', 'Hafif Makineli', 'Pompalı', 'Ağır Makineli', 'Bıçak', 'Diğer'];
+  for (const c of cats) { const list = GUNS.filter(g => g.category === c && (!q || g.name.toLowerCase().includes(q) || g.id.includes(q))); if (!list.length) continue;
+    grid.append(h('div', { class: 'cat-title' }, c), h('div', { class: 'cat-grid' }, list.map(g => h('div', { class: 'gun-card', onclick: () => newDoc(g.id) }, h('div', { class: 'im' }, h('img', { src: fileUrl(`${dir}/${g.id}/thumb.png`), loading: 'lazy' })), h('b', {}, g.name), h('small', {}, `${g.W} × ${g.H} px · iki yüz`))))); }
+  const rc = $('#recent'); rc.innerHTML = ''; if ((S.recent || []).length) { rc.append(h('span', { style: 'color:#9a9ea8;margin-right:4px' }, 'Son projeler:')); for (const p of S.recent) rc.append(h('span', { class: 'rc', title: p, onclick: () => openProject(p) }, p.split(/[\\/]/).pop())); }
+}
+$('#gunSearch').oninput = () => showHome(); $('#homeOpen').onclick = () => S.cmd('open'); $('#homeNewImage').onclick = () => S.cmd('newImage');
+async function newDoc(id) { toast('Şablon yükleniyor…', 6000); const meta = await api.guns.meta(id); const doc = new Doc(meta, await api.guns.dir()); await doc.loadTemplates(); doc.initBlank(); setDoc(doc); toast(`${meta.name} hazır. İpucu: W ile silahın bir parçasına tıkla.`, 3500); }
+function setDoc(doc) {
+  S.doc = doc; S.hist.clear(); S.float = null; S.live = null; S.faceRev = { L: 1, R: 1 }; $('#home').hidden = true; $('#editor').hidden = false;
+  $$('.side-tab').forEach(b => b.classList.toggle('on', b.dataset.side === doc.side)); $('#stDoc').textContent = `${doc.meta.name} · ${doc.W} × ${doc.H} px`;
+  $('#editor').classList.toggle('custom', !!doc.meta.custom); { const kn = doc.meta.category === 'Bıçak'; document.querySelectorAll('.side-tab small').forEach((el, i) => { el.textContent = kn ? (i ? '(uç sağda)' : '(uç solda)') : (i ? '(namlu sağda)' : '(namlu solda)'); }); } $('#docName').textContent = doc.meta.custom ? `${doc.meta.name}  ·  ${doc.W} × ${doc.H} px` : '';
+  if (doc.meta.custom) { if (P3 && !$('#preview3d').hidden) toggle3d(false); if (S.opts.wand.mode === 'part') S.opts.wand.mode = 'color'; if (S.opts.bucket.target === 'part') S.opts.bucket.target = 'color'; buildOptions(S); }
+  for (const [id, k] of [['#vLines', 'lines'], ['#vShade', 'shade'], ['#vParts', 'parts'], ['#vDim', 'dim']]) $(id).checked = !!S.view.opts[k];
+  requestAnimationFrame(() => { S.view.resize(); S.view.fit(); }); buildLayers(S); buildHistory(S); updateTitle(); if (P3 && !$('#preview3d').hidden) toggle3d(true);
+}
+// ---------- split a layer into weapon parts (stock, body, barrel, magazine…) ----------
+// Parts come from the template id map (one colour per physical mesh piece). Names are guessed from where a piece
+// sits on the gun; pieces that are too small are merged into one "Küçük parçalar" layer.
+function partStats(d, side) {
+  const id = d.tpl[side].idData, W = d.W, H = d.H, map = new Map(); let last = 0, cur = null, total = 0, gx0 = W, gy0 = H, gx1 = 0, gy1 = 0;
+  for (let y = 0; y < H; y++) { const row = y * W; for (let x = 0; x < W; x++) { const c = id[row + x]; if (!(c >>> 24)) continue;
+    if (c !== last || !cur) { cur = map.get(c); if (!cur) { cur = { c, n: 0, x0: x, x1: x, y0: y, y1: y, sx: 0, sy: 0 }; map.set(c, cur); } last = c; }
+    cur.n++; cur.sx += x; cur.sy += y; if (x < cur.x0) cur.x0 = x; if (x > cur.x1) cur.x1 = x; if (y < cur.y0) cur.y0 = y; if (y > cur.y1) cur.y1 = y; total++;
+    if (x < gx0) gx0 = x; if (x > gx1) gx1 = x; if (y < gy0) gy0 = y; if (y > gy1) gy1 = y; } }
+  return { parts: [...map.values()].sort((a, b) => b.n - a.n), total, g: { x0: gx0, x1: gx1, y0: gy0, y1: gy1 } };
+}
+function nameParts(st, side, keep, cat = '') {
+  const g = st.g, gw = g.x1 - g.x0 + 1, gh = g.y1 - g.y0 + 1, used = {}, out = [], pistol = cat === 'Tabanca', sniper = cat === 'Keskin Nişancı', knife = cat === 'Bıçak';
+  const big = st.parts.slice(0, keep);
+  big.forEach((p, k) => {
+    let cx = (p.sx / p.n - g.x0) / gw; if (side === 'R') cx = 1 - cx; const cy = (p.sy / p.n - g.y0) / gh, w = (p.x1 - p.x0 + 1) / gw, hh = (p.y1 - p.y0 + 1) / gh, asp = (p.x1 - p.x0 + 1) / (p.y1 - p.y0 + 1);
+    const top = (p.y0 - g.y0) / gh, bottom = (p.y1 - g.y0) / gh; let n;
+    if (knife) {  // tip on the left of the L page: blade towards the tip, handle behind
+      if (asp < 0.6 && w < 0.12 && hh > 0.35) n = 'Siper'; else if (w < 0.08 && hh < 0.3) n = 'Vida / pim'; else if (cx < (k === 0 ? 0.55 : 0.5)) n = 'Ağız'; else n = 'Sap';
+    } else if (k === 0) n = pistol && cy < 0.42 ? 'Sürgü (kızak)' : 'Gövde';
+    else if (pistol) {
+      if (cy < 0.42 && w > 0.45) n = 'Sürgü (kızak)'; else if (cy > 0.45 && hh > 0.3 && bottom > 0.85 && w < 0.35) n = 'Şarjör'; else if (cy > 0.45 && hh > 0.28) n = 'Kabza';
+      else if (asp > 3 && cx < 0.4) n = 'Namlu'; else if (top < 0.15 && w < 0.15) n = 'Nişangah'; else if (cy > 0.4 && cx > 0.3 && cx < 0.7 && hh < 0.3) n = 'Tetik grubu'; else n = 'Parça';
+    } else {
+      if (sniper && cy < 0.35 && asp > 2.2 && w > 0.18) n = 'Dürbün';
+      else if (cx < 0.42 && asp > 4.5 && cy < 0.6) n = 'Namlu';
+      else if (sniper && cy > 0.45 && cx < 0.5 && asp > 2.5) n = 'Çatal ayak';
+      else if (cx > 0.68 && w > 0.12) n = 'Dipçik';
+      else if (cy > 0.5 && hh > 0.22 && cx > 0.25 && cx < 0.62 && asp < 1.5) n = 'Şarjör';
+      else if (cy > 0.5 && hh > 0.18 && cx >= 0.5 && cx < 0.88 && asp < 1.5) n = 'Kabza';
+      else if (cx < 0.6 && asp > 2 && cy > 0.2 && cy < 0.8) n = 'El kundağı';
+      else if (top < 0.25 && w < 0.2) n = 'Nişangah';
+      else if (top < 0.25) n = 'Üst parça';
+      else n = 'Parça';
+    }
+    used[n] = (used[n] || 0) + 1; out.push({ ...p, name: n });
+  });
+  const seen = {}; for (const p of out) if (used[p.name] > 1) { seen[p.name] = (seen[p.name] || 0) + 1; p.name = `${p.name} ${seen[p.name]}`; }
+  return out;
+}// where the stock starts on guns whose stock is one mesh with the body (fraction of the gun length from the muzzle)
+const STOCK_CUT = { awp: 83, ak47: 73, ssg08: 74, scar20: 76, g3sg1: 77, galilar: 72, m4a4: 75, m4a1_silencer: 78, famas: 70, aug: 72, sg556: 74, nova: 70, xm1014: 72, mag7: 75, sawedoff: 70, mp5sd: 76, ump45: 74, bizon: 74, mp7: 70, mp9: 74, p90: 72, mac10: 80, m249: 76, negev: 74 };
+async function splitByParts() {
+  const d = S.doc, f = d.face, L = d.layer; if (d.meta.custom) { toast('Parçalara ayırma silah skinlerinde çalışır.'); return; } if (!L || L.locked) { toast('Katman kilitli.'); return; } if (L.text) { toast('Metin katmanı: önce Rasterleştir.'); return; }
+  if (S.float) S.commitFloat('Taşı'); const st = partStats(d, d.side); const minN = st.total * 0.003, bigCount = st.parts.filter(p => p.n >= minN).length, pistolCat = d.meta.category === 'Tabanca', knifeCat = d.meta.category === 'Bıçak';
+  const v = await dialog({ title: 'Silah Parçalarına Ayır — ' + L.name, width: 560, fields: [
+    { type: 'info', label: `"${L.name}" katmanı silahın parçalarına göre ayrı katmanlara bölünecek (ör. Dipçik, Gövde, Namlu, Şarjör). Her parça kendi katmanında olur; renk, desen, malzeme ve efektleri ayrı ayrı verebilirsin. Bu yüzde ${st.parts.length} parça bulundu.` },
+    { key: 'keep', label: 'Ayrı katman olacak parça sayısı', type: 'range', min: 2, max: Math.max(2, Math.min(16, st.parts.length)), value: Math.min(8, Math.max(2, bigCount)) },
+    { key: 'small', label: 'Kalanları "Küçük parçalar" katmanında topla', type: 'check', value: true },
+    ...(knifeCat ? [{ type: 'info', label: 'Ağız ile sap modelde tek parçaysa, aşağıdaki kesme noktasından Sap olarak ayrılır (0 = bölme). Değer uçtan sapa doğru bıçak boyunun yüzdesidir.' },
+      { key: 'cutStock', label: 'Sap başlangıcı %', type: 'range', min: 0, max: 95, value: st.parts.length <= 3 ? 55 : 0 }] : pistolCat ? [] : [{ type: 'info', label: 'Gövde modelde tek parçaysa, aşağıdaki kesme noktalarıyla Dipçik ve Ön kundak olarak da bölünür (0 = bölme). Değerler namludan dipçiğe doğru silah boyunun yüzdesidir.' },
+      { key: 'cutStock', label: 'Dipçik başlangıcı %', type: 'range', min: 0, max: 95, value: STOCK_CUT[d.meta.id] ?? 74 }, { key: 'cutFront', label: 'Ön kundak bitişi %', type: 'range', min: 0, max: 70, value: 0 }]),
+    { type: 'info', label: 'İpucu: modelde birleşik gelen yerleri (ör. bazı silahlarda dipçik ile gövde tek parça) Kement ile seçip Katman → Seçimi Yeni Katmana Kes (Ctrl+Shift+J) ile ayırabilirsin.' }] });
+  if (!v) return; toast('Parçalara ayrılıyor…', 4000); await new Promise(r => setTimeout(r, 30));
+  const named = nameParts(st, d.side, v.keep, d.meta.category), rest = st.parts.slice(v.keep);
+  const groups = named.map(p => ({ name: p.name, parts: [p] })); if (rest.length) { if (v.small) groups.push({ name: 'Küçük parçalar', parts: rest }); else for (const p of rest) groups.push({ name: 'Parça', parts: [p] }); }
+  // one pass over the id map writes every group's mask inside its own bounding box
+  const idx = new Map(); groups.forEach((gr, gi) => { gr.x0 = Math.min(...gr.parts.map(p => p.x0)); gr.y0 = Math.min(...gr.parts.map(p => p.y0)); gr.x1 = Math.max(...gr.parts.map(p => p.x1)); gr.y1 = Math.max(...gr.parts.map(p => p.y1)); gr.w = gr.x1 - gr.x0 + 1; gr.h = gr.y1 - gr.y0 + 1; gr.img = new ImageData(gr.w, gr.h); gr.u32 = new Uint32Array(gr.img.data.buffer); for (const p of gr.parts) idx.set(p.c, gi); });
+  // the body (largest piece) can be cut further into stock / front by distance along the gun
+  const body = groups[0], g0 = st.g, gw0 = g0.x1 - g0.x0 + 1, cutS = (v.cutStock || 0) / 100, cutF = (v.cutFront || 0) / 100; const along = (x) => { const t = (x - g0.x0) / gw0; return d.side === 'R' ? 1 - t : t; };
+  const subS = cutS > 0 ? { name: knifeCat ? 'Sap' : 'Dipçik', parts: [], ...bboxAlong(body, (x) => along(x) >= cutS) } : null, subF = cutF > 0 ? { name: 'Ön kundak', parts: [], ...bboxAlong(body, (x) => along(x) < cutF) } : null;
+  function bboxAlong(gr, test) { let x0 = gr.x1, x1 = gr.x0; for (let x = gr.x0; x <= gr.x1; x++) if (test(x)) { if (x < x0) x0 = x; if (x > x1) x1 = x; } if (x1 < x0) return { empty: true }; const w = x1 - x0 + 1, img = new ImageData(w, gr.h); return { x0, x1, y0: gr.y0, y1: gr.y1, w, h: gr.h, img, u32: new Uint32Array(img.data.buffer) }; }
+  for (const sg of [subS, subF]) if (sg && !sg.empty) groups.push(sg);
+  if (subS && !subS.empty && knifeCat) for (const gr of groups) if (gr !== subS && /^Sap/.test(gr.name)) gr.name = gr.name.replace(/^Sap/, 'Sap parçası');
+  if (subS && !subS.empty) for (const gr of groups) if (gr !== subS && /^Dipçik/.test(gr.name)) gr.name = gr.name.replace(/^Dipçik/, 'Dipçik ek parçası');
+  const id = d.tpl[d.side].idData, W = d.W; let last = 0, lg = null;
+  for (let y = 0; y < d.H; y++) { const row = y * W; for (let x = 0; x < W; x++) { const c = id[row + x]; if (!(c >>> 24)) continue; if (c !== last) { const gi = idx.get(c); lg = gi === undefined ? null : groups[gi]; last = c; } if (!lg) continue;
+    let tg = lg; if (lg === body) { const t = along(x); if (subS && !subS.empty && t >= cutS) tg = subS; else if (subF && !subF.empty && t < cutF) tg = subF; } tg.u32[(y - tg.y0) * tg.w + (x - tg.x0)] = 0xffffffff; } }
+  const nl = groups.map(gr => { const n = new Layer(gr.name, d.W, d.H); Object.assign(n, { opacity: L.opacity, blend: L.blend, lockAlpha: L.lockAlpha, material: { ...L.material }, style: JSON.parse(JSON.stringify(L.style || {})) });
+    const m = canvas(gr.w, gr.h); m.getContext('2d').putImageData(gr.img, 0, 0); n.ctx.drawImage(L.canvas, gr.x0, gr.y0, gr.w, gr.h, gr.x0, gr.y0, gr.w, gr.h); n.ctx.globalCompositeOperation = 'destination-in'; n.ctx.drawImage(m, gr.x0, gr.y0); n.ctx.globalCompositeOperation = 'source-over'; n.touch(); return n; });
+  structural('Parçalara ayır', (ff) => { const i = ff.layers.indexOf(L), G = new Layer('Parçalar — ' + L.name, d.W, d.H, 'group'); G.parent = L.parent ?? null; for (const n of nl) n.parent = G.id;
+    if (L.mask) for (const n of nl) { n.addMask(false); n.mask.getContext('2d').drawImage(L.mask, 0, 0); n.maskOn = L.maskOn; }
+    ff.layers.splice(i, 1, ...nl.slice().reverse(), G); ff.active = i + nl.length; });
+  toast(`${nl.length} katmana ayrıldı: ${groups.map(g => g.name).join(', ')}`, 4500);
+}
+S.splitByParts = splitByParts; S.partStats = partStats; S.nameParts = nameParts;
+
+// ---------- autosave & crash recovery ----------
+const AUTOSAVE_EVERY = 3 * 60 * 1000; let lastAutoKey = '', lastAutoAt = 0, autosaving = false;
+const autoPaths = async () => { const u = (await api.user.path()) + '\\autosave'; return { file: u + '\\son_calisma.kskin', info: 'autosave.json' }; };
+async function autosaveNow() { const d = S.doc; if (!d || autosaving || S.live || S.float) return; autosaving = true;
+  try { const p = await autoPaths(), json = await serialize(d, { fg: S.fg, bg: S.bg, guides: d.guides || null, autosave: true }); await api.fs.write(p.file, await api.gz.pack(json));
+    await api.user.writeJson(p.info, { time: Date.now(), name: d.path ? d.path.split(/[\\/]/).pop() : (d.meta.custom ? d.meta.name : d.meta.name + ' skin'), path: d.path || null }); lastAutoAt = Date.now(); } catch (e) { api.log('autosave', e.message); } finally { autosaving = false; } }
+async function clearAutosave() { const p = await autoPaths(); await api.fs.del(p.file); await api.user.writeJson(p.info, null); lastAutoKey = ''; }
+setInterval(() => { if (SELFTEST || !S.doc || !S.doc.dirty || Date.now() - lastAutoAt < AUTOSAVE_EVERY) return; const key = S.hist.pos + ':' + S.faceRev.L + ':' + S.faceRev.R; if (key === lastAutoKey) return; lastAutoKey = key;
+  (window.requestIdleCallback || setTimeout)(() => autosaveNow(), { timeout: 2000 }); }, 20000);
+async function offerRecovery() { const p = await autoPaths(), info = await api.user.readJson(p.info, null); if (!info || !(await api.fs.exists(p.file))) return;
+  const mins = Math.max(1, Math.round((Date.now() - info.time) / 60000)); const ok = await dialog({ title: 'Kaydedilmemiş çalışma bulundu', ok: 'Kurtar', cancel: 'Sil', fields: [{ type: 'info', label: `Uygulama son kapanışta düzgün kapanmamış. "${info.name}" çalışmasının ${mins} dakika önceki otomatik yedeği var. Kurtarılsın mı?` }] });
+  if (!ok) { await clearAutosave(); return; } try { const json = await api.gz.unpack(await api.fs.read(p.file)), pj = JSON.parse(json), meta = pj.gun === 'custom' ? pj.meta : await api.guns.meta(pj.gun); const { doc, extra } = await deserialize(json, meta, await api.guns.dir());
+    doc.path = info.path; doc.dirty = true; doc.edits = { L: 1, R: 1 }; if (extra.guides) doc.guides = extra.guides; setDoc(doc); doc.dirty = true; updateTitle(); toast('Çalışma kurtarıldı. Ctrl+S ile kaydetmeyi unutma.', 4000); } catch (e) { toast('Kurtarılamadı: ' + e.message, 4000); } }
+// ---------- updates ----------
+api.onUpdate((u) => { const st = $('#stUpdate'); if (!st) return;
+  if (u.state === 'available') { st.textContent = `Güncelleme indiriliyor (v${u.version})…`; st.hidden = false; }
+  else if (u.state === 'progress') { st.textContent = `Güncelleme indiriliyor… %${u.percent}`; st.hidden = false; }
+  else if (u.state === 'ready') { st.innerHTML = ''; st.append(h('span', {}, `Yeni sürüm hazır (v${u.version}) ` ), h('button', { class: 'btn small accent', onclick: async () => { if (S.doc && S.doc.dirty && !(await saveProject(false))) return; api.update.install(); } }, 'Yeniden başlat ve güncelle')); st.hidden = false; }
+  else if (u.state === 'error' && S.manualUpdate) { toast('Güncelleme denetlenemedi: ' + u.message, 4000); S.manualUpdate = false; }
+  else if (u.state === 'none' && S.manualUpdate) { toast('En son sürümü kullanıyorsun.'); S.manualUpdate = false; } });
+// ---------- shortcut customisation ----------
+const CMD_KEYS = [['new', 'Yeni skin', 'CmdOrCtrl+N'], ['newImage', 'Yeni boş resim', 'CmdOrCtrl+Alt+N'], ['open', 'Aç', 'CmdOrCtrl+O'], ['save', 'Kaydet', 'CmdOrCtrl+S'], ['saveAs', 'Farklı kaydet', 'CmdOrCtrl+Shift+S'], ['place', 'Fotoğraf yerleştir', 'CmdOrCtrl+Shift+P'],
+  ['export', 'Dışa aktar', 'CmdOrCtrl+E'], ['exportRoblox', 'Roblox için dışa aktar', 'CmdOrCtrl+Shift+R'], ['undo', 'Geri al', 'CmdOrCtrl+Z'], ['redo', 'Yinele', 'CmdOrCtrl+Shift+Z'], ['transform', 'Serbest dönüştür', 'CmdOrCtrl+T'], ['fill', 'Doldur', 'Shift+F5'],
+  ['layerNew', 'Yeni katman', 'CmdOrCtrl+Shift+N'], ['layerDup', 'Katmanı çoğalt', 'CmdOrCtrl+J'], ['layerGroup', 'Grupla', 'CmdOrCtrl+G'], ['layerUngroup', 'Grubu çöz', 'CmdOrCtrl+Shift+G'], ['layerMerge', 'Aşağı birleştir', 'CmdOrCtrl+Shift+E'], ['layerClip', 'Kırpma maskesi', 'CmdOrCtrl+Alt+G'],
+  ['splitParts', 'Parçalara ayır', 'CmdOrCtrl+Shift+K'], ['layerViaCut', 'Seçimi yeni katmana kes', 'CmdOrCtrl+Shift+J'], ['selAll', 'Tümünü seç', 'CmdOrCtrl+A'], ['selNone', 'Seçimi kaldır', 'CmdOrCtrl+D'], ['selInvert', 'Seçimi ters çevir', 'CmdOrCtrl+Shift+I'],
+  ['adj:hs', 'Ton / doygunluk', 'CmdOrCtrl+U'], ['adj:levels', 'Düzeyler', 'CmdOrCtrl+L'], ['adj:invert', 'Negatif', 'CmdOrCtrl+I'], ['zoomFit', 'Ekrana sığdır', 'CmdOrCtrl+0'], ['zoom100', '%100', 'CmdOrCtrl+1'], ['viewRulers', 'Cetveller', 'CmdOrCtrl+R'], ['viewGrid', 'Izgara', "CmdOrCtrl+'"], ['view3d', '3D önizleme', 'F3']];
+const accelFromEvent = (e) => { const k = e.key.length === 1 ? e.key.toUpperCase() : ({ ArrowUp: 'Up', ArrowDown: 'Down', ArrowLeft: 'Left', ArrowRight: 'Right', ' ': 'Space' }[e.key] || e.key); if (['Control', 'Shift', 'Alt', 'Meta'].includes(k)) return null; return [e.ctrlKey || e.metaKey ? 'CmdOrCtrl' : '', e.altKey ? 'Alt' : '', e.shiftKey ? 'Shift' : '', k].filter(Boolean).join('+'); };
+const pretty = (a) => (a || '—').replace('CmdOrCtrl', 'Ctrl');
+async function keymapDialog() { const km = JSON.parse(JSON.stringify(S.keymap || { tools: {}, cmds: {} })); const body = h('div', { style: 'display:grid;grid-template-columns:1fr 1fr;gap:18px' });
+  const capture = (btn, onKey) => { btn.onclick = () => { btn.textContent = 'Tuşa bas…'; const k = (e) => { e.preventDefault(); e.stopPropagation(); if (e.key === 'Escape') { onKey(undefined); } else { const a = onKey(e); if (a === false) return; } document.removeEventListener('keydown', k, true); }; document.addEventListener('keydown', k, true); }; };
+  const toolBox = h('div', {}, h('b', {}, 'Araçlar (tek tuş)')), cmdBox = h('div', {}, h('b', {}, 'Komutlar'));
+  for (const t of Object.values(S.tools)) { if (t.hidden) continue; const cur = km.tools[t.id] ?? t.key ?? ''; const b = h('button', { class: 'btn small', style: 'min-width:70px' }, cur || '—');
+    capture(b, (e) => { if (!e) { b.textContent = cur || '—'; return; } if (e.key.length !== 1 || e.ctrlKey || e.altKey) return false; km.tools[t.id] = e.key.toUpperCase(); b.textContent = km.tools[t.id]; });
+    toolBox.append(h('div', { class: 'row two', style: 'grid-template-columns:1fr 80px' }, h('label', {}, t.name), b)); }
+  for (const [c, label, def] of CMD_KEYS) { const cur = c in km.cmds ? km.cmds[c] : def; const b = h('button', { class: 'btn small', style: 'min-width:130px' }, pretty(cur));
+    capture(b, (e) => { if (!e) { b.textContent = pretty(cur); return; } const a = accelFromEvent(e); if (!a) return false; km.cmds[c] = a; b.textContent = pretty(a); });
+    cmdBox.append(h('div', { class: 'row two', style: 'grid-template-columns:1fr 140px' }, h('label', {}, label), b)); }
+  body.append(toolBox, cmdBox);
+  const v = await dialog({ title: 'Kısayolları Özelleştir', width: 760, body, fields: [{ type: 'info', label: 'Bir düğmeye tıkla, sonra yeni tuşa bas (Esc: vazgeç). Araçlar tek harf, komutlar Ctrl / Shift / Alt ile olabilir.' }, { key: 'reset', label: 'Hepsini varsayılana döndür', type: 'check', value: false }] }); if (!v) return;
+  S.keymap = v.reset ? { tools: {}, cmds: {} } : km; applyKeymap(); saveSettings(); toast('Kısayollar kaydedildi.'); }
+function applyKeymap() { const km = S.keymap || { tools: {}, cmds: {} }; for (const t of Object.values(S.tools)) { if (t._defKey === undefined) t._defKey = t.key; t.key = km.tools[t.id] ?? t._defKey; } rebuildToolKeys(); buildToolbar(S); sendMenu(); }
+async function changeLang(code) { S.lang = code; S.menuLabels = await setLang(code, api.app.text); $('#homeLang').value = currentLang(); sendMenu(); updateTitle(); saveSettings(); if (S.doc) { buildLayers(S); buildOptions(S); } }
+S.changeLang = changeLang;
+function sendMenu() { const km = S.keymap || { cmds: {} }; api.menu.set(km.cmds || {}, S.menuLabels || {}); }
+// ---------- Roblox export ----------
+async function exportRoblox(dirArg, studsArg) { const d = S.doc; if (d.meta.custom) { toast('Roblox aktarımı silah skinlerinde çalışır.'); return; } if (S.float) S.commitFloat('Taşı');
+  const defLen = { 'Tabanca': 1.6, 'Hafif Makineli': 3, 'Pompalı': 4, 'Tüfek': 4, 'Keskin Nişancı': 5, 'Ağır Makineli': 4.5, 'Bıçak': 1.3 }[d.meta.category] || 4;
+  let studs = studsArg, size = 1024; if (!dirArg) { const v = await dialog({ title: 'Roblox İçin Dışa Aktar', fields: [{ type: 'info', label: 'Silahın modeli, 1024 px dokuya göre UV’lenmiş olarak ve SurfaceAppearance haritalarıyla (renk, metallik, pürüzlülük, normal) çıkar. Klasörde Türkçe kurulum notu da olur.' },
+      { key: 'studs', label: 'Silah boyu (stud)', type: 'number', value: defLen, min: 0.2, max: 50, step: 0.1 }, { key: 'size', label: 'Doku boyutu', type: 'select', value: '1024', options: [['1024', '1024 px (en net)'], ['512', '512 px (hafif)']] }] }); if (!v) return; studs = +v.studs; size = +v.size; }
+  const dir = dirArg || await api.dlg.dir({ title: 'Roblox dosyalarının kaydedileceği klasör' }); if (!dir) return; toast('Roblox için hazırlanıyor…', 15000); await new Promise(r => setTimeout(r, 30));
+  const A = buildAtlas(d, size), base = dir.replace(/[\\/]+$/, '') + '\\' + d.meta.id; const obj = robloxObj(await api.guns.model(d.meta.id), d.meta, A.lay, studs);
+  for (const [k, c] of [['ColorMap', A.col], ['MetalnessMap', A.met], ['RoughnessMap', A.rou], ['NormalMap', A.nor]]) await api.fs.write(`${base}_${k}.png`, await canvasToPngBytes(c));
+  await api.fs.writeText(base + '_roblox.obj', obj.text); await api.fs.writeText(dir.replace(/[\\/]+$/, '') + '\\ROBLOX_KURULUM.txt', ROBLOX_README(d.meta, obj.parts, studs));
+  toast(`Roblox dosyaları hazır: ${obj.parts} parça, ${obj.tris} üçgen.`, 4000); if (!dirArg) api.shell.open(dir); return obj; }
+S.exportRoblox = exportRoblox; S.autosaveNow = autosaveNow; S.offerRecovery = offerRecovery; S.clearAutosave = clearAutosave; S.applyKeymap = applyKeymap;
+// ---------- gradient presets (editable, saved in settings) ----------
+const BUILTIN_GRADIENTS = [{ id: 'fgbg', name: 'Ön plan → Arka plan', dyn: true }, { id: 'fgt', name: 'Ön plan → Saydam', dyn: true },
+  { id: 'rainbow', name: 'Gökkuşağı', stops: ['#ff0040', '#ff8a00', '#ffe600', '#22d36b', '#1f9dff', '#7a3cff', '#ff2bd6'].map((c, i, A) => [i / (A.length - 1), c, 1]) },
+  { id: 'metal', name: 'Krom', stops: [[0, '#5b5f66', 1], [0.3, '#f2f4f7', 1], [0.5, '#8e939b', 1], [0.75, '#e3e6ea', 1], [1, '#4b4f56', 1]] },
+  { id: 'gold', name: 'Altın', stops: [[0, '#6e4a12', 1], [0.35, '#f6d983', 1], [0.55, '#b9852e', 1], [0.8, '#ffe9a8', 1], [1, '#7a5216', 1]] },
+  { id: 'sunset', name: 'Gün batımı', stops: [[0, '#2b1055', 1], [0.5, '#d53a9d', 1], [1, '#ffb347', 1]] }, { id: 'neon', name: 'Neon', stops: [[0, '#00e5ff', 1], [1, '#ff00e1', 1]] },
+  { id: 'carbonfade', name: 'Siyah → Saydam', stops: [[0, '#000000', 1], [1, '#000000', 0]] }];
+S.gradients = [...BUILTIN_GRADIENTS];
+const rgba = (hx, a) => { const [r, g, b] = hex2rgb(hx); return `rgba(${r},${g},${b},${a})`; };
+S.gradientStops = (id) => { const G = S.gradients.find(x => x.id === id) || S.gradients[0]; if (G.id === 'fgbg') return [[0, S.fg], [1, S.bg]]; if (G.id === 'fgt') return [[0, S.fg], [1, rgba(S.fg, 0)]]; return G.stops.map(([p, c, a]) => [p, rgba(c, a ?? 1)]); };
+async function gradientEditor() {
+  const o = S.opts.gradient, G0 = S.gradients.find(x => x.id === o.colors) || S.gradients[0]; let stops = G0.dyn ? (G0.id === 'fgbg' ? [[0, S.fg, 1], [1, S.bg, 1]] : [[0, S.fg, 1], [1, S.fg, 0]]) : G0.stops.map(s => [...s]); let sel = 0;
+  const bar = canvas(460, 30), barWrap = h('div', { style: 'position:relative;width:460px;height:52px;margin:6px 0' }), name = h('input', { type: 'text', value: G0.dyn ? 'Degradem' : G0.name + (G0.builtin === false ? '' : ' (kopya)'), style: 'width:220px' });
+  const col = h('input', { type: 'color' }), op = h('input', { type: 'range', min: 0, max: 100 }), pos = h('input', { type: 'number', min: 0, max: 100, style: 'width:60px' });
+  const draw = () => { stops.sort((a, b) => a[0] - b[0]); const g = bar.getContext('2d'); for (let x = 0; x < 460; x += 10) for (let y = 0; y < 30; y += 10) { g.fillStyle = (x + y) / 10 % 2 ? '#ccc' : '#fff'; g.fillRect(x, y, 10, 10); } const gr = g.createLinearGradient(0, 0, 460, 0); for (const [p, c, a] of stops) gr.addColorStop(p, rgba(c, a)); g.fillStyle = gr; g.fillRect(0, 0, 460, 30);
+    barWrap.querySelectorAll('.gstop').forEach(e => e.remove()); stops.forEach((s, i) => { const m = h('div', { class: 'gstop', style: `position:absolute;top:32px;left:${s[0] * 460 - 7}px;width:14px;height:16px;background:${s[1]};border:2px solid ${i === sel ? '#2d8ceb' : '#fff'};border-radius:3px;cursor:ew-resize;box-shadow:0 0 0 1px #000` });
+      m.onpointerdown = (e) => { sel = i; draw(); m.setPointerCapture(e.pointerId); const r = barWrap.getBoundingClientRect(); m.onpointermove = (ev) => { s[0] = Math.max(0, Math.min(1, (ev.clientX - r.left) / 460)); const cur = s; draw(); sel = stops.indexOf(cur); }; m.onpointerup = () => { m.onpointermove = null; }; }; barWrap.append(m); });
+    const s = stops[sel]; if (s) { col.value = s[1]; op.value = Math.round(s[2] * 100); pos.value = Math.round(s[0] * 100); } };
+  bar.onclick = (e) => { const r = bar.getBoundingClientRect(), p = (e.clientX - r.left) / 460; const g = bar.getContext('2d'); const d = g.getImageData(Math.round(p * 459), 15, 1, 1).data; stops.push([p, rgb2hex(d[0], d[1], d[2]), 1]); sel = stops.length - 1; draw(); };
+  col.oninput = () => { stops[sel][1] = col.value; draw(); }; op.oninput = () => { stops[sel][2] = op.value / 100; draw(); }; pos.onchange = () => { stops[sel][0] = Math.max(0, Math.min(1, pos.value / 100)); const cur = stops[sel]; draw(); sel = stops.indexOf(cur); };
+  barWrap.append(bar); const del = h('button', { class: 'btn small', onclick: () => { if (stops.length > 2) { stops.splice(sel, 1); sel = 0; draw(); } } }, 'Durağı sil');
+  const body = h('div', {}, h('div', { class: 'hint' }, 'Çubuğa tıkla: durak ekle · durağı sürükle: yerini değiştir · durak seçiliyken rengini / opaklığını ayarla'), barWrap,
+    h('div', { class: 'row two' }, h('label', {}, 'Renk / opaklık / konum %'), h('span', { style: 'display:flex;gap:8px;align-items:center' }, col, op, pos, del)), h('div', { class: 'row two' }, h('label', {}, 'Ad'), name));
+  draw(); const v = await dialog({ title: 'Degrade Düzenleyici', width: 560, body, ok: 'Kaydet ve kullan' }); if (!v) return;
+  const id = 'u' + Date.now(); S.gradients.push({ id, name: name.value || 'Degradem', stops: stops.map(s => [...s]), user: true }); o.colors = id; saveSettings(); buildOptions(S); toast('Degrade kaydedildi.'); }
+// ---------- vector path commands ----------
+async function pathCmd(c) { const d = S.doc, f = d.face, P = f.path; if (c !== 'pathDelete' && (!P || P.pts.length < 2)) { toast('Önce Kalem (P) ile bir yol çiz.'); return; } const L = d.layer;
+  if (c === 'pathDelete') { f.path = null; S.view.redrawOver(); return; }
+  if (c === 'pathToSel') { S.applySel(maskFromPath(d.W, d.H, g => tracePath(g, { ...P, closed: true })), 'new', 'Yoldan seçim'); return; }
+  if (c === 'pathShape') { S.addLayer('Şekil (yol)', (N) => { const g = N.ctx; g.beginPath(); tracePath(g, { ...P, closed: true }); g.fillStyle = S.fg; g.fill(); }, { label: 'Yoldan şekil katmanı' }); return; }
+  if (c === 'pathText') { const o = S.opts.text, poly = samplePath(P); const t = await textDialog({ str: 'KONTRA', font: o.font, size: o.size, color: S.fg, bold: o.bold, italic: o.italic, spacing: 0, align: 'center', x: P.pts[0].x, y: P.pts[0].y, path: poly }); if (!t || !t.str.trim()) return;
+    S.addLayer(t.str.slice(0, 24) + ' (yol)', (N) => { N.text = { ...t, path: poly }; renderText(N); }, { label: 'Yola metin' }); return; }
+  if (!L || !isPixel(L) || L.locked) { toast('Bir boya katmanı seç.'); return; }
+  const tok = beginPixels(L), g = L.ctx; g.save(); if (d.face.sel) { /* keep inside the selection */ } g.beginPath();
+  if (c === 'pathFill') { tracePath(g, { ...P, closed: true }); g.fillStyle = S.fg; g.fill(); } else { tracePath(g, P); g.lineWidth = S.opts.pen.width; g.lineJoin = 'round'; g.lineCap = 'round'; g.strokeStyle = S.fg; g.stroke(); }
+  g.restore(); L.touch(); S.commit(endPixels(tok, c === 'pathFill' ? 'Yolu doldur' : 'Yol konturu')); }
+// ---------- plain images (any size, no weapon) ----------
+const MAX_SIDE = 8192;
+function createImageDoc({ name, W, H, bgColor = '#ffffff', image = null }) {
+  const meta = { id: 'custom', custom: true, name: name || 'Adsız', W, H }; const doc = new Doc(meta, null); doc.blankTemplates(); doc.initImage(image ? null : bgColor);
+  if (image) { const L = doc.faces.L.layers[0]; L.name = name; L.ctx.imageSmoothingQuality = 'high'; L.ctx.drawImage(image, 0, 0, W, H); L.touch(); }
+  setDoc(doc); return doc;
+}
+async function newImageDialog() {
+  const presets = [['custom', 'Özel ölçü'], ['1920x1080', 'Full HD — 1920 × 1080'], ['3840x2160', '4K — 3840 × 2160'], ['2560x1440', 'QHD — 2560 × 1440'], ['1080x1080', 'Kare — 1080 × 1080'], ['2048x2048', '2048 × 2048'], ['4096x4096', '4096 × 4096'], ['1080x1920', 'Dikey (telefon) — 1080 × 1920'], ['1280x720', 'Küçük kapak — 1280 × 720'], ['2480x3508', 'A4, 300 dpi — 2480 × 3508'], ['512x512', 'Simge — 512 × 512']];
+  const v = await dialog({ title: 'Yeni Boş Resim', width: 520, fields: [
+    { key: 'name', label: 'Ad', type: 'text', value: 'Adsız' }, { key: 'preset', label: 'Hazır ölçü', type: 'select', value: '1920x1080', options: presets },
+    { key: 'W', label: 'Genişlik (px)', type: 'number', value: 1920, min: 1, max: MAX_SIDE }, { key: 'H', label: 'Yükseklik (px)', type: 'number', value: 1080, min: 1, max: MAX_SIDE },
+    { key: 'bg', label: 'Arka plan', type: 'select', value: 'white', options: [['white', 'Beyaz'], ['transparent', 'Saydam'], ['black', 'Siyah'], ['fg', 'Ön plan rengi'], ['bgc', 'Arka plan rengi']] },
+    { type: 'info', label: `En fazla ${MAX_SIDE} × ${MAX_SIDE} px. Sonradan Görüntü → Görüntü Boyutu / Tuval Boyutu ile değiştirebilirsin.` }],
+    onChange: (vv) => { if (vv.preset && vv.preset !== 'custom' && vv._last !== vv.preset) { const [w, hh] = vv.preset.split('x').map(Number); vv.W = w; vv.H = hh; vv._last = vv.preset; const rows = document.querySelectorAll('.modal .row'); rows[2].querySelector('input').value = w; rows[3].querySelector('input').value = hh; } } });
+  if (!v) return; const W = clamp(Math.round(+v.W), 1, MAX_SIDE), H = clamp(Math.round(+v.H), 1, MAX_SIDE);
+  const bg = { white: '#ffffff', black: '#000000', transparent: null, fg: S.fg, bgc: S.bg }[v.bg];
+  if (S.doc && S.doc.dirty && !(await confirmBox('Yeni resim', 'Açık belgedeki kaydedilmemiş değişiklikler kaybolacak. Devam edilsin mi?', 'Devam'))) return;
+  createImageDoc({ name: v.name || 'Adsız', W, H, bgColor: bg }); toast(`${W} × ${H} px boş resim hazır.`);
+}
+async function openImageAsDoc(p) { try { const img = await imageFromBytes(await api.fs.read(p), mimeOf(p)); let W = img.width, H = img.height; const k = Math.min(1, MAX_SIDE / Math.max(W, H)); if (k < 1) { W = Math.round(W * k); H = Math.round(H * k); toast(`Resim çok büyüktü, ${W} × ${H} px'e küçültüldü.`, 3500); }
+  createImageDoc({ name: p.split(/[\\/]/).pop().replace(/\.[^.]+$/, ''), W, H, image: img }); } catch (e) { toast('Resim açılamadı: ' + e.message, 3500); } }
+async function exportImage() {
+  const d = S.doc; if (S.float) S.commitFloat('Taşı');
+  const v = await dialog({ title: 'Resim Olarak Kaydet', fields: [{ key: 'fmt', label: 'Biçim', type: 'select', value: 'png', options: [['png', 'PNG (saydamlık korunur)'], ['jpeg', 'JPG (küçük dosya)'], ['webp', 'WebP']] }, { key: 'q', label: 'Kalite (JPG / WebP)', type: 'range', min: 40, max: 100, value: 92 },
+    ...(d.meta.custom ? [] : [{ type: 'info', label: `Şu anki yüz (${d.side === 'L' ? 'sol' : 'sağ'}) kaydedilir.` }])] }); if (!v) return;
+  const ext = v.fmt === 'jpeg' ? 'jpg' : v.fmt, base = d.meta.custom ? d.meta.name : `${d.meta.id}_${d.side === 'L' ? 'SOL' : 'SAG'}`;
+  const p = await api.dlg.save({ defaultPath: `${base}.${ext}`, filters: [{ name: ext.toUpperCase(), extensions: [ext] }] }); if (!p) return;
+  const c = flattenFaceAlpha(d, d.side); let out = c; if (v.fmt === 'jpeg') { out = canvas(c.width, c.height); const g = out.getContext('2d'); g.fillStyle = d.meta.custom ? '#ffffff' : '#5b606a'; g.fillRect(0, 0, c.width, c.height); g.drawImage(c, 0, 0); }
+  const buf = await new Promise(res => out.toBlob(b => b.arrayBuffer().then(res), 'image/' + v.fmt, v.q / 100)); await api.fs.write(p, buf); toast('Kaydedildi: ' + p.split(/[\\/]/).pop());
+}
+// image size (resample every layer) / canvas size (grow or crop around an anchor); plain images only
+async function resizeDoc(kind) {
+  const d = S.doc; if (!d.meta.custom) { toast('Skin şablonlarının boyutu sabittir (silahın dokusuna göre). Boş resimlerde kullanılabilir.', 3500); return; } if (S.float) S.commitFloat('Taşı');
+  const ratio = d.W / d.H; const fields = [{ key: 'W', label: 'Genişlik (px)', type: 'number', value: d.W, min: 1, max: MAX_SIDE }, { key: 'H', label: 'Yükseklik (px)', type: 'number', value: d.H, min: 1, max: MAX_SIDE }];
+  if (kind === 'image') fields.push({ key: 'keep', label: 'Oranı koru', type: 'check', value: true }); else fields.push({ key: 'anchor', label: 'Sabit nokta', type: 'select', value: 'c', options: [['c', 'Orta'], ['tl', 'Sol üst'], ['t', 'Üst orta'], ['tr', 'Sağ üst'], ['l', 'Sol orta'], ['r', 'Sağ orta'], ['bl', 'Sol alt'], ['b', 'Alt orta'], ['br', 'Sağ alt']] });
+  let lastW = d.W, lastH = d.H;
+  const v = await dialog({ title: kind === 'image' ? 'Görüntü Boyutu' : 'Tuval Boyutu', fields, onChange: (vv) => { if (kind !== 'image' || !vv.keep) return; const rows = document.querySelectorAll('.modal .row');
+    if (+vv.W !== lastW) { vv.H = Math.max(1, Math.round(vv.W / ratio)); rows[1].querySelector('input').value = vv.H; } else if (+vv.H !== lastH) { vv.W = Math.max(1, Math.round(vv.H * ratio)); rows[0].querySelector('input').value = vv.W; } lastW = +vv.W; lastH = +vv.H; } });
+  if (!v) return; const NW = clamp(Math.round(+v.W), 1, MAX_SIDE), NH = clamp(Math.round(+v.H), 1, MAX_SIDE); if (NW === d.W && NH === d.H) return;
+  const a = v.anchor || 'c', ox = a.includes('l') ? 0 : a.includes('r') ? NW - d.W : Math.round((NW - d.W) / 2), oy = a.includes('t') ? 0 : a.includes('b') ? NH - d.H : Math.round((NH - d.H) / 2);
+  const kx = NW / d.W, ky = NH / d.H; const before = { W: d.W, H: d.H, meta: d.meta, tpl: d.tpl, layers: [] }, after = { W: NW, H: NH, meta: { ...d.meta, W: NW, H: NH }, layers: [] };
+  before.masks = []; after.masks = [];
+  for (const s of ['L', 'R']) for (const L of d.faces[s].layers) { if (L.mask) { before.masks.push([L, L.mask]); const mc = canvas(NW, NH), mg = mc.getContext('2d'); mg.imageSmoothingQuality = 'high'; if (kind === 'image') mg.drawImage(L.mask, 0, 0, NW, NH); else { mg.fillStyle = '#fff'; mg.fillRect(0, 0, NW, NH); mg.clearRect(ox, oy, d.W, d.H); mg.drawImage(L.mask, ox, oy); } after.masks.push([L, mc]); }
+    if (!isPixel(L)) continue; before.layers.push([L, L.canvas, L.ctx, L.text]); const c = canvas(NW, NH), g = c.getContext('2d'); g.imageSmoothingQuality = 'high';
+    if (kind === 'image') g.drawImage(L.canvas, 0, 0, NW, NH); else g.drawImage(L.canvas, ox, oy);
+    const t = L.text ? (kind === 'image' ? { ...L.text, x: L.text.x * kx, y: L.text.y * ky, size: Math.max(1, Math.round(L.text.size * Math.sqrt(kx * ky))) } : { ...L.text, x: L.text.x + ox, y: L.text.y + oy }) : null; after.layers.push([L, c, g, t]); }
+  const put = (st) => { d.W = st.W; d.H = st.H; d.meta = st.meta; for (const s of ['L', 'R']) { d.faces[s].w = st.W; d.faces[s].h = st.H; d.faces[s].sel = null; d.faces[s].selRev++; } for (const [L, c, g, t] of st.layers) { L.canvas = c; L.ctx = g; L.text = t; L.touch(); } for (const [L, m] of st.masks || []) { L.mask = m; L.touch(); } for (const s of ['L', 'R']) for (const L of d.faces[s].layers) { L.w = st.W; L.h = st.H; }
+    if (st.tpl) d.tpl = st.tpl; else { d.blankTemplates(); st.tpl = d.tpl; } $('#stDoc').textContent = `${d.meta.name} · ${d.W} × ${d.H} px`; $('#docName').textContent = `${d.meta.name}  ·  ${d.W} × ${d.H} px`; S.view.invalidate(); S.view.fit(); };
+  put(after); S.commit({ label: kind === 'image' ? 'Görüntü boyutu' : 'Tuval boyutu', bytes: NW * NH * 4 * before.layers.length, undo() { put(before); }, redo() { put(after); } });
+}
+S.createImageDoc = createImageDoc;
+S.newDoc = newDoc; S.setDoc = setDoc; S.setSide = setSide; S.exportTo = (dir) => exportMaps(dir); S.saveTo = (p) => saveProject(false, p); S.openProject = openProject; S.toggle3d = toggle3d; S.p3 = () => P3; S.showHome = showHome;
+
+// ---------- start ----------
+(async () => {
+  await loadSettings(); document.body.dataset.theme = S.theme || 'medium'; S.view.themeChanged();
+  S.brushes = [...defaultBrushes(), ...(await loadUserBrushes())]; S.patterns = [...defaultPatterns(), ...(await loadUserPatterns())]; S.pattern = S.patterns[0];
+  buildToolbar(S); buildOptions(S); buildColor(S); buildBrushPanel(S); buildHistory(S); setCursorForTool();
+  { const sel = $('#homeLang'); for (const [c, n] of LANGS) sel.append(h('option', { value: c }, n)); sel.onchange = () => changeLang(sel.value); S.menuLabels = await setLang(S.lang || 'tr', api.app.text); sel.value = currentLang(); }
+  applyKeymap();
+  await showHome(); if (!SELFTEST) offerRecovery();
+  if (SELFTEST) { const { runSelfTest } = await import('./selftest.js'); runSelfTest(S).catch(e => { api.log('SELFTEST ERROR', e && e.stack || e); api.test.done(1); }); }
+})();
+window.addEventListener('error', (e) => { api.log('ERROR', e.message, e.filename, e.lineno); });
+window.addEventListener('unhandledrejection', (e) => { api.log('REJECT', e.reason && (e.reason.stack || e.reason.message || e.reason)); });
+export { S };

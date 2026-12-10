@@ -1,0 +1,18 @@
+{
+  "id": "mp7",
+  "file": "weapon_smg_mp7.obj",
+  "name": "MP7",
+  "category": "Hafif Makineli",
+  "W": 3072,
+  "H": 2266,
+  "z": [
+    10.872,
+    -5.248
+  ],
+  "y": [
+    -5.667,
+    6.226
+  ],
+  "parts": 65,
+  "convention": "x: z from z[0] (muzzle, left on L) to z[1]; y: y from y[1] (top) to y[0]; L = seen from +X, R = seen from -X (muzzle right)"
+}

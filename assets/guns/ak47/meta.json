@@ -1,0 +1,18 @@
+{
+  "id": "ak47",
+  "file": "weapon_rif_ak47.obj",
+  "name": "AK-47",
+  "category": "Tüfek",
+  "W": 5120,
+  "H": 1530,
+  "z": [
+    26.2,
+    -11.6
+  ],
+  "y": [
+    -6.4,
+    4.896
+  ],
+  "parts": 72,
+  "convention": "x: z from z[0] (muzzle, left on L) to z[1]; y: y from y[1] (top) to y[0]; L = seen from +X, R = seen from -X (muzzle right)"
+}

@@ -1,0 +1,18 @@
+{
+  "id": "bizon",
+  "file": "weapon_smg_bizon.obj",
+  "name": "PP-Bizon",
+  "category": "Hafif Makineli",
+  "W": 4304,
+  "H": 1234,
+  "z": [
+    19.646,
+    -12.261
+  ],
+  "y": [
+    -2.826,
+    6.316
+  ],
+  "parts": 50,
+  "convention": "x: z from z[0] (muzzle, left on L) to z[1]; y: y from y[1] (top) to y[0]; L = seen from +X, R = seen from -X (muzzle right)"
+}

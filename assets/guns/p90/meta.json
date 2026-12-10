@@ -1,0 +1,18 @@
+{
+  "id": "p90",
+  "file": "weapon_smg_p90.obj",
+  "name": "P90",
+  "category": "Hafif Makineli",
+  "W": 3072,
+  "H": 1348,
+  "z": [
+    9.602,
+    -11.023
+  ],
+  "y": [
+    -1.149,
+    7.897
+  ],
+  "parts": 22,
+  "convention": "x: z from z[0] (muzzle, left on L) to z[1]; y: y from y[1] (top) to y[0]; L = seen from +X, R = seen from -X (muzzle right)"
+}

@@ -1,0 +1,18 @@
+{
+  "id": "tec9",
+  "file": "weapon_pist_tec9.obj",
+  "name": "Tec-9",
+  "category": "Tabanca",
+  "W": 3072,
+  "H": 2386,
+  "z": [
+    12.667,
+    -0.853
+  ],
+  "y": [
+    -4.922,
+    5.579
+  ],
+  "parts": 29,
+  "convention": "x: z from z[0] (muzzle, left on L) to z[1]; y: y from y[1] (top) to y[0]; L = seen from +X, R = seen from -X (muzzle right)"
+}

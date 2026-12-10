@@ -1,0 +1,18 @@
+{
+  "id": "xm1014",
+  "file": "weapon_shot_xm1014.obj",
+  "name": "XM1014",
+  "category": "Pompalı",
+  "W": 4832,
+  "H": 968,
+  "z": [
+    25.116,
+    -10.648
+  ],
+  "y": [
+    -2.176,
+    4.99
+  ],
+  "parts": 28,
+  "convention": "x: z from z[0] (muzzle, left on L) to z[1]; y: y from y[1] (top) to y[0]; L = seen from +X, R = seen from -X (muzzle right)"
+}

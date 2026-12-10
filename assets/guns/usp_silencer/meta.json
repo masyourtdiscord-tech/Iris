@@ -1,0 +1,18 @@
+{
+  "id": "usp_silencer",
+  "file": "weapon_pist_usp_silencer.obj",
+  "name": "USP-S",
+  "category": "Tabanca",
+  "W": 3072,
+  "H": 1274,
+  "z": [
+    15.1,
+    -1.935
+  ],
+  "y": [
+    -2.926,
+    4.135
+  ],
+  "parts": 31,
+  "convention": "x: z from z[0] (muzzle, left on L) to z[1]; y: y from y[1] (top) to y[0]; L = seen from +X, R = seen from -X (muzzle right)"
+}

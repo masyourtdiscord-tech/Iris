@@ -1,0 +1,18 @@
+{
+  "id": "revolver",
+  "file": "weapon_pist_revolver.obj",
+  "name": "R8 Revolver",
+  "category": "Tabanca",
+  "W": 3072,
+  "H": 1892,
+  "z": [
+    10.103,
+    -1.997
+  ],
+  "y": [
+    -1.774,
+    5.68
+  ],
+  "parts": 26,
+  "convention": "x: z from z[0] (muzzle, left on L) to z[1]; y: y from y[1] (top) to y[0]; L = seen from +X, R = seen from -X (muzzle right)"
+}

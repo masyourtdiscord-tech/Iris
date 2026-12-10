@@ -1,0 +1,18 @@
+{
+  "id": "knife_karambit",
+  "file": "weapon_knife_karambit.obj",
+  "name": "Karambit",
+  "category": "Bıçak",
+  "W": 3072,
+  "H": 2474,
+  "z": [
+    4.966,
+    -4.966
+  ],
+  "y": [
+    -3.998,
+    3.998
+  ],
+  "parts": 109,
+  "convention": "x: z from z[0] (muzzle, left on L) to z[1]; y: y from y[1] (top) to y[0]; L = seen from +X, R = seen from -X (muzzle right)"
+}

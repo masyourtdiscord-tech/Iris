@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<title>Iris</title>
+<link rel="stylesheet" href="css/app.css">
+<script type="importmap">{ "imports": { "three": "../../node_modules/three/build/three.module.js", "three/addons/": "../../node_modules/three/examples/jsm/" } }</script>
+</head>
+<body>
+<!-- start screen: pick a weapon -->
+<section id="home">
+  <div class="home-head">
+    <div class="brand"><img class="logo" src="../icon.png" alt=""><div><b data-noi18n>Iris</b><small>Silah ya da bıçak seç, çizmeye başla</small></div></div>
+    <input id="gunSearch" type="search" placeholder="Silah ara… (ör. AK, AWP, Glock)">
+    <button id="homeNewImage" class="btn accent">＋ Yeni boş resim</button>
+    <button id="homeOpen" class="btn">Aç… (proje / resim)</button>
+    <select id="homeLang" data-noi18n title="Dil / Language"></select>
+  </div>
+  <div id="recent"></div>
+  <div id="gunGrid"></div>
+</section>
+
+<!-- editor -->
+<section id="editor" hidden>
+  <div id="optionsBar"></div>
+  <div id="toolbar"></div>
+  <div id="center">
+    <div id="docTabs">
+      <button class="side-tab" data-side="L">Sol yüz <small>(namlu solda)</small></button>
+      <button class="side-tab" data-side="R">Sağ yüz <small>(namlu sağda)</small></button>
+      <span id="docName"></span>
+      <div class="tab-tools">
+        <label class="chk" title="Şablon çizgileri (Ctrl+H)"><input type="checkbox" id="vLines" checked> Çizgiler</label>
+        <label class="chk" title="Silahın biçimini gösteren gölge"><input type="checkbox" id="vShade"> Gölge</label>
+        <label class="chk" title="Her parçayı ayrı renkte göster"><input type="checkbox" id="vParts"> Parçalar</label>
+        <label class="chk" title="Silahın dışında kalan alanı soluklaştır"><input type="checkbox" id="vDim" checked> Dışı soluk</label>
+        <button id="btn3d" class="btn small accent" title="Canlı 3D önizleme (F3)">3D Önizleme</button>
+      </div>
+    </div>
+    <div id="stage"><canvas id="view"></canvas><canvas id="viewOver"></canvas><div id="dropHint">Fotoğrafı buraya bırak → yeni katman</div></div>
+    <div id="status"><span id="stZoom">100%</span><span id="stPos"></span><span id="stDoc"></span><span id="stTip"></span><span id="stUpdate" hidden></span></div>
+    <div id="preview3d" hidden>
+      <div class="p3-head"><b>3D Önizleme</b><span class="p3-hint">sol tık: döndür · sağ tık: kaydır · tekerlek: yakınlaş</span>
+        <select id="p3env" title="Işık"><option value="studio">Stüdyo</option><option value="dark">Karanlık</option><option value="warm">Sıcak</option></select>
+        <button id="p3paint" class="btn small" title="Modelin üstüne doğrudan boya (sağ tık: döndür)">🖌 Boya</button><button id="p3render" class="btn small" title="Yüksek çözünürlüklü görsel kaydet">📷 Render</button><button id="p3video" class="btn small" title="Silahın etrafında dönen video">🎞 Video</button><button id="p3fps" class="btn small" title="Oyuncu gözünden">FPS</button><button id="p3reset" class="btn small">Sıfırla</button><button id="p3close" class="btn small">✕</button></div>
+      <div id="p3canvasWrap"></div><div class="p3-resize"></div>
+    </div>
+  </div>
+  <aside id="panels">
+    <div class="panel" id="pColor"><div class="ph">Renk</div><div class="pb"></div></div>
+    <div class="panel" id="pBrushes"><div class="ph tabs"><button data-t="brush" class="on">Fırçalar</button><button data-t="pattern">Desenler</button><button data-t="swatch">Örnekler</button><button data-t="history">Geçmiş</button></div><div class="pb"></div></div>
+    <div class="panel grow" id="pLayers"><div class="ph">Katmanlar</div><div class="pb"></div></div>
+  </aside>
+</section>
+
+<div id="modalRoot"></div>
+<div id="toast"></div>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

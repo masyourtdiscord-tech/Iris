@@ -1,0 +1,18 @@
+{
+  "id": "knife_canis",
+  "file": "weapon_knife_canis.obj",
+  "name": "Survival Knife",
+  "category": "Bıçak",
+  "W": 3072,
+  "H": 532,
+  "z": [
+    6.946,
+    -6.946
+  ],
+  "y": [
+    -1.202,
+    1.202
+  ],
+  "parts": 1,
+  "convention": "x: z from z[0] (muzzle, left on L) to z[1]; y: y from y[1] (top) to y[0]; L = seen from +X, R = seen from -X (muzzle right)"
+}

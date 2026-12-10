@@ -1,0 +1,18 @@
+{
+  "id": "taser",
+  "file": "weapon_pist_taser.obj",
+  "name": "Zeus x27",
+  "category": "Tabanca",
+  "W": 3072,
+  "H": 2250,
+  "z": [
+    7.25,
+    -1.35
+  ],
+  "y": [
+    -2.696,
+    3.602
+  ],
+  "parts": 1,
+  "convention": "x: z from z[0] (muzzle, left on L) to z[1]; y: y from y[1] (top) to y[0]; L = seen from +X, R = seen from -X (muzzle right)"
+}

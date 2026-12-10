@@ -1,0 +1,18 @@
+{
+  "id": "knife_talon",
+  "file": "weapon_knife_talon.obj",
+  "name": "Talon Knife",
+  "category": "Bıçak",
+  "W": 3072,
+  "H": 2412,
+  "z": [
+    4.847,
+    -4.847
+  ],
+  "y": [
+    -3.805,
+    3.805
+  ],
+  "parts": 17,
+  "convention": "x: z from z[0] (muzzle, left on L) to z[1]; y: y from y[1] (top) to y[0]; L = seen from +X, R = seen from -X (muzzle right)"
+}

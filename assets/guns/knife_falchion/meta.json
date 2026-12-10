@@ -1,0 +1,18 @@
+{
+  "id": "knife_falchion",
+  "file": "weapon_knife_falchion.obj",
+  "name": "Falchion Knife",
+  "category": "Bıçak",
+  "W": 3072,
+  "H": 614,
+  "z": [
+    6.91,
+    -6.91
+  ],
+  "y": [
+    -1.383,
+    1.383
+  ],
+  "parts": 31,
+  "convention": "x: z from z[0] (muzzle, left on L) to z[1]; y: y from y[1] (top) to y[0]; L = seen from +X, R = seen from -X (muzzle right)"
+}

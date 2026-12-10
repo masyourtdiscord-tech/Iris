@@ -1,0 +1,18 @@
+{
+  "id": "elite",
+  "file": "weapon_pist_elite.obj",
+  "name": "Dual Berettas",
+  "category": "Tabanca",
+  "W": 3072,
+  "H": 1980,
+  "z": [
+    8.671,
+    -1.802
+  ],
+  "y": [
+    -1.998,
+    4.749
+  ],
+  "parts": 20,
+  "convention": "x: z from z[0] (muzzle, left on L) to z[1]; y: y from y[1] (top) to y[0]; L = seen from +X, R = seen from -X (muzzle right)"
+}

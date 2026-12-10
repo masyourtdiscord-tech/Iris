@@ -1,0 +1,18 @@
+{
+  "id": "knife_css",
+  "file": "weapon_knife_css.obj",
+  "name": "Classic Knife",
+  "category": "Bıçak",
+  "W": 3072,
+  "H": 524,
+  "z": [
+    7.772,
+    -7.772
+  ],
+  "y": [
+    -1.327,
+    1.327
+  ],
+  "parts": 2,
+  "convention": "x: z from z[0] (muzzle, left on L) to z[1]; y: y from y[1] (top) to y[0]; L = seen from +X, R = seen from -X (muzzle right)"
+}
