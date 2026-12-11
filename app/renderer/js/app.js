@@ -8,6 +8,7 @@ import { combineSel, maskFromPath, invertMask, morphMask, maskBBox, cutOut, fill
 import { View } from './view.js';
 import { drawMesh, squareToQuad, bezierPatch, gridFromQuad } from './mesh.js';
 import { buildAtlas, robloxObj, ROBLOX_README, ROBLOX_README_EN } from './roblox.js';
+import { foldWeight, foldDv } from './fold.js';
 import { setLang, tr, LANGS, currentLang } from './i18n.js';
 import { PERF, applyMode, setHistBudget, gpuInfo, gpuName, autoMode } from './perf.js';
 import { makeTools, TOOL_ORDER, tracePath, samplePath } from './tools.js';
@@ -774,7 +775,11 @@ function update3d(all) { if (!P3 || !S.doc) return; const d = S.doc; maps3d.rev 
 // ---- 3D panel: paint on the model, still render, turntable video ----
 /* like setSide: the face being left is mirrored first (a stroke across the seam onto a live-mirror face would otherwise break the link before the mirror got the source part) */
 function sideNoAsk(s) { if (!S.doc || S.doc.side === s) return; syncMirror(); S.doc.side = s; $$('.side-tab').forEach(b => b.classList.toggle('on', b.dataset.side === s)); buildLayers(S); S.view.antsKey = ''; S.view.redraw(); }
-function hitToDoc(hit) { const d = S.doc, m = d.meta, side = hit.n.x >= 0 ? 'L' : 'R', u = (m.z[0] - hit.p.z) / (m.z[0] - m.z[1]), v = (m.y[1] - hit.p.y) / (m.y[1] - m.y[0]); return { side, p: [(side === 'L' ? u : 1 - u) * d.W, v * d.H] }; }
+// a point on the model -> side page and pixel; faces that look up / down use the fold of the preview (fold.js): page by the half of the gun, v into the page
+function hitToDoc(hit) { const d = S.doc, m = d.meta, hy = m.y[1] - m.y[0], k = foldWeight(hit.n.x), top = k >= 0.5 && Math.abs(hit.n.y) >= 0.05 && hit.ax != null;
+  const side = top ? (hit.p.x >= hit.cx ? 'L' : 'R') : (hit.n.x >= 0 ? 'L' : 'R'), u = (m.z[0] - hit.p.z) / (m.z[0] - m.z[1]);
+  const v = (m.y[1] - hit.p.y) / hy + (hit.ax != null ? foldDv(hit.ax, hit.p.x, hit.cx, hit.n.y, k, hy) : 0); return { side, p: [(side === 'L' ? u : 1 - u) * d.W, v * d.H] }; }
+S.hitToDoc = hitToDoc;
 const fakeEv = (dp, e) => { const [sx, sy] = S.view.toScr(dp[0], dp[1]); return { offsetX: sx, offsetY: sy, pointerType: e.pointerType || 'mouse', pressure: e.pressure || 0.5, buttons: 1, detail: 1, shiftKey: false, altKey: false, ctrlKey: false, getCoalescedEvents: () => [] }; };
 let p3s = null, p3live = 0;
 function update3dLive() { if (!P3 || !S.doc || !S.live || performance.now() - p3live < 110) return; p3live = performance.now(); const d = S.doc, s = d.side, k = Math.min(1, PERF.max3d / d.W); if (!maps3d[s]) return;

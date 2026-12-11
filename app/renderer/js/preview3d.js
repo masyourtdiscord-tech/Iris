@@ -1,6 +1,8 @@
 // Live 3D preview with three.js. Same side projection as the Blender kits: texture x from object z, y from object y,
-// the L and R maps mixed by the object-space normal.x, top/bottom faces read a blurred (mip-biased) colour.
+// the L and R maps mixed by the object-space normal.x; top / bottom faces read the side page folded over the edge (fold.js),
+// faces that look along the barrel a blurred (mip-biased) colour.
 import { PERF } from './perf.js';
+import { halfWidths } from './fold.js';
 import * as THREE from 'three';
 // vendored from three/examples/jsm (electron-builder drops "examples" folders from node_modules)
 import { OrbitControls } from '../vendor/OrbitControls.js';
@@ -52,7 +54,8 @@ export class Preview3D {
     const dv = new DataView(buf), nv = dv.getUint32(0, true), ni = dv.getUint32(4, true); let o = 12;
     const pos = new Float32Array(buf, o, nv * 3); o += nv * 12; const nor = new Int8Array(buf, o, nv * 3); o += nv * 3; o += (4 - (nv * 3) % 4) % 4; const idx = new Uint32Array(buf.slice(o, o + ni * 4));
     const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3)); geo.setAttribute('normal', new THREE.BufferAttribute(new Int8Array(nor), 3, true)); geo.setIndex(new THREE.BufferAttribute(idx, 1));
-    geo.computeBoundingBox(); this.meta = meta;
+    geo.computeBoundingBox(); this.meta = meta; this.cx = (geo.boundingBox.min.x + geo.boundingBox.max.x) / 2;
+    geo.setAttribute('aXs', new THREE.BufferAttribute(halfWidths(pos, idx, this.cx), 1));  // half width at each vertex, for the fold
     this.mat = this.makeMaterial(meta); this.mesh = new THREE.Mesh(geo, this.mat); this.scene.add(this.mesh);
     this.box = geo.boundingBox; this.reset();
   }
@@ -60,20 +63,24 @@ export class Preview3D {
     const blank = (c) => { const t = new THREE.DataTexture(new Uint8Array(c), 1, 1); t.needsUpdate = true; return t; };
     const U = { cL: { value: blank([128, 128, 128, 255]) }, cR: { value: blank([128, 128, 128, 255]) }, mL: { value: blank([0, 140, 51, 255]) }, mR: { value: blank([0, 140, 51, 255]) },
       hL: { value: blank([128, 128, 128, 255]) }, hR: { value: blank([128, 128, 128, 255]) }, eL: { value: blank([0, 0, 0, 255]) }, eR: { value: blank([0, 0, 0, 255]) },
-      win: { value: new THREE.Vector4(meta.z[0], meta.z[1], meta.y[0], meta.y[1]) }, bumpK: { value: 2.2 }, emitK: { value: 3.0 } };
+      win: { value: new THREE.Vector4(meta.z[0], meta.z[1], meta.y[0], meta.y[1]) }, bumpK: { value: 2.2 }, emitK: { value: 3.0 }, kcx: { value: this.cx || 0 }, kFold: { value: 1 } };  // kFold 0: the old stretched top (tests compare with it)
     this.U = U;
     const m = new THREE.MeshPhysicalMaterial({ metalness: 1, roughness: 1, clearcoat: 1, clearcoatRoughness: 0.08 });
     m.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, U);
-      sh.vertexShader = 'varying vec3 vObjPos; varying vec3 vObjN;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvObjPos = position; vObjN = normal;');
-      sh.fragmentShader = `varying vec3 vObjPos; varying vec3 vObjN;
-uniform sampler2D cL, cR, mL, mR, hL, hR, eL, eR; uniform vec4 win; uniform float bumpK, emitK;
+      sh.vertexShader = 'attribute float aXs; varying vec3 vObjPos; varying vec3 vObjN; varying float vAX;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvObjPos = position; vObjN = normal; vAX = aXs;');
+      sh.fragmentShader = `varying vec3 vObjPos; varying vec3 vObjN; varying float vAX;
+uniform sampler2D cL, cR, mL, mR, hL, hR, eL, eR; uniform vec4 win; uniform float bumpK, emitK, kcx, kFold;
 vec2 kUV(vec3 p) { return vec2((win.x - p.z) / (win.x - win.y), (win.w - p.y) / (win.w - win.z)); }
 float kH(vec2 uvl, float f) { return mix(texture2D(hR, vec2(1.0 - uvl.x, uvl.y)).r, texture2D(hL, uvl).r, f); }
 vec3 kPerturb(vec3 surf_pos, vec3 surf_norm, vec2 dHdxy, float faceDir) { vec3 vSigmaX = dFdx(surf_pos); vec3 vSigmaY = dFdy(surf_pos); vec3 vN = surf_norm; vec3 R1 = cross(vSigmaY, vN); vec3 R2 = cross(vN, vSigmaX); float fDet = dot(vSigmaX, R1) * faceDir; vec3 vGrad = sign(fDet) * (dHdxy.x * R1 + dHdxy.y * R2); return normalize(abs(fDet) * surf_norm - vGrad); }
 ` + sh.fragmentShader
-        .replace('#include <map_fragment>', `vec3 kn = normalize(vObjN); vec2 uvL = kUV(vObjPos); vec2 uvR = vec2(1.0 - uvL.x, uvL.y);
-float kf = smoothstep(-0.04, 0.04, kn.x); float kTop = 1.0 - smoothstep(0.22, 0.55, abs(kn.x)); float kBias = kTop * 4.5;
+        .replace('#include <map_fragment>', `vec3 kn = normalize(vObjN); vec2 uvL = kUV(vObjPos);
+float kTop = 1.0 - smoothstep(0.22, 0.55, abs(kn.x));
+/* fold (fold.js): faces that look up / down read the band inside the edge, mirrored, and the half of the gun picks the page */
+float kUp = kFold * step(0.05, abs(kn.y));
+uvL.y += kFold * sign(kn.y) * kTop * max(0.0, vAX - abs(vObjPos.x - kcx)) / (win.w - win.z); vec2 uvR = vec2(1.0 - uvL.x, uvL.y);
+float kf = mix(smoothstep(-0.04, 0.04, kn.x), smoothstep(-0.01, 0.01, vObjPos.x - kcx), kTop * kUp); float kBias = kTop * mix(4.5, 1.2, kUp);
 vec4 kCol = mix(texture2D(cR, uvR, kBias), texture2D(cL, uvL, kBias), kf);
 vec4 kMtl = mix(texture2D(mR, uvR), texture2D(mL, uvL), kf);
 vec4 kEmi = mix(texture2D(eR, uvR), texture2D(eL, uvL), kf);
@@ -111,7 +118,11 @@ diffuseColor.rgb *= kCol.rgb;`)
   capture() { this.renderer.render(this.scene, this.camera); return this.renderer.domElement.toDataURL('image/png'); }
   // ---- painting on the model: where on the gun (object space) is under the mouse ----
   pick(clientX, clientY) { if (!this.mesh) return null; const r = this.renderer.domElement.getBoundingClientRect(); const ndc = new THREE.Vector2(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1);
-    this.ray.setFromCamera(ndc, this.camera); const hit = this.ray.intersectObject(this.mesh, false)[0]; if (!hit) return null; return { p: hit.point.clone(), n: hit.face ? hit.face.normal.clone() : new THREE.Vector3(1, 0, 0) }; }
+    this.ray.setFromCamera(ndc, this.camera); const hit = this.ray.intersectObject(this.mesh, false)[0]; if (!hit) return null;
+    /* ax: |x - cx| interpolated from the triangle's corners, for the fold of top / bottom faces (fold.js) */
+    let ax = null; if (hit.face) { const ga = this.mesh.geometry.attributes, pa = ga.position, xs = ga.aXs, f = hit.face, A = new THREE.Vector3().fromBufferAttribute(pa, f.a), B = new THREE.Vector3().fromBufferAttribute(pa, f.b), C = new THREE.Vector3().fromBufferAttribute(pa, f.c), w = new THREE.Vector3();
+      if (THREE.Triangle.getBarycoord(hit.point, A, B, C, w)) ax = w.x * xs.getX(f.a) + w.y * xs.getX(f.b) + w.z * xs.getX(f.c); }
+    return { p: hit.point.clone(), n: hit.face ? hit.face.normal.clone() : new THREE.Vector3(1, 0, 0), ax, cx: this.cx }; }
   setPaintMode(on) { this.paintMode = on; this.controls.mouseButtons = on ? { LEFT: null, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE } : { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN }; this.renderer.domElement.style.cursor = on ? 'crosshair' : ''; }
   // ---- presentation output ----
   // size, pixel ratio, background and clear colour always come back (finally), also when fn throws or its promise rejects;

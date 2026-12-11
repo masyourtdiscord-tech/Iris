@@ -1,8 +1,9 @@
 // Roblox export: one texture atlas (left face on top, right face below, <= 1024 px, Roblox's texture limit) with
 // SurfaceAppearance maps, and the weapon as an OBJ whose UVs point into that atlas. Each triangle takes the face it
-// looks towards (object normal.x >= 0 -> left). Meshes are split into parts of at most 19 000 triangles (Roblox: 20 000).
+// looks towards (object normal.x >= 0 -> left); faces that look up / down are cut at the centre and folded like the preview (fold.js). Meshes are split into parts of at most 19 000 triangles (Roblox: 20 000).
 import { canvas, release } from './util.js';
 import { flattenFace, materialMap } from './doc.js';
+import { foldDv, foldWeight, halfWidths } from './fold.js';
 
 const MAX_TRIS = 19000, PAD = 8;
 
@@ -39,23 +40,28 @@ function normalFromHeight(hc, strength) {
 export function robloxObj(buf, meta, lay, lengthStuds) {
   const dv = new DataView(buf), nv = dv.getUint32(0, true), ni = dv.getUint32(4, true); let o = 12;
   const P = new Float32Array(buf, o, nv * 3); o += nv * 12; const N = new Int8Array(buf, o, nv * 3); o += nv * 3; o += (4 - (nv * 3) % 4) % 4; const I = new Uint32Array(buf.slice(o, o + ni * 4));
-  let zmin = Infinity, zmax = -Infinity, cx = 0, cy = 0, cz = 0; for (let i = 0; i < nv; i++) { const z = P[i * 3 + 2]; if (z < zmin) zmin = z; if (z > zmax) zmax = z; cx += P[i * 3]; cy += P[i * 3 + 1]; cz += z; } cx /= nv; cy /= nv; cz /= nv;
-  const sc = lengthStuds / (zmax - zmin), [z0, z1] = meta.z, [y0, y1] = meta.y, f = (n) => n.toFixed(5);
-  const lines = ['# Iris — Roblox export', `# ${meta.name}: ${Math.ceil(ni / 3)} triangles, scale ${sc.toFixed(5)} (barrel length ${lengthStuds} studs)`];
-  let vi = 1, part = 0; const tris = ni / 3;
-  for (let t = 0; t < tris; t++) {
-    if (t % MAX_TRIS === 0) { part++; lines.push(`o ${meta.id}_part${part}`); }
-    const a = I[t * 3], b = I[t * 3 + 1], c = I[t * 3 + 2];
-    // the vertex normals decide the side, the same rule the 3D preview and the Blender kit use
-    const side = N[a * 3] + N[b * 3] + N[c * 3] >= 0 ? 'L' : 'R';
-    for (const k of [a, b, c]) {
-      const x = P[k * 3], y = P[k * 3 + 1], z = P[k * 3 + 2]; let u = (z0 - z) / (z0 - z1); if (side === 'R') u = 1 - u; const v = (y1 - y) / (y1 - y0);
-      const au = (Math.min(1, Math.max(0, u)) * lay.w) / lay.W, av = (lay.top[side] + Math.min(1, Math.max(0, v)) * lay.h) / lay.H;
-      lines.push(`v ${f((x - cx) * sc)} ${f((y - cy) * sc)} ${f((z - cz) * sc)}`, `vt ${f(au)} ${f(1 - av)}`, `vn ${(N[k * 3] / 127).toFixed(4)} ${(N[k * 3 + 1] / 127).toFixed(4)} ${(N[k * 3 + 2] / 127).toFixed(4)}`);
-    }
-    lines.push(`f ${vi}/${vi}/${vi} ${vi + 1}/${vi + 1}/${vi + 1} ${vi + 2}/${vi + 2}/${vi + 2}`); vi += 3;
+  let zmin = Infinity, zmax = -Infinity, xmin = Infinity, xmax = -Infinity, cx = 0, cy = 0, cz = 0; for (let i = 0; i < nv; i++) { const x = P[i * 3], z = P[i * 3 + 2]; if (z < zmin) zmin = z; if (z > zmax) zmax = z; if (x < xmin) xmin = x; if (x > xmax) xmax = x; cx += x; cy += P[i * 3 + 1]; cz += z; } cx /= nv; cy /= nv; cz /= nv;
+  const sc = lengthStuds / (zmax - zmin), [z0, z1] = meta.z, [y0, y1] = meta.y, hy = y1 - y0, f = (n) => n.toFixed(5), bcx = (xmin + xmax) / 2;
+  const body = [], XS = halfWidths(P, I, bcx);
+  let vi = 1, part = 0, tris = 0;
+  const vert = (q, side) => { let u = (z0 - q.z) / (z0 - z1); if (side === 'R') u = 1 - u; const v = (y1 - q.y) / hy + foldDv(q.ax, q.x, bcx, q.ny, q.k, hy);
+    const au = (Math.min(1, Math.max(0, u)) * lay.w) / lay.W, av = (lay.top[side] + Math.min(1, Math.max(0, v)) * lay.h) / lay.H;
+    body.push(`v ${f((q.x - cx) * sc)} ${f((q.y - cy) * sc)} ${f((q.z - cz) * sc)}`, `vt ${f(au)} ${f(1 - av)}`, `vn ${q.nx.toFixed(4)} ${q.ny.toFixed(4)} ${q.nz.toFixed(4)}`); };
+  const tri = (A, B, C, side) => { if (tris % MAX_TRIS === 0) { part++; body.push(`o ${meta.id}_part${part}`); } tris++; vert(A, side); vert(B, side); vert(C, side); body.push(`f ${vi}/${vi}/${vi} ${vi + 1}/${vi + 1}/${vi + 1} ${vi + 2}/${vi + 2}/${vi + 2}`); vi += 3; };
+  const rec = (k) => { const nx = N[k * 3] / 127, ny = N[k * 3 + 1] / 127, x = P[k * 3]; return { x, y: P[k * 3 + 1], z: P[k * 3 + 2], nx, ny, nz: N[k * 3 + 2] / 127, ax: XS[k], k: foldWeight(nx) }; };
+  const lerp = (p, q, t) => { const o = {}; for (const key in p) o[key] = p[key] + (q[key] - p[key]) * t; return o; };
+  /* the part of a polygon on one side of the plane x = bcx (s = 1: x >= bcx) */
+  const clip = (poly, s) => { const out = []; for (let i = 0; i < poly.length; i++) { const p = poly[i], q = poly[(i + 1) % poly.length], dp = (p.x - bcx) * s, dq = (q.x - bcx) * s;
+    if (dp >= 0) out.push(p); if ((dp >= 0) !== (dq >= 0)) out.push(lerp(p, q, dp / (dp - dq))); } return out; };
+  for (let t = 0, nt = ni / 3; t < nt; t++) {
+    const V = [rec(I[t * 3]), rec(I[t * 3 + 1]), rec(I[t * 3 + 2])];
+    // side faces: the vertex normals decide the side (as before); faces that look up / down are folded (fold.js): cut at the centre, each half on its own page
+    const kAvg = (V[0].k + V[1].k + V[2].k) / 3, nyAvg = (V[0].ny + V[1].ny + V[2].ny) / 3;
+    if (kAvg >= 0.5 && Math.abs(nyAvg) >= 0.05) { for (const [s, side] of [[1, 'L'], [-1, 'R']]) { const poly = clip(V, s); for (let i = 1; i + 1 < poly.length; i++) tri(poly[0], poly[i], poly[i + 1], side); } }
+    else tri(V[0], V[1], V[2], V[0].nx + V[1].nx + V[2].nx >= 0 ? 'L' : 'R');
   }
-  return { text: lines.join('\n'), parts: part, tris };
+  const lines = ['# Iris — Roblox export', `# ${meta.name}: ${tris} triangles, scale ${sc.toFixed(5)} (barrel length ${lengthStuds} studs)`];
+  return { text: lines.concat(body).join('\n'), parts: part, tris };
 }
 export const ROBLOX_README = (meta, parts, studs) => `IRIS — ROBLOX'A AKTARMA (${meta.name})
 ================================================================
