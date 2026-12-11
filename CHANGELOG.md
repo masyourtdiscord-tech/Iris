@@ -36,7 +36,13 @@ Bellek turu ve hata düzeltmeleri. Dışa aktarılan dokular 0.4.0 ile bit bit a
 
 ### Arayüz
 
-- **Paneller boyutlandırılabilir:** sağ panel sütununun sol kenarı sürüklenerek genişletilir; Fırçalar / Desenler paneli alt kenarından uzatılır. Boyutlar hatırlanır, kenara çift tıklamak varsayılana döndürür.
+- **Paneller boyutlandırılabilir:** sağ panel sütununun sol kenarı sürüklenerek genişletilir; Fırçalar / Desenler paneli alt kenarından uzatılır. Boyutlar hatırlanır, kenara çift tıklamak varsayılana döndürür. Paneller pencereye sığmazsa sütun kayar, böylece uzatma küçük ekranda da işe yarar.
+- **Paneller serbest:** Renk, Fırçalar / Desenler ve Katmanlar panelleri başlığından sürüklenerek yerinden ayrılır ve yüzen pencere olur.
+  - Yüzen panel başlığından taşınır, sağ alt köşesinden boyutlandırılır.
+  - Sağ sütuna geri bırakılınca bırakıldığı yere yerleşir; panellerin sırası böyle değiştirilir.
+  - Başlıktaki ▾ paneli daraltır, ⧉ ayırır ya da yerleştirir.
+  - Başlığa sağ tıklayınca **Panel düzenini sıfırla** var.
+  - Bütün paneller ayrılınca sütun kalkar, tuval tam genişliğe yayılır. Düzen hatırlanır.
 - **Pencereler boyutlandırılabilir:** her pencere sağ alt köşesinden büyütülüp küçültülebilir.
 - **Fırça ve desen gizleme:** her fırçanın ve desenin (hazır olanlar dahil) sol üst köşesinde gizle düğmesi var. Gizlenenler panelden kalkar, silinmez; **Gizlenenleri göster** düğmesiyle geri gelir. Seçim hatırlanır.
 

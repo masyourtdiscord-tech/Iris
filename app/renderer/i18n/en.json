@@ -964,5 +964,11 @@
  "Gizle": "Hide",
  "Göster": "Show",
  "Gizlenenleri göster ({0})": "Show hidden ({0})",
- "Gizlenenleri sakla": "Hide hidden ones again"
+ "Gizlenenleri sakla": "Hide hidden ones again",
+ "Daralt / genişlet": "Collapse / expand",
+ "Panel düzenini sıfırla": "Reset panel layout",
+ "Paneli ayır (yüzen pencere)": "Detach panel (floating window)",
+ "Paneli ayır / yerleştir": "Detach / dock panel",
+ "Paneli sağ sütuna yerleştir": "Dock panel in the right column",
+ "Sürükle: paneli taşı (sağ sütuna bırakınca yerleşir) · sağ tık: panel menüsü": "Drag: move the panel (drop it on the right column to dock it) · right-click: panel menu"
 }

@@ -11,6 +11,7 @@ import { buildAtlas, robloxObj, ROBLOX_README, ROBLOX_README_EN } from './roblox
 import { setLang, tr, LANGS, currentLang } from './i18n.js';
 import { PERF, applyMode, setHistBudget, gpuInfo, gpuName, autoMode } from './perf.js';
 import { makeTools, TOOL_ORDER, tracePath, samplePath } from './tools.js';
+import { setupPanels } from './panels.js';
 import { buildToolbar, buildOptions, buildColor, refreshColor, buildBrushPanel, buildLayers, buildHistory, contextMenu } from './ui.js';
 import { runAdjust, layerStyleDialog, materialDialog, brushSettingsDialog, fillDialog, helpDialog } from './adjust.js';
 
@@ -1101,8 +1102,9 @@ S.newDoc = newDoc; S.setDoc = setDoc; S.setSide = setSide; S.exportTo = (dir) =>
 // ---------- start ----------
 (async () => {
   await loadSettings(); applyUi(); addEventListener('resize', applyUi);
-  { const sx = h('div', { class: 'split-x', title: 'Sürükle: panel genişliği · çift tık: varsayılan' }); $('#panels').prepend(sx); splitter(sx, 'x', 'panelW');
+  { const sx = h('div', { class: 'split-x', title: 'Sürükle: panel genişliği · çift tık: varsayılan' }); $('#editor').append(sx); splitter(sx, 'x', 'panelW');
     const sy = h('div', { class: 'split-y', title: 'Sürükle: panel yüksekliği · çift tık: varsayılan' }); $('#pBrushes').append(sy); splitter(sy, 'y', 'brushH'); }
+  setupPanels(S, saveSettings);
   await initPerf(); document.body.dataset.theme = S.theme || 'medium'; S.view.themeChanged();
   S.brushes = [...defaultBrushes(), ...(SELFTEST ? [] : await loadUserBrushes())]; S.patterns = [...defaultPatterns(), ...(SELFTEST ? [] : await loadUserPatterns())]; /* tests never see the user's own brushes */ S.pattern = S.patterns[0];
   buildToolbar(S); buildOptions(S); buildColor(S); buildBrushPanel(S); buildHistory(S); setCursorForTool();

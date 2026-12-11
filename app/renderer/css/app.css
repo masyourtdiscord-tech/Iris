@@ -44,7 +44,8 @@ input[type=range] { accent-color: var(--acc); }
 #editor { position: fixed; inset: 0; display: grid; grid-template-columns: 42px 1fr var(--panelW, 300px); grid-template-rows: 36px 1fr; }
 /* splitters the user drags (side panel width, brushes / patterns height); double-click resets */
 #panels { position: relative; }
-.split-x { position: absolute; left: -3px; top: 0; bottom: 0; width: 6px; cursor: ew-resize; z-index: 5; }
+.split-x { position: absolute; right: calc(var(--panelW, 300px) - 3px); top: 36px; bottom: 0; width: 6px; cursor: ew-resize; z-index: 25; }
+#editor.nodock .split-x { display: none; }
 .split-y { height: 6px; margin-top: -3px; cursor: ns-resize; flex: none; position: relative; z-index: 5; }
 .split-x:hover, .split-x.on, .split-y:hover, .split-y.on { background: var(--acc2); opacity: .7; }
 #optionsBar { grid-column: 1 / 4; display: flex; align-items: center; gap: 12px; padding: 0 10px; background: var(--bg1); border-bottom: 1px solid var(--line); white-space: nowrap; overflow-x: auto; scrollbar-width: none; }
@@ -109,6 +110,23 @@ input[type=range] { accent-color: var(--acc); }
 /* short windows (700 px): the brushes panel gives up height before the layer list is pushed out of the window
    (#pLayers has flex-basis 0, so a long layer list never makes the brushes panel shrink) */
 #pBrushes { flex: 0 1 auto; } #pBrushes .pb { min-height: 90px; }
+/* the docked column scrolls when the panels are taller than the window, so a panel dragged taller really gets taller */
+#panels { overflow-y: auto; overflow-x: hidden; } #pBrushes { flex: none; } #pLayers { min-height: 160px; }
+#editor.nodock { grid-template-columns: 42px 1fr 0; } #editor.nodock #panels { border: 0; }
+.panel.fill { flex: 1 1 auto; }
+/* panel header tools (collapse, float / dock) and collapsed panels */
+.ph { position: relative; cursor: grab; user-select: none; } .ph.tabs { padding-right: 52px; }
+.ptools { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); display: flex; gap: 2px; }
+.ptools button { background: none; border: 0; color: var(--dim); cursor: pointer; font-size: 12px; line-height: 1; padding: 2px 4px; border-radius: 3px; }
+.ptools button:hover { background: var(--bg3, rgba(255,255,255,.1)); color: var(--txt); }
+.panel.collapsed > .pb, .panel.collapsed > .split-y { display: none; } .panel.collapsed { flex: none !important; min-height: 0 !important; } .panel.collapsed .pt-col { transform: rotate(-90deg); }
+/* floating panels: moved by the header, resized from the corner */
+.panel.float { position: fixed; z-index: 40; background: var(--bg2); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 12px 40px rgba(0,0,0,.55); overflow: hidden; resize: both; min-width: 220px; min-height: 0; }
+.panel.float > .ph { border-radius: 8px 8px 0 0; }
+.panel.float > .pb { flex: 1 1 auto; height: auto; min-height: 0; }
+.panel.float.collapsed { resize: none; height: auto !important; }
+.panel.dragging { opacity: .85; cursor: grabbing; }
+#panels.drop { box-shadow: inset 0 0 0 2px var(--acc); }
 /* the grid takes what the buttons leave: longer button texts (German) wrap onto a second row instead of being cut off */
 #pBrushes .pb { display: flex; flex-direction: column; }
 #pBrushes .bgrid { max-height: none; flex: 1 1 0; min-height: 72px; grid-auto-rows: max-content; align-content: start; overflow-y: auto; }

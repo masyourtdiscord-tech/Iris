@@ -964,5 +964,11 @@
  "Gizle": "Скрыть",
  "Göster": "Показать",
  "Gizlenenleri göster ({0})": "Показать скрытые ({0})",
- "Gizlenenleri sakla": "Снова скрыть скрытые"
+ "Gizlenenleri sakla": "Снова скрыть скрытые",
+ "Daralt / genişlet": "Свернуть / развернуть",
+ "Panel düzenini sıfırla": "Сбросить расположение панелей",
+ "Paneli ayır (yüzen pencere)": "Открепить панель (плавающее окно)",
+ "Paneli ayır / yerleştir": "Открепить / закрепить панель",
+ "Paneli sağ sütuna yerleştir": "Закрепить панель в правой колонке",
+ "Sürükle: paneli taşı (sağ sütuna bırakınca yerleşir) · sağ tık: panel menüsü": "Перетащите: переместить панель (отпустите на правой колонке, чтобы закрепить) · правый щелчок: меню панели"
 }

@@ -964,5 +964,11 @@
  "Gizle": "Ausblenden",
  "Göster": "Einblenden",
  "Gizlenenleri göster ({0})": "Ausgeblendete zeigen ({0})",
- "Gizlenenleri sakla": "Ausgeblendete wieder verbergen"
+ "Gizlenenleri sakla": "Ausgeblendete wieder verbergen",
+ "Daralt / genişlet": "Einklappen / ausklappen",
+ "Panel düzenini sıfırla": "Bedienfeld-Anordnung zurücksetzen",
+ "Paneli ayır (yüzen pencere)": "Bedienfeld lösen (schwebendes Fenster)",
+ "Paneli ayır / yerleştir": "Bedienfeld lösen / andocken",
+ "Paneli sağ sütuna yerleştir": "Bedienfeld in der rechten Spalte andocken",
+ "Sürükle: paneli taşı (sağ sütuna bırakınca yerleşir) · sağ tık: panel menüsü": "Ziehen: Bedienfeld verschieben (auf der rechten Spalte ablegen zum Andocken) · Rechtsklick: Bedienfeldmenü"
 }
