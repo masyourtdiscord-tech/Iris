@@ -1018,5 +1018,8 @@
  "Sol yüzün kenarı": "Left side edge",
  "Yüzler canlı aynalı: dikiş zaten eşit.": "The sides are live-mirrored: the seam already matches.",
  "İki yüzün ortası": "Average of both sides",
- "Şerit genişliği (px)": "Band width (px)"
+ "Şerit genişliği (px)": "Band width (px)",
+ "Alt parça": "Lower part",
+ "Tek parça gelen gövdeyi de böl (namlu, el kundağı, gövde, kabza, dipçik)": "Also cut a one-piece body (barrel, handguard, receiver, grip, stock)",
+ "Tek parça gelen gövdeyi de böl (sürgü, gövde, kabza)": "Also cut a one-piece body (slide, frame, grip)"
 }

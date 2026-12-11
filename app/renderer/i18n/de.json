@@ -1018,5 +1018,8 @@
  "Sol yüzün kenarı": "Rand der linken Seite",
  "Yüzler canlı aynalı: dikiş zaten eşit.": "Die Seiten sind live gespiegelt: die Naht passt bereits.",
  "İki yüzün ortası": "Mittel beider Seiten",
- "Şerit genişliği (px)": "Streifenbreite (px)"
+ "Şerit genişliği (px)": "Streifenbreite (px)",
+ "Alt parça": "Unterteil",
+ "Tek parça gelen gövdeyi de böl (namlu, el kundağı, gövde, kabza, dipçik)": "Auch einen einteiligen Körper teilen (Lauf, Handschutz, Gehäuse, Griff, Schaft)",
+ "Tek parça gelen gövdeyi de böl (sürgü, gövde, kabza)": "Auch einen einteiligen Körper teilen (Schlitten, Rahmen, Griff)"
 }
