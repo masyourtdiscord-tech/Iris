@@ -105,11 +105,15 @@ input[type=range] { accent-color: var(--acc); }
 .pb { padding: 8px; overflow: auto; min-height: 0; }
 #pLayers { min-height: 240px; flex-basis: 0; }
 #pLayers .pb { flex: 1; display: flex; flex-direction: column; padding: 0; }
-#pBrushes .pb { height: var(--brushH, 172px); }
+#pBrushes .pb { height: var(--brushH, 262px); }
 /* short windows (700 px): the brushes panel gives up height before the layer list is pushed out of the window
    (#pLayers has flex-basis 0, so a long layer list never makes the brushes panel shrink) */
 #pBrushes { flex: 0 1 auto; } #pBrushes .pb { min-height: 90px; }
-#pBrushes .bgrid { max-height: calc(var(--brushH, 172px) - 54px); }
+/* the grid takes what the buttons leave: longer button texts (German) wrap onto a second row instead of being cut off */
+#pBrushes .pb { display: flex; flex-direction: column; }
+#pBrushes .bgrid { max-height: none; flex: 1 1 0; min-height: 72px; grid-auto-rows: max-content; align-content: start; overflow-y: auto; }
+#pBrushes .bactions { flex: none; }
+#pBrushes .swgrid { flex: 1 1 auto; min-height: 0; overflow: auto; align-content: start; }
 #pColor .pb { padding: 6px 8px; }
 
 /* color */
@@ -172,6 +176,9 @@ input[type=range] { accent-color: var(--acc); }
 /* 3D preview */
 #preview3d { position: absolute; right: 14px; bottom: 34px; width: 520px; height: 330px; background: var(--bg1); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 10px 40px rgba(0,0,0,.6); display: flex; flex-direction: column; overflow: hidden; z-index: 20; }
 .p3-head { display: flex; align-items: center; gap: 8px; padding: 5px 8px; background: var(--bg1); cursor: move; }
+/* longer labels (German) wrap the bar onto a second row instead of breaking the title or stacking icons over button text */
+.p3-head { flex-wrap: wrap; row-gap: 4px; } .p3-head b, .p3-head .btn, .p3-head select { white-space: nowrap; flex: none; }
+.p3-head .p3-hint { flex: 1 1 120px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .p3-hint { color: var(--dim); font-size: 11px; margin-right: auto; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; min-width: 0; }
 #p3paint.on { background: var(--acc2); color: #fff; }
 #p3canvasWrap { flex: 1; position: relative; } #p3canvasWrap canvas { position: absolute; inset: 0; width: 100% !important; height: 100% !important; }

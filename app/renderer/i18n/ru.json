@@ -685,7 +685,7 @@
  "Silahın biçimini gösteren gölge": "Тень, показывающая форму оружия",
  "Silahın dışında kalan alanı soluklaştır": "Приглушить область вне оружия",
  "Silahın etrafında dönen video": "Видео с вращением вокруг оружия",
- "Silahın modeli, 1024 px dokuya göre UV’lenmiş olarak ve SurfaceAppearance haritalarıyla (renk, metallik, pürüzlülük, normal) çıkar. Klasörde Türkçe kurulum notu da olur.": "Модель оружия экспортируется с UV-развёрткой под текстуру 1024 px и картами SurfaceAppearance (цвет, металличность, шероховатость, нормали). В папке также будет инструкция по настройке на турецком языке.",
+ "Silahın modeli, 1024 px dokuya göre UV’lenmiş olarak ve SurfaceAppearance haritalarıyla (renk, metallik, pürüzlülük, normal) çıkar. Klasörde Türkçe kurulum notu da olur.": "Модель оружия экспортируется с UV-развёрткой под текстуру 1024 px вместе с картами SurfaceAppearance (цвет, металличность, шероховатость, нормали). В папке также будет инструкция по установке (ROBLOX_SETUP.txt).",
  "Silgi": "Ластик",
  "Silmek için önce seçim yap (ya da katmanı sil).": "Чтобы удалить, сначала сделайте выделение (или удалите слой).",
  "Simetri": "Симметрия",

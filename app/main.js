@@ -122,7 +122,9 @@ function createWindow() {
     icon: path.join(__dirname, 'icon.png'), show: false,
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: false, backgroundThrottling: false },
   });
-  win.loadFile(path.join(__dirname, 'renderer', 'index.html'), { query: SELFTEST ? { selftest: ST_MODE } : {} });
+  /* --testlang=de: the language a focused test (i18ntest, usertest) switches to */
+  const TL = (process.argv.find(a => a.startsWith('--testlang=')) || '').slice(11);
+  win.loadFile(path.join(__dirname, 'renderer', 'index.html'), { query: SELFTEST ? { selftest: ST_MODE, ...(TL ? { testlang: TL } : {}) } : {} });
   win.once('ready-to-show', () => { if (SELFTEST) win.showInactive(); else { win.maximize(); win.show(); } });
   // a self test drives the page with synthetic events; a real click landing on its window closed a test dialog once, so real mouse input is ignored
   if (SELFTEST) win.setIgnoreMouseEvents(true);
@@ -151,9 +153,9 @@ ipcMain.handle('guns:model', (_e, id) => { const b = zlib.gunzipSync(fs.readFile
 // native dialogs get their texts translated with the interface dictionary
 const L = (s) => (typeof s === 'string' && LABELS[s]) || s;
 const trOpts = (o0) => { const o = o0 || {}; return { ...o, title: L(o.title), message: L(o.message), detail: L(o.detail), buttons: o.buttons && o.buttons.map(L), filters: o.filters && o.filters.map(f => ({ ...f, name: L(f.name) })) }; };
-/* the language check (--selftest=i18ntest) opens every command: native dialogs are not shown there, their translated texts are logged and the dialog counts as cancelled */
+/* the language check and the user walk-through (--selftest=i18ntest / usertest) open every command: native dialogs are not shown there, their translated texts are logged and the dialog counts as cancelled */
 const NODLG = (kind, o, cancel) => { console.log('[i18n-dlg] ' + kind + ' ' + JSON.stringify({ title: o.title, message: o.message, detail: o.detail, buttons: o.buttons, filters: o.filters && o.filters.map(f => f.name) })); return cancel; };
-const DLG_OFF = ST_MODE === 'i18ntest';
+const DLG_OFF = ST_MODE === 'i18ntest' || ST_MODE === 'usertest';
 ipcMain.handle('dlg:open', async (_e, opts) => { if (DLG_OFF) return NODLG('open', trOpts(opts), null); const r = await dialog.showOpenDialog(win, trOpts(opts)); return r.canceled ? null : r.filePaths; });
 ipcMain.handle('dlg:save', async (_e, opts) => { if (DLG_OFF) return NODLG('save', trOpts(opts), null); const r = await dialog.showSaveDialog(win, trOpts(opts)); return r.canceled ? null : r.filePath; });
 ipcMain.handle('dlg:dir', async (_e, opts) => { if (DLG_OFF) return NODLG('dir', trOpts(opts), null); const r = await dialog.showOpenDialog(win, { ...trOpts(opts), properties: ['openDirectory', 'createDirectory'] }); return r.canceled ? null : r.filePaths[0]; });

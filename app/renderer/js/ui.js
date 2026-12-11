@@ -10,7 +10,10 @@ export function contextMenu(x, y, items) {
   closeMenu(); const m = h('div', { id: 'ctxMenu', style: `position:fixed;left:${x}px;top:${y}px;z-index:70;background:var(--bg2);color:var(--txt);border:1px solid var(--line);border-radius:6px;padding:4px 0;min-width:200px;box-shadow:0 8px 24px rgba(0,0,0,.4)` });
   for (const it of items) { if (it === '-') { m.append(h('div', { style: 'height:1px;background:var(--line);margin:4px 0' })); continue; }
     m.append(h('div', { style: 'padding:6px 14px;cursor:pointer;' + (it.disabled ? 'opacity:.4' : ''), onmouseenter: (e) => { e.target.style.background = 'var(--acc2)'; e.target.style.color = '#fff'; }, onmouseleave: (e) => { e.target.style.background = ''; e.target.style.color = ''; }, onclick: () => { closeMenu(); !it.disabled && it.fn(); } }, it.label)); }
-  document.body.append(m); const r = m.getBoundingClientRect(); if (r.bottom > innerHeight) m.style.top = Math.max(0, innerHeight - r.height - 4) + 'px'; if (r.right > innerWidth) m.style.left = (innerWidth - r.width - 4) + 'px';
+  m.style.maxHeight = 'calc(100vh - 8px)'; m.style.overflowY = 'auto';
+  /* kept inside the window; measured again on the next frame, because the translation (longer German text) can make the menu taller after it is shown */
+  const fit = () => { if (!m.isConnected) return; const r = m.getBoundingClientRect(); if (r.bottom > innerHeight - 4) m.style.top = Math.max(4, innerHeight - r.height - 4) + 'px'; if (r.right > innerWidth - 4) m.style.left = Math.max(4, innerWidth - r.width - 4) + 'px'; };
+  document.body.append(m); fit(); requestAnimationFrame(fit);
   setTimeout(() => document.addEventListener('mousedown', outside, true)); document.addEventListener('keydown', menuKey, true);
 }
 function outside(e) { if (!e.target.closest('#ctxMenu')) closeMenu(); }

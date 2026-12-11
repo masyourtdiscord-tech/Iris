@@ -78,3 +78,25 @@ Roblox Studio'da:
 
 Not: Dokular Roblox'un sınırı olan 1024 px'e sığdırıldı (sol yüz üstte, sağ yüz altta).
 `;
+/* the same guide in English, written when the interface is not Turkish */
+export const ROBLOX_README_EN = (meta, parts, studs) => `IRIS — IMPORTING INTO ROBLOX (${meta.name})
+================================================================
+
+In this folder:
+  ${meta.id}_roblox.obj        weapon model (${parts} parts, barrel length ${studs} studs), UVs laid out for the textures below
+  ${meta.id}_ColorMap.png      colour
+  ${meta.id}_MetalnessMap.png  metalness (white = metal)
+  ${meta.id}_RoughnessMap.png  roughness (white = matte)
+  ${meta.id}_NormalMap.png     relief (normal map)
+
+In Roblox Studio:
+  1) Home / Avatar tab → "Import 3D" → choose ${meta.id}_roblox.obj → Import.
+     (Roblox accepts at most 20 000 triangles per mesh, so the model arrives as ${parts} MeshParts, all inside one Model.)
+  2) Upload the images: View → Asset Manager → Bulk Import → choose the four PNGs.
+  3) Add a SurfaceAppearance inside every MeshPart (right-click the MeshPart → Insert Object → SurfaceAppearance) and
+     set its ColorMap / MetalnessMap / RoughnessMap / NormalMap to the images you uploaded.
+     If colour alone is enough: setting the MeshPart's TextureID to the ColorMap is all you need.
+  4) Select the parts and group them with Ctrl+G; weld them together with WeldConstraint if you like.
+
+Note: the textures were fitted into Roblox's 1024 px limit (left side on top, right side below).
+`;

@@ -5,8 +5,9 @@
 // The texts here are for developers (log), never shown in the interface.
 export async function run(S) {
   const api = window.api, log = (...a) => api.log('[i18n]', ...a), wait = (ms) => new Promise(r => setTimeout(r, ms));
-  const TR_CHARS = /[çğıöşüÇĞİÖŞÜ]/;
-  const TR_WORDS = /\b(ve|ile|için|bir|seç|yeni|katman|kaydet|aç|sil|tamam|iptal|kapalı|açık|yok|desen|fırça|renk|boyut|opaklık|parça|yüz|sol|sağ|silah|bıçak|kopya|aynalı|kesilen|ayarlama|görüntü|seçim|maske|grup|dolgu|kontur|gölge|ışıma)\b/i;
+  /* letters only Turkish has (ö and ü are German too); the word list catches Turkish written without them */
+  const TR_CHARS = /[çğışÇĞİŞ]/;
+  const TR_WORDS = /\b(ve|ile|için|bir|seç|yeni|katman|kaydet|aç|sil|tamam|iptal|kapalı|açık|yok|desen|fırça|renk|boyut|opaklık|parça|yüz|sol|sağ|silah|bıçak|kopya|aynalı|kesilen|ayarlama|görüntü|seçim|grup|dolgu|gölge|ışıma)\b/i;   /* not "maske" / "kontur": German uses the same words */
   const found = new Map(), seen = new Set(); let where = 'start';
   const isTr = (s) => { const t = s.replace(/\s+/g, ' ').trim(); return t.length > 1 && (TR_CHARS.test(t) || TR_WORDS.test(t)); };
   const note = (s, kind) => { const t = s.replace(/\s+/g, ' ').trim(); const key = t + '|' + kind; if (seen.has(key)) return; seen.add(key); if (!found.has(where)) found.set(where, []); found.get(where).push(kind + ': ' + t); log('FOUND', where, '::', kind + ':', t); };
@@ -26,8 +27,8 @@ export async function run(S) {
   const ensureDoc = async () => { if (!S.doc) { await S.newDoc('knife_karambit'); await wait(300); } };
   const timeout = (p, ms) => Promise.race([Promise.resolve(p).catch(e => log('cmd error', where, e && e.message)), wait(ms)]);
   try {
-    /* English, the way the user switches it (home screen selector) */
-    const sel = document.getElementById('homeLang'); sel.value = 'en'; sel.dispatchEvent(new Event('change')); await wait(800);
+    /* the test language (--testlang=de, default English), the way the user switches it (home screen selector) */
+    const LANG = new URLSearchParams(location.search).get('testlang') || 'en'; log('language', LANG); const sel = document.getElementById('homeLang'); sel.value = LANG; sel.dispatchEvent(new Event('change')); await wait(800);
     where = 'home'; scan(); toastText();
     /* a knife document: its part names are among the generated layer names */
     where = 'document'; await S.newDoc('knife_karambit'); await wait(500); scan();

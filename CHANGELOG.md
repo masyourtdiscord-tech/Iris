@@ -49,7 +49,14 @@ Bellek turu ve hata düzeltmeleri. Dışa aktarılan dokular 0.4.0 ile bit bit a
   - araç ve renk örneği ipuçları ("sağ tık: diğer araçlar");
   - menüdeki ikinci "Yinele";
   - kaydetme penceresindeki dosya türü (artık "Iris project").
-- `--selftest=i18ntest`: arayüzü İngilizceye çevirip bütün menü komutlarını, araçları, panelleri ve pencereleri açar, Türkçe kalan metni listeler. Bu sürümde sonuç: 0.
+- `--selftest=i18ntest`: arayüzü İngilizceye çevirip bütün menü komutlarını, araçları, panelleri ve pencereleri açar, Türkçe kalan metni listeler. `--testlang=de` ya da `ru` ile öbür dillerde de çalışır. Bu sürümde üç dilde de sonuç: 0.
+- `--selftest=usertest --testlang=de`: kullanıcı turu. Ana ekrandan başlayıp 51 adımda gerçek işleri yapar (şablon açma, kova, desenli fırça, seçim, metin, katman stili, malzeme, filtreler, dönüştürme, ayna, 3D, panel boyutlandırma, gizleme, dışa aktarma, kaydedip yeniden açma, yardım) ve her adımda ekran görüntüsü alır.
+- Kullanıcı turunda bulunup düzeltilenler:
+  - Yeni boş resim penceresinde ad kutusu "Adsız" diyordu; artık seçili dilde ("Unbenannt", "Untitled").
+  - Sağ tık menüsü uzun (Almanca) metinlerle ekranın altından taşıyordu.
+  - 3D önizlemenin başlık çubuğu Almancada sıkışıyordu.
+  - Fırçalar panelinin alt düğmeleri uzun metinlerle kesiliyordu; panel varsayılan olarak biraz daha yüksek.
+  - Roblox dışa aktarımının kurulum rehberi yalnızca Türkçeydi; artık Türkçe dışındaki dillerde İngilizce (`ROBLOX_SETUP.txt`).
 
 ### Düzeltmeler
 

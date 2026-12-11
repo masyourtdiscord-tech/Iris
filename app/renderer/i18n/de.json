@@ -685,7 +685,7 @@
  "Silahın biçimini gösteren gölge": "Ein Schatten, der die Form der Waffe zeigt",
  "Silahın dışında kalan alanı soluklaştır": "Den Bereich außerhalb der Waffe abblenden",
  "Silahın etrafında dönen video": "Ein Video, das um die Waffe kreist",
- "Silahın modeli, 1024 px dokuya göre UV’lenmiş olarak ve SurfaceAppearance haritalarıyla (renk, metallik, pürüzlülük, normal) çıkar. Klasörde Türkçe kurulum notu da olur.": "Das Waffenmodell wird mit UV-Mapping für eine 1024-px-Textur und den SurfaceAppearance-Maps (Farbe, Metallisch, Rauheit, Normal) exportiert. Im Ordner liegt außerdem eine Einrichtungsanleitung auf Türkisch.",
+ "Silahın modeli, 1024 px dokuya göre UV’lenmiş olarak ve SurfaceAppearance haritalarıyla (renk, metallik, pürüzlülük, normal) çıkar. Klasörde Türkçe kurulum notu da olur.": "Das Waffenmodell wird mit UV-Mapping für eine 1024-px-Textur und den SurfaceAppearance-Maps (Farbe, Metallisch, Rauheit, Normal) exportiert. Im Ordner liegt außerdem eine Einrichtungsanleitung (ROBLOX_SETUP.txt).",
  "Silgi": "Radiergummi",
  "Silmek için önce seçim yap (ya da katmanı sil).": "Zum Löschen zuerst eine Auswahl treffen (oder die Ebene löschen).",
  "Simetri": "Symmetrie",

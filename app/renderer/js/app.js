@@ -7,7 +7,7 @@ import { defaultBrushes, defaultPatterns, tipFromImage, parseABR, patternFromIma
 import { combineSel, maskFromPath, invertMask, morphMask, maskBBox, cutOut, fillThrough, rectClip, Stroke } from './paint.js';
 import { View } from './view.js';
 import { drawMesh, squareToQuad, bezierPatch, gridFromQuad } from './mesh.js';
-import { buildAtlas, robloxObj, ROBLOX_README } from './roblox.js';
+import { buildAtlas, robloxObj, ROBLOX_README, ROBLOX_README_EN } from './roblox.js';
 import { setLang, tr, LANGS, currentLang } from './i18n.js';
 import { PERF, applyMode, setHistBudget, gpuInfo, gpuName, autoMode } from './perf.js';
 import { makeTools, TOOL_ORDER, tracePath, samplePath } from './tools.js';
@@ -44,13 +44,13 @@ async function loadSettings() { if (SELFTEST) return; /* tests never depend on t
 function setTheme(t) { S.theme = t; document.body.dataset.theme = t; S.view.themeChanged(); buildColor(S); saveSettings(); }
 const settingsData = () => ({ opts: S.opts, fg: S.fg, bg: S.bg, swatches: S.swatches, recent: S.recent || [], view: S.view.opts, theme: S.theme, gradients: S.gradients.filter(g => g.user), keymap: S.keymap || null, lang: S.lang || currentLang(), perf: S.perfSetting || 'auto', perfTold: !!S.perfTold, ui: S.ui, hidden: S.hidden });
 /* panel sizes the user dragged (side panel width, brushes / patterns panel height); double-click on a splitter goes back to the default */
-const UI0 = { panelW: 300, brushH: 172 }; S.ui = { ...UI0 };
+const UI0 = { panelW: 300, brushH: 262 }; S.ui = { ...UI0 };
 /* brushes and patterns the user hid from the panels (ids); S.showHidden shows them again for this session */
 S.hidden = { brushes: [], patterns: [] }; S.showHidden = false; S.saveSettings = () => saveSettings();
 function applyUi() { const r = document.documentElement.style, w = Math.round(clamp(S.ui.panelW || UI0.panelW, 220, Math.max(240, innerWidth * 0.6))), bh = Math.round(clamp(S.ui.brushH || UI0.brushH, 90, Math.max(120, innerHeight * 0.7)));
   r.setProperty('--panelW', w + 'px'); r.setProperty('--brushH', bh + 'px'); }
 function splitter(el, axis, key) { let d = null;
-  el.onpointerdown = (e) => { e.preventDefault(); el.setPointerCapture(e.pointerId); d = { p: axis === 'x' ? e.clientX : e.clientY, v: S.ui[key] || UI0[key] }; el.classList.add('on'); };
+  el.onpointerdown = (e) => { e.preventDefault(); try { el.setPointerCapture(e.pointerId); } catch (err) { /* a pointer that is already gone: the drag still works while over the handle */ } d = { p: axis === 'x' ? e.clientX : e.clientY, v: S.ui[key] || UI0[key] }; el.classList.add('on'); };
   el.onpointermove = (e) => { if (!d) return; const dv = (axis === 'x' ? e.clientX : e.clientY) - d.p; S.ui[key] = axis === 'x' ? d.v - dv : d.v + dv; applyUi(); };
   el.onpointerup = el.onpointercancel = () => { if (!d) return; d = null; el.classList.remove('on'); applyUi(); saveSettings(); };
   el.ondblclick = () => { S.ui[key] = UI0[key]; applyUi(); saveSettings(); }; }
@@ -995,7 +995,7 @@ async function exportRoblox(dirArg, studsArg) { const d = S.doc; if (d.meta.cust
   const dir = dirArg || await api.dlg.dir({ title: 'Roblox dosyalarının kaydedileceği klasör' }); if (!dir) return; toast('Roblox için hazırlanıyor…', 15000); await new Promise(r => setTimeout(r, 30));
   const A = buildAtlas(d, size), base = dir.replace(/[\\/]+$/, '') + '\\' + d.meta.id; const obj = robloxObj(await api.guns.model(d.meta.id), d.meta, A.lay, studs);
   try { for (const [k, c] of [['ColorMap', A.col], ['MetalnessMap', A.met], ['RoughnessMap', A.rou], ['NormalMap', A.nor]]) await api.fs.write(`${base}_${k}.png`, await canvasToPngBytes(c));
-    await api.fs.writeText(base + '_roblox.obj', obj.text); await api.fs.writeText(dir.replace(/[\\/]+$/, '') + '\\ROBLOX_KURULUM.txt', ROBLOX_README(d.meta, obj.parts, studs)); }
+    await api.fs.writeText(base + '_roblox.obj', obj.text); { const tr0 = currentLang() === 'tr'; await api.fs.writeText(dir.replace(/[\\/]+$/, '') + (tr0 ? '\\ROBLOX_KURULUM.txt' : '\\ROBLOX_SETUP.txt'), (tr0 ? ROBLOX_README : ROBLOX_README_EN)(d.meta, obj.parts, studs)); } }
   catch (e) { console.error(e); toast(`Dışa aktarılamadı: ${e.message}`, 6000); return; }
   finally { release(A.col, A.met, A.rou, A.nor); releaseScratch(); }
   toast(`Roblox dosyaları hazır: ${obj.parts} parça, ${obj.tris} üçgen.`, 4000); if (!dirArg) api.shell.open(dir); return obj; }
@@ -1046,7 +1046,7 @@ function createImageDoc({ name, W, H, bgColor = '#ffffff', image = null }) {
 async function newImageDialog() {
   const presets = [['custom', 'Özel ölçü'], ['1920x1080', 'Full HD — 1920 × 1080'], ['3840x2160', '4K — 3840 × 2160'], ['2560x1440', 'QHD — 2560 × 1440'], ['1080x1080', 'Kare — 1080 × 1080'], ['2048x2048', '2048 × 2048'], ['4096x4096', '4096 × 4096'], ['1080x1920', 'Dikey (telefon) — 1080 × 1920'], ['1280x720', 'Küçük kapak — 1280 × 720'], ['2480x3508', 'A4, 300 dpi — 2480 × 3508'], ['512x512', 'Simge — 512 × 512']];
   const v = await dialog({ title: 'Yeni Boş Resim', width: 520, fields: [
-    { key: 'name', label: 'Ad', type: 'text', value: 'Adsız' }, { key: 'preset', label: 'Hazır ölçü', type: 'select', value: '1920x1080', options: presets },
+    { key: 'name', label: 'Ad', type: 'text', value: tr('Adsız') }, { key: 'preset', label: 'Hazır ölçü', type: 'select', value: '1920x1080', options: presets },
     { key: 'W', label: 'Genişlik (px)', type: 'number', value: 1920, min: 1, max: maxSide() }, { key: 'H', label: 'Yükseklik (px)', type: 'number', value: 1080, min: 1, max: maxSide() },
     { key: 'bg', label: 'Arka plan', type: 'select', value: 'white', options: [['white', 'Beyaz'], ['transparent', 'Saydam'], ['black', 'Siyah'], ['fg', 'Ön plan rengi'], ['bgc', 'Arka plan rengi']] },
     { type: 'info', label: `En fazla ${maxSide()} × ${maxSide()} px. Sonradan Görüntü → Görüntü Boyutu / Tuval Boyutu ile değiştirebilirsin.` }],
