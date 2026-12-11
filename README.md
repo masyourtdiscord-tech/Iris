@@ -1,7 +1,7 @@
 <p align="center"><img src="app/icon.png" width="128" alt="Iris logo"></p>
 
 <p align="center"><b>English</b> · <a href="README.tr.md">Türkçe</a></p>
-
+Special thanks to sapphirey for the logo
 # Iris
 
 Iris is a Photoshop-like desktop painting app for Kontra weapon and knife skins (Windows, Electron).
