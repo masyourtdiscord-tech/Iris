@@ -307,6 +307,10 @@ node tools/make-templates.mjs "C:\yol\obj_inch"
 
 Betik OBJ'leri `--` sonrasında verilen klasöre yazar; klasör verilmezse .blend dosyasının yanındaki `obj_inch` klasörünü kullanır. `index.json` birleştirilerek güncellenir; bu yüzden silahlar ve bıçaklar ayrı ayrı üretilebilir.
 
+## Teşekkürler
+
+Logo için **sapphirey**'e özel teşekkürler.
+
 ## Telif
 
 Silah ve bıçak şablonları (`assets/guns`) Valve'ın Counter-Strike 2 modellerinden üretildi. Bu modellerin hakları Valve Corporation'a aittir. Iris bir Valve ürünü değildir ve Valve ile bir bağlantısı yoktur. Hak sahibi isterse bu dosyalar repodan kaldırılır.

@@ -1,7 +1,7 @@
 <p align="center"><img src="app/icon.png" width="128" alt="Iris logo"></p>
 
 <p align="center"><b>English</b> · <a href="README.tr.md">Türkçe</a></p>
-Special thanks to sapphirey for the logo
+
 # Iris
 
 Iris is a Photoshop-like desktop painting app for Kontra weapon and knife skins (Windows, Electron).
@@ -323,6 +323,10 @@ node tools/make-templates.mjs "C:\path\obj_inch"
 ```
 
 The script writes the OBJs to the folder given after `--`; without one, it uses an `obj_inch` folder next to the .blend file. `index.json` is merged when it is updated, so weapons and knives can be generated separately.
+
+## Credits
+
+Special thanks to **sapphirey** for the logo.
 
 ## Copyright
 
