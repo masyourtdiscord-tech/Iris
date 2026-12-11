@@ -583,6 +583,17 @@ export async function runSelfTest(S) {
         check(!f.sel && S.hist.pos === hp + 1 && hashC(SL.canvas) !== h0 && readPixels(SL.canvas, pts[4][0], pts[4][1], 1, 1)[3] > 200, 'dalga 3 boşta bırakma: bıraktıktan sonra fırça yine boyuyor'); }
     } finally { PERF.histSteps = keep; PERF.histBytes = keepB; S.hist.clear(); for (const k of OK0) Object.assign(S.opts[k], o0[k]); S.fg = fg0; }
     if (d0) S.setDoc(d0); if (tool0) S.setTool(tool0); await wait(100); }
+  /* desenle boyama: the brush with "Kaynak: Desen" paints the pattern's own colours, "Desen + renk" the pattern times the brush colour */
+  { const pd = S.doc, pf = pd.face, src0 = S.opts.brush.source, ps0 = S.opts.brush.patScale, pat0 = S.pattern, fg0 = S.fg, tool0 = S.tool && S.tool.id;
+    const tile = canvas(16, 16), tg = tile.getContext('2d'); tg.fillStyle = '#20c040'; tg.fillRect(0, 0, 16, 16);
+    try { S.pattern = { id: 'test', name: 'test', tile }; S.opts.brush.patScale = 100; S.opts.brush.brushId = 'hard'; S.opts.brush.size = px(60); S.fg = '#ff0000';
+      const y = Math.round(pd.H * 0.5), pts = Array.from({ length: 8 }, (_, i) => [Math.round(pd.W * 0.3 + i * px(20)), y]), at = pts[4];
+      S.cmd('layerNew'); await wait(50); S.opts.brush.source = 'pattern'; await stroke('brush', pts); const a = readPixels(pf.layer.canvas, at[0], at[1], 1, 1);
+      S.cmd('layerNew'); await wait(50); S.opts.brush.source = 'tint'; S.fg = '#8080ff'; await stroke('brush', pts); const b = readPixels(pf.layer.canvas, at[0], at[1], 1, 1);
+      check(a[3] > 200 && a[1] > 150 && a[0] < 80 && a[2] < 110, 'fırça desenle boyar, desenin rengiyle (' + [...a].join(',') + ')');
+      check(b[3] > 200 && b[1] < a[1] && b[2] > 25 && b[0] < 40, 'fırça "Desen + renk" ile deseni fırça rengiyle boyar (' + [...b].join(',') + ')');
+      for (let i = 0; i < 4; i++) { S.cmd('undo'); await wait(30); }
+    } finally { S.opts.brush.source = src0; S.opts.brush.patScale = ps0; S.pattern = pat0; S.fg = fg0; release(tile); if (tool0) S.setTool(tool0); } }
   try { log('bellek (MB): ' + JSON.stringify(await api.sys.mem())); } catch (e) { log('bellek ölçülemedi: ' + (e && e.message || e)); }
   clearTimeout(watchdog); log('ALL PASSED'); await api.test.done(0);
 }

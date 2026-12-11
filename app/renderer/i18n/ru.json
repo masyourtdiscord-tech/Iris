@@ -941,5 +941,9 @@
  "Otomatik yedek kalıcı olarak silinsin mi? Silmezsen ayrı bir proje dosyası olarak saklanır (Son projeler listesinde).": "Удалить автоматическую резервную копию навсегда? Если не удалить, она сохранится как отдельный файл проекта (в списке «Недавние проекты»).",
  "Yedek ayrı bir dosyaya kopyalanamadı; olduğu yerde kalıyor ve bir sonraki açılışta yine sorulur.": "Не удалось скопировать резервную копию в отдельный файл; она остаётся на месте, и при следующем запуске вопрос появится снова.",
  "Yedek bir proje dosyası olarak saklandı (Son projeler listesinde).": "Резервная копия сохранена как файл проекта (в списке «Недавние проекты»).",
- "Üzerine yaz": "Перезаписать"
+ "Üzerine yaz": "Перезаписать",
+ "Desen + renk": "Узор + цвет",
+ "Desen: {0} (Fırça → Desen)": "Узор: {0} (Кисть → Узор)",
+ "Fırça neyle boyar: ön plan rengi, Desenler panelinde seçili desen (kendi renkleriyle) ya da ön plan rengiyle boyanmış desen": "Чем рисует кисть: основным цветом, узором, выбранным на панели «Узоры» (в его собственных цветах), или этим узором, окрашенным в основной цвет",
+ "Fırçayla boya": "Рисовать кистью"
 }

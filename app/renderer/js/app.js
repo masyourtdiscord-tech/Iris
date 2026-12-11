@@ -19,7 +19,7 @@ const ST_MODE = new URLSearchParams(location.search).get('selftest') || '', SELF
 const S = window.S = {
   doc: null, fg: '#1b1d22', bg: '#ffffff', colorTarget: 'fg', brushes: [], patterns: [], pattern: null, swatches: [...DEFAULT_SWATCHES], live: null, float: null, floatDraw: null,
   opts: {
-    brush: { brushId: 'hard', size: 40, opacity: 100, flow: 100, smoothing: 15, partLock: false, blendMode: 'source-over' },
+    brush: { brushId: 'hard', size: 40, opacity: 100, flow: 100, smoothing: 15, partLock: false, blendMode: 'source-over', source: 'fg', patScale: 100 },
     eraser: { brushId: 'soft', size: 80, opacity: 100, flow: 100, smoothing: 10, partLock: false },
     clone: { brushId: 'soft', size: 90, opacity: 100, flow: 100, smoothing: 10, aligned: true, partLock: false },
     smudge: { brushId: 'soft', size: 70, strength: 55, smoothing: 10, partLock: false },

@@ -48,6 +48,8 @@ export function makeTools(S) {
     return {
       id, name, key, icon: extra.icon || id, mode,
       opts: [ { k: 'brush', type: 'brush' }, { k: 'size', label: 'Boyut', type: 'range', min: 1, max: 1500, unit: 'px', log: true },
+        ...(mode === 'brush' ? [{ k: 'source', type: 'seg', options: [['fg', 'Renk'], ['pattern', 'Desen'], ['tint', 'Desen + renk']], tip: 'Fırça neyle boyar: ön plan rengi, Desenler panelinde seçili desen (kendi renkleriyle) ya da ön plan rengiyle boyanmış desen' },
+          { k: 'patScale', label: 'Desen ölçeği', type: 'range', min: 10, max: 800, unit: '%' }] : []),
         ...(mode === 'brush' ? [{ k: 'blendMode', type: 'select', label: 'Mod', options: [['source-over', 'Normal'], ['multiply', 'Çoğalt'], ['screen', 'Ekran'], ['overlay', 'Bindirme'], ['soft-light', 'Yumuşak Işık'], ['hard-light', 'Sert Işık'], ['color-dodge', 'Renk Soldurma'], ['color-burn', 'Renk Yakma'], ['darken', 'Koyulaştır'], ['lighten', 'Açıklaştır'], ['difference', 'Fark'], ['hue', 'Ton'], ['saturation', 'Doygunluk'], ['color', 'Renk'], ['luminosity', 'Parlaklık']] }] : []),
         ...(mode === 'smudge' ? [{ k: 'strength', label: 'Güç', type: 'range', min: 1, max: 100, unit: '%' }] : [{ k: 'opacity', label: 'Opaklık', type: 'range', min: 1, max: 100, unit: '%' }, { k: 'flow', label: 'Akış', type: 'range', min: 1, max: 100, unit: '%' }]),
         { k: 'smoothing', label: 'Yumuşatma', type: 'range', min: 0, max: 100, unit: '%' },
@@ -72,7 +74,9 @@ export function makeTools(S) {
         let cloneOffset = null; if (mode === 'clone') { if (!S.cloneOff || !o.aligned) S.cloneOff = [S.cloneSrc[0] - x, S.cloneSrc[1] - y]; cloneOffset = S.cloneOff; }
         const mt = S.maskTarget(); let smode = mode === 'brush' ? 'paint' : mode, scol = S.fg;
         if (mt) { if (mode === 'brush') { smode = lum(S.fg) < 0.5 ? 'erase' : 'paint'; scol = '#ffffff'; } else if (mode === 'erase') { smode = 'paint'; scol = '#ffffff'; } }
-        const sopts = { doc: doc(), layer: mt || layer(), brush, size: o.size, opacity: (o.opacity ?? 100) / 100, flow: (o.flow ?? 100) / 100, color: scol, mode: smode, mask: effectiveMask(x, y, o.partLock), cloneOffset, strength: (o.strength ?? 60) / 100, blendMode: !mt && mode === 'brush' ? (o.blendMode || 'source-over') : 'source-over', bg: S.bg, texTile: brush.texture ? (S.patterns.find(p => p.id === brush.texture) || {}).tile : null };
+        const sopts = { doc: doc(), layer: mt || layer(), brush, size: o.size, opacity: (o.opacity ?? 100) / 100, flow: (o.flow ?? 100) / 100, color: scol, mode: smode, mask: effectiveMask(x, y, o.partLock), cloneOffset, strength: (o.strength ?? 60) / 100, blendMode: !mt && mode === 'brush' ? (o.blendMode || 'source-over') : 'source-over', bg: S.bg, texTile: brush.texture ? (S.patterns.find(p => p.id === brush.texture) || {}).tile : null,
+          /* pattern paint: not on a mask (masks take grey values), and the % is relative to the full-size texture like the bucket's */
+          patTile: !mt && mode === 'brush' && (o.source === 'pattern' || o.source === 'tint') && S.pattern ? S.pattern.tile : null, patTint: o.source === 'tint', patScale: (o.patScale ?? 100) / 100 * (doc().res || 1) };
         st = new Stroke(sopts); st.__opts = sopts;
         st.mirrorX = (o.sym === 'x' || o.sym === 'both'); st2 = null;
         // live symmetry onto the other face: same physical spot, mirrored page (x -> W - x), on that face's active layer

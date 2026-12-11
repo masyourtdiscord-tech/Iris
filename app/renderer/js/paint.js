@@ -34,6 +34,10 @@ export class Stroke {
     // texScale % is relative to the full-size texture, so the tile is drawn at doc.res (0.5 in Hafif mode) in document pixels
     if (o.texTile && b.texDepth > 0) { const t = o.texTile, c = canvas(t.width, t.height, 'scratch'), g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(t, 0, 0); const id = g.getImageData(0, 0, c.width, c.height), d = id.data;
       for (let i = 0; i < d.length; i += 4) { const l = (d[i] * 0.3 + d[i + 1] * 0.59 + d[i + 2] * 0.11) / 255; d[i] = d[i + 1] = d[i + 2] = 0; d[i + 3] = 255 * b.texDepth * (1 - l); } g.putImageData(id, 0, 0); this.texAlpha = c; this.texScale = (b.texScale || 100) / 100 * (o.doc.res || 1); }
+    // pattern paint (brush "Kaynak: Desen"): the dabs only shape the paint, its colour comes from the pattern tiled from the document origin;
+    // patTint multiplies the pattern with the brush colour first ("Desen + renk"), so any pattern can be painted in any colour
+    if (o.patTile && o.mode === 'paint') { let t = o.patTile; if (o.patTint) { const c = canvas(t.width, t.height, 'scratch'), g = c.getContext('2d'); g.drawImage(t, 0, 0); g.globalCompositeOperation = 'multiply'; g.fillStyle = o.color; g.fillRect(0, 0, c.width, c.height); g.globalCompositeOperation = 'destination-in'; g.drawImage(t, 0, 0); t = this.patOwn = c; }
+      this.patSrc = t; this.patK = o.patScale || 1; }
   }
   // per-dab colour for colour dynamics (quantised so the tinted tips can be reused)
   dabTint() { if (!this.colorDyn) return this.tint; const b = this.brush; let [r, g, bl] = hex2rgb(this.color);
@@ -97,7 +101,8 @@ export class Stroke {
     lg.clearRect(r.x, r.y, r.w, r.h); lg.drawImage(this.backup, 0, 0);
     let src = this.buf;
     // selection mask and brush texture share one scratch canvas: the texture is cut out of the masked copy in place (no second document-size canvas)
-    if (this.mask || this.texAlpha) { const t = Stroke.shared('mreg' + this.sl, this.W, this.H), tg = t.getContext('2d'); tg.save(); tg.beginPath(); tg.rect(r.x, r.y, r.w, r.h); tg.clip(); tg.clearRect(r.x, r.y, r.w, r.h); tg.drawImage(this.buf, 0, 0);
+    if (this.mask || this.texAlpha || this.patSrc) { const t = Stroke.shared('mreg' + this.sl, this.W, this.H), tg = t.getContext('2d'); tg.save(); tg.beginPath(); tg.rect(r.x, r.y, r.w, r.h); tg.clip(); tg.clearRect(r.x, r.y, r.w, r.h); tg.drawImage(this.buf, 0, 0);
+      if (this.patSrc) { if (!this.patFill) { this.patFill = tg.createPattern(this.patSrc, 'repeat'); if (this.patK !== 1) this.patFill.setTransform(new DOMMatrix().scale(this.patK)); } tg.globalCompositeOperation = 'source-in'; tg.fillStyle = this.patFill; tg.fillRect(r.x, r.y, r.w, r.h); tg.globalCompositeOperation = 'source-over'; }
       if (this.mask) { tg.globalCompositeOperation = 'destination-in'; tg.drawImage(this.mask, 0, 0); }
       if (this.texAlpha) { if (!this.texPat) { this.texPat = tg.createPattern(this.texAlpha, 'repeat'); this.texPat.setTransform(new DOMMatrix().scale(this.texScale)); } tg.globalCompositeOperation = 'destination-out'; tg.fillStyle = this.texPat; tg.fillRect(r.x, r.y, r.w, r.h); }
       tg.restore(); src = t; }
@@ -123,6 +128,8 @@ export class Stroke {
     /* the mask / texture scratch is dead after the last flush (nothing outside the stroke reads it). Slot '2' (live face symmetry: buf2, live2, mreg2) is kept:
        releasing it here would make every stroke of a symmetry session allocate and clear document-size canvases again; Stroke.release() (the idle path) frees it */
     if (!this.sl) Stroke.releaseKeys('mreg');
+    /* the tinted pattern tile belongs to this stroke alone */
+    if (this.patOwn) { release(this.patOwn); this.patOwn = this.patSrc = this.patFill = null; }
     return item;
   }
 }

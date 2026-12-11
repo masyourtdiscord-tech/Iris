@@ -28,8 +28,15 @@ Bellek turu ve hata düzeltmeleri. Dışa aktarılan dokular 0.4.0 ile bit bit a
   - dahili Intel UHD: boyama 85 → 103 fps (Normal), 116 → 136 fps (Hafif).
 - RTX'te her şey zaten ekranın sınırındaydı (143 fps); değişmedi.
 
+### Desenle boyama
+
+- Fırçanın yeni **Kaynak** seçeneği: **Renk** (eskisi gibi), **Desen** (Desenler panelinde seçili desen, kendi renkleriyle), **Desen + renk** (desen, ön plan rengiyle boyanmış). Yanında **Desen ölçeği**.
+- Fırça seçiliyken Desenler panelinde bir desene tıklamak deseni fırçaya verir; panelde **Fırçayla boya** düğmesi var.
+- Seçim, parçaya kilitleme, simetri, opaklık ve karışım modu desenle de çalışır.
+
 ### Düzeltmeler
 
+- Görev çubuğunda ve Görev Yöneticisi'nde uygulamanın adı yalnızca **Iris** olarak görünür (uzun açıklama kaldırıldı).
 - **Kopyala / Kes / Yapıştır çalışıyor.** Electron 45 pano arabirimini değiştirdiği için kopyalama sistem panosuna hiç ulaşmıyor, yapıştırma da hata veriyordu. Artık çalışıyor: başka programdan kopyalanan görsel yapıştırılır, uygulama içinde kopyalanan parça aynı yere yapıştırılır. Pano yazılamazsa uygulama içi kopyala / yapıştır yine çalışır.
 - **Çökme yedeği:** "Yedeği sil" sorusuna hayır dendiğinde yedek artık ayrı bir proje dosyası olarak saklanır (Son projeler listesinde). Önceden bir sonraki kapanışta siliniyor ya da üzerine yazılıyordu.
 - Kurtarma başka bir nedenle başarısız olursa yedek korunur.

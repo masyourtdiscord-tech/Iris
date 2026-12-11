@@ -2,7 +2,7 @@
   "name": "iris-skin-studio",
   "productName": "Iris",
   "version": "0.4.1",
-  "description": "Iris: Kontra silah ve bıçak skinleri için Photoshop benzeri çizim uygulaması: katmanlar, fırçalar, fotoğraflar, tüm silah şablonları ve canlı 3D önizleme.",
+  "description": "Iris",
   "main": "app/main.js",
   "author": "Iris",
   "license": "UNLICENSED",
