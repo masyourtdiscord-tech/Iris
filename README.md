@@ -1,216 +1,234 @@
-<p align="center"><img src="app/icon.png" width="128" alt="Iris logosu"></p>
+<p align="center"><img src="app/icon.png" width="128" alt="Iris logo"></p>
+
+<p align="center"><b>English</b> · <a href="README.tr.md">Türkçe</a></p>
 
 # Iris
 
-Iris, Kontra silah ve bıçak skinleri için Photoshop benzeri masaüstü çizim uygulaması (Windows, Electron).
-35 CS2 silahının ve 22 CS2 bıçağının şablonu içinde gelir (yerel kurulumda CB Models 2026'nın 40 şablonu da). Katmanlarla çizersin, fotoğraf ve kendi fırçalarını eklersin, sonucu canlı 3D'de görürsün.
-Bitince Blender'a hazır doku haritalarını dışa aktarırsın.
+Iris is a Photoshop-like desktop painting app for Kontra weapon and knife skins (Windows, Electron).
+It comes with the templates of 35 CS2 weapons and 22 CS2 knives (a local install can also hold the 40 templates of CB Models 2026). You paint with layers, add photos and your own brushes, and see the result live in 3D.
+When you are done, you export texture maps that are ready for Blender (or for Roblox).
 
-## Özellikler
+## Features
 
-- **Tüm silahların ve bıçakların şablonu.** 35 silah ve 22 bıçak (Karambit, M9 Bayonet, Butterfly, Talon…), her birinin sol ve sağ yüzü var. Her yüzde üç katman bulunur:
-  - parça haritası: tıklayınca o parça seçilir;
-  - şablon çizgileri;
-  - gölge görünümü.
-- **Katmanlar.**
-  - 17 karışım modu, opaklık, gizle/göster, kilit, saydamlık kilidi;
-  - kırpma maskesi; aşağı birleştirme, görünenleri birleştirme;
-  - sürükleyerek sıralama;
-  - katman stili: kontur, dış parıltı, gölge, renk kaplama.
-- **Malzeme.** Her katmanın bir malzemesi var: boya, lake, metal, altın kakma, krom, kauçuk, ahşap, gravür, neon ya da özel.
-  Bu malzemeler 3D önizlemede görünür ve dışa aktarılan haritalara yazılır:
-  - metal / pürüzlülük / vernik,
-  - kabartma,
-  - ışıma.
-- **Araçlar.** Kısayollar Photoshop'takiyle aynıdır.
+- **Templates for every weapon and knife.** 35 weapons and 22 knives (Karambit, M9 Bayonet, Butterfly, Talon…), each with a left and a right side. Every side has three layers:
+  - a part map: click a part to select it;
+  - template lines;
+  - a shadow view.
+- **Layers.**
+  - 17 blend modes, opacity, show / hide, lock, transparency lock;
+  - clipping masks; merge down, merge visible;
+  - reorder by dragging;
+  - layer styles (see below).
+- **Materials.** Every layer has a material: paint, lacquer, metal, gold inlay, chrome, rubber, wood, engraving, neon or custom.
+  Materials show in the 3D preview and are written into the exported maps:
+  - metal / roughness / varnish,
+  - relief,
+  - glow.
+- **Tools.** The shortcuts are the same as in Photoshop.
 
-  | Grup | Araçlar |
+  | Group | Tools |
   |---|---|
-  | Boyama | fırça (B), silgi (E), klonlama damgası (S), parmak (R), soldurma / yakma (O) |
-  | Dolgu | degrade ve boya kovası (G): renk, desen ya da tüm parça |
-  | Seçim | dikdörtgen / elips (M), serbest ve çokgen kement (L), parça seç / sihirli değnek (W) |
-  | Düzenleme | taşı (V), serbest dönüştür (Ctrl+T) |
-  | Diğer | damlalık (I), metin (T), şekil (U), el (H), yakınlaştır (Z) |
-- **Parçaya kilitle.** Fırça, boyamaya başladığın silah parçasının dışına taşmaz.
-- **Fırçalar.**
-  - 13 hazır fırça;
-  - PNG / JPG'den fırça;
-  - Photoshop **.abr** içe aktarma (v1, v2, v6, v10 örnek fırçalar);
-  - "seçimden fırça tanımla";
-  - fırça ayarları: aralık, açı, yuvarlaklık, boyut / açı / opaklık titreşimi, saçılma, kalem basıncı.
-- **Desenler.** 10 hazır desen (karbon, petek, kamuflaj, fırçalanmış metal, elmas plaka…). Görselden ya da seçimden yeni desen eklenebilir.
-- **Ayarlamalar ve filtreler.** Hepsinde canlı önizleme var.
-  - Ayarlamalar: parlaklık / kontrast, ton / doygunluk, düzeyler, renk dengesi, siyah beyaz, negatif, renk tonu.
-  - Filtreler: gauss bulanıklığı, keskinleştirme, gürültü, kabartma, pikselleştirme.
-- **Fotoğraf ekleme.** Sürükle-bırak, Ctrl+V ya da Dosya → Fotoğraf Yerleştir. Fotoğraf yeni bir katman olur ve serbest dönüştürme açılır.
-- **Yüzler arası aynalama.** Sol yüzü sağa aynalayabilir ya da tek bir katmanı diğer yüze kopyalayabilirsin. Metinler ters dönmez.
-- **Canlı 3D önizleme (F3).** Blender kitiyle aynı projeksiyonu kullanır. FPS görünümü ve üç ışık seçeneği var.
-- **Geçmiş ve proje.** Geçmiş panelinden istediğin adıma dönebilirsin. Proje `.kskin` dosyasına kaydedilir; katmanlar korunur.
-- **Silah parçalarına ayırma (Ctrl+Shift+K).** Bir katmanı ayrı katmanlara böler: dipçik, gövde, namlu, şarjör, kabza, dürbün, sürgü… Modelde gövdeyle tek parça olan dipçik, ayarlanabilir bir kesme noktasıyla ayrılır. Başka bir yeri ayırmak için Seçimi Yeni Katmana Kes (Ctrl+Shift+J) kullanılır.
-- **Katman stili.** Photoshop'taki gibi efekt listesi var ve her efektin kendi ayarları bulunur:
-  - eğim ve kabartma, kontur (dışarıda / içeride / ortada);
-  - iç gölge, iç parıltı;
-  - renk, degrade ve desen kaplama;
-  - dış parıltı, gölge;
-  - hazır stiller: altın, krom, neon, gravür, çıkartma.
-- **Fırça efektleri.**
-  - Mod: çoğalt, bindirme, renk gibi karışım modları.
-  - Renk dinamiği: ton, doygunluk, parlaklık ve ön plan / arka plan titreşimi.
-  - Doku: desenle dokulu fırça.
-- **Ek filtreler.**
-  - Hareket bulanıklığı, dalga, glitch, kenar bul, posterleştir, eşik.
-  - Skin için kenar aşınması ve kir / eskitme.
-- **Normal resim.** Dosya → Yeni Boş Resim ile istenen ölçüde belge açılır (en fazla 8192 px); hazır ölçüler ve arka plan seçimi var. Resim dosyaları doğrudan açılabilir. Görüntü Boyutu ve Tuval Boyutu ile ölçü değiştirilir. Sonuç PNG, JPG ya da WebP olarak kaydedilir.
-- **Tema.** Orta gri (Photoshop klasik, varsayılan), koyu ya da açık.
-- **Dışa aktarma.** Şu dosyalar çıkar:
-  - `skin`, `mtl`, `yukseklik`, `isima` ve `skin_bulanik` haritalarının `_SOL` / `_SAG` sürümleri;
-  - `blender_uygula.py`;
-  - modelin OBJ'si.
+  | Painting | brush (B), eraser (E), clone stamp (S), smudge, dodge / burn (O) |
+  | Fill | gradient and paint bucket (G): color, pattern or a whole part |
+  | Selection | rectangle / ellipse (M), free and polygonal lasso (L), part select / magic wand (W) |
+  | Editing | move (V), free transform (Ctrl+T) |
+  | Other | eyedropper (I), text (T), shape (U), pen (P), hand (H), zoom (Z), rotate view (R) |
+- **Lock to part.** The brush stays inside the weapon part where you started painting.
+- **Brushes.**
+  - 13 built-in brushes;
+  - brushes from PNG / JPG;
+  - Photoshop **.abr** import (tested with v1, v2, v6 and v10 sample brushes);
+  - "define brush from selection";
+  - brush settings: spacing, angle, roundness, size / angle / opacity jitter, scatter, pen pressure.
+- **Patterns.** 10 built-in patterns (carbon fiber, honeycomb, camo, brushed metal, diamond plate…). New patterns can be made from an image or from a selection.
+- **Painting with patterns.** The brush **Source** option paints with the **Color**, with the selected **Pattern** in its own colors, or with **Pattern + color** (the pattern tinted with your foreground color), at any **Pattern scale**.
+- **Adjustments and filters.** All with a live preview.
+  - Adjustments: brightness / contrast, hue / saturation, levels, color balance, black & white, invert, tint.
+  - Filters: Gaussian blur, sharpen, noise, emboss, pixelate.
+- **Adding photos.** Drag and drop, Ctrl+V or File → Place Photo. The photo becomes a new layer and free transform opens.
+- **Mirroring between sides.** Mirror the left side onto the right, or copy a single layer to the other side. Text is not flipped.
+- **Live 3D preview (F3).** Uses the same projection as the Blender kit. FPS view and three lighting options.
+- **History and projects.** Go back to any step from the History panel. Projects are saved as `.kskin` files; layers are kept.
+- **Split into weapon parts (Ctrl+Shift+K).** Splits a layer into separate layers: stock, body, barrel, magazine, grip, scope, slide… A stock that is one piece with the body in the model is split off at an adjustable cut point. To split off another area, use Cut Selection to New Layer (Ctrl+Shift+J).
+- **Layer style.** An effect list like Photoshop's, each effect with its own settings:
+  - bevel and emboss, stroke (outside / inside / center);
+  - inner shadow, inner glow;
+  - color, gradient and pattern overlay;
+  - outer glow, drop shadow;
+  - presets: gold, chrome, neon, engraved, sticker.
+- **Brush effects.**
+  - Mode: blend modes such as multiply, overlay, color.
+  - Color dynamics: hue, saturation, brightness and foreground / background jitter.
+  - Texture: a pattern-textured brush.
+- **More filters.**
+  - Motion blur, wave, glitch, find edges, posterize, threshold.
+  - Skin-specific edge wear and dirt / aging.
+- **Plain images.** File → New Blank Image opens a document of any size (up to 8192 px), with preset sizes and a background choice. Image files can be opened directly. Image Size and Canvas Size change the size. The result is saved as PNG, JPG or WebP.
+- **Customizable workspace.**
+  - Drag the Color, Brushes / Patterns and Layers panels by their header to detach them into floating windows; move them, resize them from the corner, or drop them back on the right column (in any order). Collapse panels with ▾, detach or dock them with ⧉, and right-click a header to reset the layout. The layout is remembered.
+  - Drag the edge of the right column or of the Brushes panel to resize them (double-click resets).
+  - Every dialog can be resized from its bottom-right corner.
+  - Hide brushes and patterns you don't use (built-in ones too); **Show hidden** brings them back.
+- **Theme.** Medium gray (classic Photoshop, default), dark or light.
+- **Export.** These files are written:
+  - the `skin`, `mtl`, `yukseklik` (height), `isima` (glow) and `skin_bulanik` (blurred skin) maps, each in a `_SOL` (left) and `_SAG` (right) version;
+  - `blender_uygula.py` (the Blender apply script);
+  - the model as OBJ.
 
-  Klasör Blender'da tek başına çalışır.
+  The folder works on its own in Blender.
 
-### v0.3'te gelenler
+### New in v0.3
 
-- **Katman grupları, katman maskeleri ve ayarlama katmanları.**
-  - Gruplar iç içe olabilir. Ctrl+tık ile çoklu seçilir, sürükleyerek gruba atılır, gruplar açılıp kapanır.
-  - Maske siyahla gizler, beyazla gösterir. `\` tuşu maskeyi düzenler; maskeler aç / kapa / uygula / sil seçenekleri var.
-  - Ayarlama katmanları altındaki her şeyi bozmadan değiştirir: ton / doygunluk, düzeyler, parlaklık / kontrast, renk dengesi, siyah beyaz, negatif, posterleştir, eşik. Ayarları sonradan da değiştirilebilir.
-- **Dönüştürme.** Serbest dönüştürmenin yanında perspektif ve çarpıtma (4×4 ızgara, hazır kemer / bayrak / şişkinlik) var.
-- **Kalem aracı (P).** Bezier yollar çizilir. Yol konturlanır, doldurulur, seçime çevrilir ya da üstüne metin yazılır (yol üzerinde metin).
-- **Degrade düzenleyici.** Durakları sürüklenir, renk ve opaklık durakları ayarlanır, hazır ve kendi degradelerin kaydedilir.
-- **Görünüm.** Tuval döndürme (R), cetveller (Ctrl+R), kılavuzlar (cetvelden sürükle), ızgara (Ctrl+') ve hepsine yapışma.
-- **Canlı simetri.** Fırça aynı yüzde, diğer yüzde ya da ikisinde birden aynalanarak çizer.
-- **3D modelin üstüne boyama.** 3D önizlemede “Boya” açılınca fırça doğrudan modelin üstünde çalışır.
-- **Render ve döner tabla videosu.** 3D önizlemeden saydam arka planlı PNG render ve MP4 / WebM döner tabla videosu alınır.
-- **Roblox için dışa aktarma (Ctrl+Shift+R).**
-  - İki yüz tek atlasta toplanır (1024 ya da 512 px).
-  - SurfaceAppearance haritaları çıkar: ColorMap, MetalnessMap, RoughnessMap, NormalMap.
-  - OBJ'nin UV'leri bu atlasa göredir. Roblox'un 20.000 üçgen sınırı için mesh otomatik parçalara bölünür.
-  - Boy stud cinsinden ayarlanır. Klasöre Türkçe kurulum notu (`ROBLOX_KURULUM.txt`) yazılır.
-- **Otomatik kaydetme ve kurtarma.** Birkaç dakikada bir arka planda yedek alınır. Uygulama düzgün kapanmazsa sonraki açılışta kurtarma önerilir.
-- **Otomatik güncelleme.** Kurulu uygulama yeni sürümü GitHub Releases'tan indirir ve “Yeniden başlat ve güncelle” der. Yardım → Güncellemeleri Denetle ile elle de denetlenir.
-  - Bunun çalışması için repo herkese açık olmalı ve sürüm GitHub Releases'a `latest.yml` ile yüklenmeli: `npm run dist` sonrası `dist/` içindeki kurulum `.exe`'si, `.blockmap` ve `latest.yml` sürüme eklenir. Gizli repoda güncelleyici sürümü göremez.
-- **Diller.** Türkçe, English, Русский, Deutsch (Görünüm → Dil ya da açılış ekranı). Seçim hatırlanır.
-- **Kısayol özelleştirme.** Yardım → Kısayolları Özelleştir: araç tuşları ve menü kısayolları değiştirilebilir.
+- **Layer groups, layer masks and adjustment layers.**
+  - Groups can be nested. Ctrl+click selects several layers; drag layers into a group; groups open and close.
+  - A mask hides with black and shows with white. The `\` key edits the mask; masks can be enabled / disabled, applied or deleted.
+  - Adjustment layers change everything below them without destroying it: hue / saturation, levels, brightness / contrast, color balance, black & white, invert, posterize, threshold. Their settings can be changed later.
+- **Transform.** Besides free transform there are perspective and warp (4×4 grid, arch / flag / bulge presets).
+- **Pen tool (P).** Draws Bezier paths. A path can be stroked, filled, turned into a selection, or used for text on a path.
+- **Gradient editor.** Drag the stops, set color and opacity stops, save presets and your own gradients.
+- **View.** Canvas rotation (R), rulers (Ctrl+R), guides (drag from the ruler), grid (Ctrl+') and snapping to all of them.
+- **Live symmetry.** The brush paints mirrored on the same side, on the other side, or on both.
+- **Painting on the 3D model.** With "Paint" on in the 3D preview, the brush works directly on the model.
+- **Render and turntable video.** A transparent PNG render and an MP4 / WebM turntable video from the 3D preview.
+- **Export for Roblox (Ctrl+Shift+R).**
+  - Both sides are packed into one atlas (1024 or 512 px).
+  - SurfaceAppearance maps: ColorMap, MetalnessMap, RoughnessMap, NormalMap.
+  - The OBJ's UVs match this atlas. The mesh is split automatically for Roblox's 20,000 triangle limit.
+  - The size is set in studs. A setup guide is written into the folder, in English (`ROBLOX_SETUP.txt`) or, with the Turkish interface, in Turkish (`ROBLOX_KURULUM.txt`).
+- **Autosave and recovery.** A backup is made in the background every few minutes. If the app did not close properly, recovery is offered at the next start.
+- **Automatic updates.** The installed app downloads new versions from GitHub Releases and offers "Restart and update". Help → Check for Updates checks by hand.
+  - This needs a public repository and a release that includes `latest.yml`: after `npm run dist`, add the installer `.exe`, the `.blockmap` and `latest.yml` from `dist/` to the release. In a private repository the updater cannot see releases.
+- **Languages.** English, Deutsch, Русский, Türkçe (View → Language or the home screen). The choice is remembered.
+- **Custom shortcuts.** Help → Customize Shortcuts: tool keys and menu shortcuts can be changed.
 
-### v0.3.1'de gelenler
+### New in v0.3.1
 
-- **Bağlı ayna.** Bir yüzü diğerine aynaladığında o yüz canlı ayna olur: kaynak yüzde yaptığın her şey 3D'ye, dışa aktarıma ve kayda kendiliğinden gelir. Aynalanan yüzü kendin düzenlersen bağlantı kopar ve yüz bağımsız olur. Bağlantı projeyle birlikte kaydedilir.
-- **Düz çizgi.** Fırça, silgi ve benzer araçlarda Ctrl + sürükle düz çizgi çeker (Shift ile 45° adım). Shift + tık son noktadan düz çizgi çekmeye devam eder.
-- **Seçimin içine yerleştirme.** Seçim varken fotoğraf eklersen fotoğraf seçimi kaplar ve seçimden bir katman maskesi alır (Photoshop'taki "İçine Yapıştır").
-- **Sihirli değnek.** Varsayılan olarak tüm katmanlara bakar. Aktif katman tıklanan yerde boşsa kendiliğinden tüm katmanlara bakar.
-- **3D renkleri.** 3D önizleme rengi soldurmayan "Neutral" ton eşlemesine geçti; doygun renkler artık soluk görünmez.
-- **CB Models 2026.** 33 silah ve 7 bıçak ayrı bir bölümde. Roblox görünüm modellerinden `tools/roblox-viewmodels.mjs` ile üretilir (bıçaklar otomatik hizalanır). Bu modeller başka bir oyuna ait olduğu için repoya konmaz (`.gitignore`); uygulama klasörü olmayan şablonları listelemez.
-- **Dil.** İlk açılışta arayüz İngilizce. Metin ayıklayıcı artık JavaScript'i ayrıştırarak çalışıyor (acorn), kaçan metin kalmıyor.
-- **Döner tabla videosu.** Donanım kodlayıcı boş video döndürürse WebM ile kendiliğinden yeniden dener.
-- **Yeni logo.**
-- **Odaklı test.** `electron . --selftest=<ad>` yalnızca `app/renderer/js/<ad>.js` dosyasındaki `run(S)` testini çalıştırır.
+- **Linked mirror.** When you mirror one side onto the other, that side becomes a live mirror: everything you do on the source side reaches the 3D preview, the export and the save automatically. If you edit the mirrored side yourself, the link is removed and that side becomes independent. The link is saved with the project.
+- **Straight lines.** With the brush, eraser and similar tools, Ctrl + drag draws a straight line (Shift: 45° steps). Shift + click continues a straight line from the last point.
+- **Paste into selection.** A photo added while a selection exists fills the selection and gets a layer mask from it (like Photoshop's "Paste Into").
+- **Magic wand.** Samples all layers by default. If the active layer is empty where you click, it samples all layers by itself.
+- **3D colors.** The 3D preview uses "Neutral" tone mapping, so saturated colors no longer look washed out.
+- **CB Models 2026.** 33 weapons and 7 knives in their own section. They are made from Roblox viewmodels with `tools/roblox-viewmodels.mjs` (knives are aligned automatically). These models belong to another game, so they are not in the repository (`.gitignore`); the app does not list templates whose folder is missing.
+- **Language.** The interface starts in English. The text extractor now parses the JavaScript (acorn), so no string is missed.
+- **Turntable video.** If the hardware encoder returns an empty video, it retries with WebM.
+- **New logo.**
+- **Focused tests.** `electron . --selftest=<name>` runs only the `run(S)` test in `app/renderer/js/<name>.js`.
 
-Çeviri metinleri `app/renderer/i18n/` altında. Arayüze yeni metin eklenince `node tools/i18n-extract.mjs` metin listesini (`source.json`) yeniler; eksik çeviriler `en/ru/de.json` dosyalarına eklenir.
+### New in v0.4
 
-## Hafif mod
+- **Light mode for weak PCs** (see below).
+- **Much lower memory use and faster painting** on integrated graphics and PCs without a GPU.
+- **Painting with patterns**, **hiding brushes and patterns**, **detachable and resizable panels**, **resizable dialogs**.
+- **Copy / Cut / Paste work again**, safer saving and crash recovery, and many fixes.
+- English, German and Russian are complete. See [CHANGELOG.md](CHANGELOG.md) for the full list (in Turkish) or the release notes on GitHub.
 
-Hafif mod, zayıf bilgisayarlar içindir: az RAM, dahili ekran kartı ya da hiç ekran kartı olmayan makineler.
+The translations are in `app/renderer/i18n/`. After adding interface text, `node tools/i18n-extract.mjs` refreshes the string list (`source.json`); missing translations are added to `en/ru/de.json`.
 
-**Ne yapar?**
-- Silah belgeleri yarım çözünürlükte çalışır. Bellek ve işlem yükü belirgin biçimde azalır.
-- Dışa aktarılan dokular yine şablonun tam boyutunda yazılır.
-- Geri alma geçmişi daha az adım ve daha az bellek tutar.
-- Tuval görünümü daha az ara kopya saklar.
-- 3D önizleme daha küçük dokularla çalışır.
-- Normal resimler (Dosya → Yeni Boş Resim) istenen ölçüde kalır; en büyük ölçü 4096 px olur.
+## Light mode
 
-**Ne zaman kendiliğinden açılır?**
-- Bilgisayarda 8 GB'tan az RAM varsa.
-- Ekran kartı dahiliyse (Intel HD / UHD / Iris / Xe, AMD Radeon Graphics / Vega işlemci grafikleri).
-- Ekran kartı hiç yoksa ya da yazılım ile çizim yapılıyorsa.
-- Ekran kartının doku sınırı küçükse.
-- 8 GB olarak satılan bilgisayarlar 8 GB sayılır; Windows'un biraz daha az göstermesi sonucu değiştirmez.
-- Hafif mod ilk kez kendiliğinden açıldığında uygulama bunu nedeniyle birlikte bir kez söyler.
+Light mode ("Hafif mod" in the code) is for weak computers: little RAM, integrated graphics, or no graphics card at all.
 
-**Nasıl değiştirilir?**
-- Görünüm → Performans menüsünden ya da durum çubuğundaki "Hafif mod" / "Normal mod" yazısına tıklayarak.
-- Görünüm → Performans → Performans Bilgisi… bu bilgisayarın RAM'ini, işlemci çekirdeklerini ve ekran kartını gösterir.
-- Üç seçenek var: Otomatik (bilgisayara göre), Normal, Hafif. Seçim hatırlanır.
-- Açık bir silah belgesi varsa uygulama onu yeni moda çevirmeyi önerir. Çevirince geri alma geçmişi temizlenir.
-- Çevirmezsen açık belge olduğu gibi kalır; yalnızca yeni açılan belgeler yeni modda çalışır.
+**What it does**
+- Weapon documents work at half resolution. Memory use and processing load drop noticeably.
+- Exported textures are still written at the template's full size.
+- Undo history keeps fewer steps and less memory.
+- The canvas view keeps fewer intermediate copies.
+- The 3D preview uses smaller textures.
+- Plain images (File → New Blank Image) keep the size you ask for; the maximum is 4096 px.
 
-**Bir modda kaydedilen proje öbür modda açılınca:**
-- `.kskin` dosyası hangi çözünürlükte kaydedildiğini bilir.
-- Normal modda kaydedilen proje Hafif modda yarım çözünürlüğe küçültülerek açılır.
-- Bu belgeyi aynı dosyanın üstüne kaydetmek istersen uygulama önce sorar; çünkü dosyadaki ayrıntı kalıcı olarak azalır.
-- Önerilen yol: Farklı Kaydet ile yeni bir adla kaydetmek.
-- Hafif modda kaydedilen proje Normal modda tam boyuta büyütülerek açılır.
-- Büyütmek ayrıntı eklemez; bundan sonra boyananlar tam çözünürlükte olur.
-- Katmanlar, metinler ve kılavuzlar yeni ölçüye birlikte taşınır.
-- Otomatik yedekten kurtarılan çalışma da aynı kurallarla açılır.
+**When it switches on by itself**
+- When the computer has less than 8 GB of RAM.
+- When the graphics are integrated (Intel HD / UHD / Iris / Xe, AMD Radeon Graphics / Vega processor graphics).
+- When there is no graphics card at all, or drawing is done in software.
+- When the graphics card's texture limit is small.
+- Computers sold as 8 GB count as 8 GB, even if Windows reports a little less.
+- The first time Light mode switches on by itself, the app tells you once, with the reason.
 
-**Ölçümler** (`npm run perf -- --repeat=3`, 11 Aralık 2026, sürüm 0.4.1)
+**How to change it**
+- From View → Performance, or by clicking "Light mode" / "Normal mode" in the status bar.
+- View → Performance → Performance Info… shows this computer's RAM, processor cores and graphics card.
+- There are three choices: Automatic (based on the computer), Normal, Light. The choice is remembered.
+- If a weapon document is open, the app offers to convert it to the new mode. Converting clears the undo history.
+- If you don't convert, the open document stays as it is; only newly opened documents use the new mode.
 
-Tek bir dizüstünde ölçüldü: 12 iş parçacıklı Intel işlemci, 16 GB RAM, 144 Hz ekran. Aynı makine üç ayrı biçimde çalıştırıldı: RTX 4050 ile, dahili Intel UHD ile ve ekran kartı tamamen kapalı.
-Sahne: 5 katmanlı bir AK-47 skini (şablon 5120 × 1530 px). Her ayar üç kez koşturuldu; tablo ortancayı gösterir.
+**A project saved in one mode and opened in the other**
+- A `.kskin` file knows the resolution it was saved at.
+- A project saved in Normal mode opens in Light mode scaled down to half resolution.
+- If you then save over the same file, the app asks first, because the detail in the file would be reduced for good.
+- The recommended way: Save As under a new name.
+- A project saved in Light mode opens in Normal mode scaled up to full size.
+- Scaling up adds no detail; whatever you paint from then on is at full resolution.
+- Layers, text and guides are scaled along.
+- Work recovered from an autosave opens with the same rules.
 
-| Ayar | Boyama | Gezinme | Yakınlaştırma | Geri alma | Dışa aktarma | 3D güncelleme | Bellek |
+**Measurements** (`npm run perf -- --repeat=3`, December 11, 2026, version 0.4.1)
+
+Measured on one laptop: a 12-thread Intel processor, 16 GB RAM, a 144 Hz screen. The same machine was run in three ways: with its RTX 4050, with its integrated Intel UHD, and with the graphics card switched off completely.
+Scene: an AK-47 skin with 5 layers (template 5120 × 1530 px). Every setting was run three times; the table shows the median.
+
+| Setup | Painting | Navigation | Zoom | Undo | Export | 3D update | Memory |
 |---|---|---|---|---|---|---|---|
-| RTX 4050, Normal | 143 fps | 144 fps | 143 fps | 3 ms | 0,8 sn | 6 ms | 1858 MB |
-| RTX 4050, Hafif | 143 fps | 143 fps | 143 fps | 7 ms | 0,9 sn | 7 ms | 1077 MB |
-| Intel UHD, Normal | 103 fps | 143 fps | 142 fps | 7 ms | 1,9 sn | 7 ms | 1694 MB |
-| Intel UHD, Hafif | 136 fps | 143 fps | 138 fps | 5 ms | 1,7 sn | 5 ms | 986 MB |
-| Ekran kartı yok, Normal | 82 fps | 136 fps | 89 fps | 543 ms | 2,1 sn | 180 ms | 1324 MB |
-| Ekran kartı yok, Hafif | 65 fps | 127 fps | 88 fps | 128 ms | 4,1 sn | 49 ms | 620 MB |
+| RTX 4050, Normal | 143 fps | 144 fps | 143 fps | 3 ms | 0.8 s | 6 ms | 1858 MB |
+| RTX 4050, Light | 143 fps | 143 fps | 143 fps | 7 ms | 0.9 s | 7 ms | 1077 MB |
+| Intel UHD, Normal | 103 fps | 143 fps | 142 fps | 7 ms | 1.9 s | 7 ms | 1694 MB |
+| Intel UHD, Light | 136 fps | 143 fps | 138 fps | 5 ms | 1.7 s | 5 ms | 986 MB |
+| No GPU, Normal | 82 fps | 136 fps | 89 fps | 543 ms | 2.1 s | 180 ms | 1324 MB |
+| No GPU, Light | 65 fps | 127 fps | 88 fps | 128 ms | 4.1 s | 49 ms | 620 MB |
 
-- 143 fps bu ekranın üst sınırıdır; RTX satırları sınıra dayanmıştır.
-- Bellek, uygulamanın bütün süreçlerinin özel belleğinin toplamıdır (boyadıktan sonra).
-- Hafif mod belleği her ayarda yaklaşık yüzde 40 ile 50 azaltır.
-- Dahili ekran kartında boyama yaklaşık üçte bir hızlanır.
-- Ekran kartı yokken Hafif mod boyamayı hızlandırmaz (Normal mod zaten küçültülmüş kopyalardan çizer); kazancı bellek, dört kat hızlı geri alma ve dört kat hızlı 3D güncellemedir. Dışa aktarma uzar (2,1 sn yerine 4,1 sn), çünkü her katman tam boyuta büyütülür.
-- 0.4.0'a göre zayıf donanımda hız arttı (aynı test, aynı makine): ekran kartı yokken boyama 54 → 82 fps (Normal) ve 45 → 65 fps (Hafif), gezinme 76 → 136 fps; dahili Intel'de boyama 85 → 103 fps (Normal) ve 116 → 136 fps (Hafif).
-- Başka donanımda sayılar farklı çıkar; kendi makinende `npm run perf` ile ölçebilirsin.
+- 143 fps is this screen's limit; the RTX rows hit it.
+- Memory is the private memory of all of the app's processes (after painting).
+- Light mode cuts memory by roughly 40 to 50 percent in every setup.
+- On integrated graphics, painting gets about a third faster.
+- Without a GPU, Light mode does not speed up painting (Normal mode already draws from reduced copies); it gains memory, four times faster undo and four times faster 3D updates. Export takes longer (4.1 s instead of 2.1 s), because every layer is scaled up to full size.
+- Compared with 0.4.0, weak hardware got faster (same test, same machine): without a GPU, painting 54 → 82 fps (Normal) and 45 → 65 fps (Light), navigation 76 → 136 fps; on integrated Intel, painting 85 → 103 fps (Normal) and 116 → 136 fps (Light).
+- Other hardware gives other numbers; measure your own machine with `npm run perf`.
 
-**Bellek ölçümleri** (`npm run mem`, 11 Aralık 2026; 0.4.0 → 0.4.1)
+**Memory measurements** (`npm run mem`, December 11, 2026; 0.4.0 → 0.4.1)
 
-Aynı dizüstünde, aynı testle iki sürüm ölçüldü (0.4.0 için `--app=` ile o sürümün kaynak kopyası).
-Sahne ağır bir belgedir: AK-47, iki yüz de dolu, yüz başına 10 katman (3'ü maskeli), bir seçim ve 25 geri alma adımı.
-Sayılar uygulamanın bütün süreçlerinin ayrılmış belleğidir (MB). Her ayar bir kez koşturuldu; iki ayrı koşu arasında birkaç on MB oynar.
+Two versions measured with the same test on the same laptop (0.4.0 through a source copy of that version with `--app=`).
+The scene is a heavy document: an AK-47 with both sides painted, 10 layers per side (3 of them masked), a selection and 25 undo steps.
+The numbers are the committed memory of all of the app's processes (MB). Every setup was run once; two runs differ by a few tens of MB.
 
-| Ayar | Boşta | Dışa aktarma tepesi | Dönüştürme tepesi | Kaydetme tepesi | Proje açma tepesi |
+| Setup | Idle | Export peak | Transform peak | Save peak | Open peak |
 |---|---|---|---|---|---|
-| Hafif, ekran kartı yok | 1120 → 836 | 1462 → 946 | 1286 → 988 | 1264 → 938 | 1480 → 1113 |
-| Hafif, Intel UHD | 1439 → 1137 | 2117 → 1645 | 1633 → 1399 | 1645 → 1363 | 2160 → 1564 |
-| Hafif, RTX 4050 | 1543 → 1207 | 2405 → 2016 | 2401 → 1476 | 1847 → 1401 | 2190 → 1737 |
+| Light, no GPU | 1120 → 836 | 1462 → 946 | 1286 → 988 | 1264 → 938 | 1480 → 1113 |
+| Light, Intel UHD | 1439 → 1137 | 2117 → 1645 | 1633 → 1399 | 1645 → 1363 | 2160 → 1564 |
+| Light, RTX 4050 | 1543 → 1207 | 2405 → 2016 | 2401 → 1476 | 1847 → 1401 | 2190 → 1737 |
 | Normal, RTX 4050 | 3523 → 2498 | 4292 → 3438 | 4188 → 2958 | 4284 → 2919 | 5368 → 4530 |
 
-- "Boşta": 25 adımdan sonra, uygulama bir süre beklerken. Ana ekranın kendisi yaklaşık 220 ile 350 MB tutar.
-- Kazanç nereden geliyor: geri alma adımı başına tek kopya, küçülen şablon verisi, kaldırılan maske önbelleği, iş bitince ve boştayken bırakılan geçici tuvaller, haritaları tek tek üreten dışa aktarma.
-- Bedeli: dışa aktarma zayıf donanımda uzar, çünkü haritalar art arda üretilir. Bu belgede ekran kartı yokken yaklaşık 6,5 sn yerine 10 sn, dahili Intel'de 2,5 sn yerine 3,5 sn sürdü; RTX'te fark yok.
-- Dışa aktarılan dokular değişmedi: `npm run gold` 0.4.0 ile bit bit aynı sonucu verir.
-- Sonraki adımlar `docs/memory-plan.md` dosyasındadır (boş katmanlara tuval ayırmamak, görünmeyen yüzü sıkıştırılmış saklamak).
+- "Idle": after the 25 steps, while the app waits. The home screen itself takes about 220 to 350 MB.
+- Where the gain comes from: one copy per undo step, smaller template data, no per-layer mask cache, temporary canvases released when a job ends and when the app is idle, and an export that builds one map at a time.
+- The cost: export takes longer on weak hardware, because the maps are built one after another. With this document it took about 10 s instead of 6.5 s without a GPU, and 3.5 s instead of 2.5 s on integrated Intel; no difference on the RTX.
+- Exported textures did not change: `npm run gold` gives a bit-identical result to 0.4.0.
+- The next steps are in `docs/memory-plan.md` (no canvas for empty layers, keeping the hidden side compressed).
 
-### Geliştiriciler için: test bayrakları
+### For developers: test flags
 
-Bayraklar `npm start --` ya da `npx electron .` arkasına yazılır (örneğin `npm start -- --lowend`).
+Flags go after `npm start --` or `npx electron .` (for example `npm start -- --lowend`).
 
-| Bayrak | Ne yapar |
+| Flag | What it does |
 |---|---|
-| `--lowend` | Ekran kartı olmadan Hafif mod: en kötü durum. |
-| `--nogpu` | Ekran kartını kapatır; her şey işlemcide çizilir. Mod kayıtlı ayara göre seçilir (Otomatik ise Hafif). |
-| `--igpu` | Dizüstünde uygulamayı dahili ekran kartında çalıştırır. |
-| `--perf=normal`, `--perf=hafif` | Modu zorlar. Kayıtlı ayarı değiştirmez. |
-| `--selftest=perftest` | Yalnızca performans testini (`app/renderer/js/perftest.js`) çalıştırır. |
-| `--userdata=DIR` | Ayarlar, yedekler ve (kurulu sürümde) test çıktıları için başka bir profil klasörü kullanır (birden çok test yan yana). |
+| `--lowend` | Light mode without a graphics card: the worst case. |
+| `--nogpu` | Switches the graphics card off; everything is drawn on the processor. The mode follows the saved setting (Light if it is Automatic). |
+| `--igpu` | Runs the app on a laptop's integrated graphics. |
+| `--perf=normal`, `--perf=hafif` | Forces the mode (`hafif` = Light). Does not change the saved setting. |
+| `--selftest=perftest` | Runs only the performance test (`app/renderer/js/perftest.js`). |
+| `--userdata=DIR` | Uses another profile folder for settings, backups and (in the installed app) test output (several tests side by side). |
+| `--testlang=de` | The language that `--selftest=i18ntest`, `usertest` and `paneltest` switch to. |
 
-- `npm run perf` performans testini altı ayarda sırayla çalıştırır (GPU / dahili GPU / GPU'suz, her biri Normal ve Hafif) ve sonuçları tablo olarak yazar; ham sonuçlar `selftest/perf.json` dosyasına gider. Yalnızca bazılarını çalıştırmak için: `npm run perf -- --only=gpu-normal,nogpu-hafif`. `--repeat=3` her ayarı üç kez çalıştırıp ortancayı gösterir.
-- `npm run mem` bellek testini (`app/renderer/js/memtest.js`) beş ayarda çalıştırır: sabit bir belge kurar, sonra açılış, boyama, boşta bekleme, dışa aktarma, dönüştürme, kaydetme ve yeniden açma noktalarında belleği ölçer. Ham sonuçlar `selftest/mem.json` dosyasına gider. `--app=KLASÖR` eski bir sürümün kaynak klasörünü aynı testle ölçer (önce / sonra karşılaştırması için).
-- `npm run gold -- --save=DOSYA` sabit bir belgenin bütün çıktılarının (birleştirilmiş doku, malzeme haritaları, kaydedip açılan katmanlar) özetini kaydeder; `npm run gold -- --against=DOSYA` şimdiki kodla karşılaştırır. Bellek ya da hız için yapılan bir değişikliğin pikselleri değiştirmediğini böyle kanıtlarız. `--perf=hafif` Hafif modda çalıştırır.
-- `npm run fuzz` rastgele işlem testini (`app/renderer/js/fuzztest.js`) çalıştırır: sabit tohumlarla rastgele boyama, seçim, katman, maske, dönüştürme ve geri al / yinele adımları yapar; her adımdan sonra belgenin özetini beklenenle karşılaştırır ve hiçbir tuvalin bırakılmış olmadığını denetler. Hata olursa tohum ve adım numarasıyla yeniden üretilebilir. `npm run fuzz -- --perf=hafif` ya da `-- --lowend` ile öbür ayarlarda da çalışır.
-- Bayraklar birleştirilebilir: `--lowend --perf=normal` ekran kartı olmadan Normal modu dener.
-- Self test (`npm test`) Normal modda koşar; `--perf=hafif` eklenirse Hafif modda koşar.
+- `npm run perf` runs the performance test in six setups one after another (GPU / integrated GPU / no GPU, each in Normal and Light) and prints a table; the raw results go to `selftest/perf.json`. To run only some: `npm run perf -- --only=gpu-normal,nogpu-hafif`. `--repeat=3` runs each setup three times and shows the median.
+- `npm run mem` runs the memory test (`app/renderer/js/memtest.js`) in five setups: it builds a fixed document, then measures memory at opening, painting, idle, export, transform, save and reopen. The raw results go to `selftest/mem.json`. `--app=FOLDER` measures an older version's source folder with the same test (before / after comparisons).
+- `npm run gold -- --save=FILE` saves a fingerprint of every output of a fixed document (composited texture, material maps, layers after save and reopen); `npm run gold -- --against=FILE` compares the current code with it. This is how we prove that a memory or speed change did not change the pixels. `--perf=hafif` runs it in Light mode.
+- `npm run fuzz` runs the random operation test (`app/renderer/js/fuzztest.js`): with fixed seeds it paints, selects, edits layers and masks, transforms, undoes and redoes at random; after every step it compares a fingerprint of the document with the expected one and checks that no canvas was released while still in use. A failure can be reproduced from its seed and step number. It also runs in the other setups with `npm run fuzz -- --perf=hafif` or `-- --lowend`.
+- `--selftest=i18ntest` opens every menu command, tool, panel and dialog in another language and lists any text that is still Turkish. `--selftest=usertest` walks through 51 real user steps and takes a screenshot after each. `--selftest=paneltest` and `--selftest=mirrortest` check the panel layout and the live mirror.
+- Flags can be combined: `--lowend --perf=normal` tries Normal mode without a graphics card.
+- The self test (`npm test`) runs in Normal mode; add `--perf=hafif` to run it in Light mode.
 
-## İndirme
+## Download
 
-Kullanmak için GitHub'daki [Releases](https://github.com/masyourtdiscord-tech/Iris/releases) sayfasından `Iris-Setup-<sürüm>.exe` dosyasını indirip kur. Kurulum gerektirmeyen `Iris-<sürüm>-Portable.exe` de var. Kurulu uygulama yeni sürümleri kendisi indirir.
+To use Iris, download `Iris-Setup-<version>.exe` from the [Releases](https://github.com/masyourtdiscord-tech/Iris/releases) page on GitHub and install it. There is also `Iris-<version>-Portable.exe`, which needs no installation. The installed app downloads new versions by itself.
 
-Kaynaktan çalıştırmak için Node.js 20 veya üstü gerekir. Electron ilk `npm start` ya da `npm test` sırasında kendini indirir:
+Running from source needs Node.js 20 or newer. Electron downloads itself during the first `npm start` or `npm test`:
 
 ```powershell
 git clone https://github.com/masyourtdiscord-tech/Iris.git
@@ -219,92 +237,93 @@ npm install
 npm start
 ```
 
-### Yeni sürüm yayınlama
+### Publishing a new version
 
-1. `package.json` içindeki `version` değerini artır (örneğin 0.3.0 → 0.3.1) ve `npm test` çalıştır.
-2. `npm run dist` komutunu çalıştır.
-3. GitHub'da Releases → Draft a new release sayfasını aç. Etiket `v<sürüm>` olsun (örneğin `v0.3.1`).
-4. `dist/` içindeki üç dosyayı sürüme ekle: `Iris-Setup-<sürüm>.exe`, `Iris-Setup-<sürüm>.exe.blockmap` ve `latest.yml`. İstersen taşınabilir `Iris-<sürüm>-Portable.exe` dosyasını da ekle.
-5. Yayınla. Kurulu uygulamalar açılışta yeni sürümü bulur, indirir ve "Yeniden başlat ve güncelle" der.
+1. Raise `version` in `package.json` (for example 0.4.1 → 0.4.2) and run `npm test`.
+2. Run `npm run dist`.
+3. On GitHub, open Releases → Draft a new release. Use the tag `v<version>` (for example `v0.4.2`).
+4. Add these three files from `dist/` to the release: `Iris-Setup-<version>.exe`, `Iris-Setup-<version>.exe.blockmap` and `latest.yml`. You can also add the portable `Iris-<version>-Portable.exe`.
+5. Publish. Installed copies find the new version at startup, download it and offer "Restart and update".
 
-Not: Otomatik güncellemenin çalışması için repo herkese açık olmalı. Gizli repoda uygulama sürümleri göremez.
+Note: automatic updates only work while the repository is public. In a private repository the app cannot see releases.
 
-## Çalıştırma
+## Running
 
 ```powershell
 npm install
 npm start
 ```
 
-## Test
+## Testing
 
 ```powershell
 npm test
 ```
 
-`npm test` önce kaynak denetimini çalıştırır (her betik ayrıştırılır; satırın devamını yutan yorumlar yakalanır), sonra uygulamayı açıp self testi koşturur. Self test kendi profilini kullanır, senin ayarlarına ve yedeğine dokunmaz. Zayıf bilgisayar için: `npm test -- --lowend`.
+`npm test` first runs the source check (every script is parsed; comments that swallow the rest of a line are caught), then opens the app and runs the self test. The self test uses its own profile and never touches your settings or backups. For a weak computer: `npm test -- --lowend`.
 
-Test, uygulamayı gerçek araçlarla sürer:
-- kova, parça seçimi, fırça, silgi, parmak;
-- metin, kırpma maskesi, fotoğraf + dönüştürme;
-- geri al / yinele, aynalama, 3D önizleme;
-- dışa aktarma, kaydedip yeniden açma;
-- `.abr` okuma;
-- gruplar, maskeler, ayarlama katmanları, perspektif / çarpıtma, kalem ve yol üzerinde metin;
-- cetvel, kılavuz, ızgara yapışması, tuval döndürme, simetri;
-- 3D üstüne boyama, render, döner tabla videosu, Roblox dışa aktarma;
-- otomatik yedek ve kurtarma, özel kısayollar, dört dil;
-- hız ölçümü (boyama, imleç, yakınlaştırma fps).
+The test drives the app with its real tools:
+- bucket, part select, brush, eraser, smudge;
+- text, clipping masks, photo + transform;
+- undo / redo, mirroring, 3D preview;
+- export, save and reopen;
+- reading `.abr` files;
+- groups, masks, adjustment layers, perspective / warp, pen and text on a path;
+- rulers, guides, grid snapping, canvas rotation, symmetry;
+- painting on 3D, render, turntable video, Roblox export;
+- autosave and recovery, custom shortcuts, four languages;
+- pattern brush, hiding brushes, a 27-step undo round trip;
+- speed (painting, cursor and zoom fps).
 
-Ekran görüntüleri `selftest/` klasörüne yazılır.
+Screenshots are written to the `selftest/` folder.
 
-## Kurulum dosyası
+## Building the installer
 
 ```powershell
 npm run dist
 ```
 
-`dist/` altına kurulum (`Iris-Setup-<sürüm>.exe`, NSIS) ve taşınabilir `Iris-<sürüm>-Portable.exe` çıkar.
+This writes the installer (`Iris-Setup-<version>.exe`, NSIS) and the portable `Iris-<version>-Portable.exe` to `dist/`.
 
-- Derlemeden önce kaynak denetimi (`tools/check-src.mjs`) ve şablon denetimi (`tools/check-assets.mjs`) kendiliğinden çalışır; biri hata verirse derleme durur.
-- `npm run dist` **yayınlanabilir** sürümü derler: CB Models 2026 şablonları (`assets/guns/cb_*`) içinde yoktur. GitHub Releases'a yalnızca bu yüklenir.
-- `npm run dist:full` **özel** sürümü derler: bu makinedeki CB şablonları da içindedir. Dosya adları `-Full` ile biter, `dist-full/` altına çıkar ve kendini güncellemez (güncellerse CB'siz sürüme dönerdi). Bu sürüm yayınlanmaz; o modeller başka bir oyuna aittir.
-- Uygulama açıkken derlemek için başka bir klasör seç: `node tools/dist.mjs --out=dist-yeni`.
-- Şablonları elle denetlemek için: `node tools/check-assets.mjs`. Yeni klonlanmış repoda CB şablonları "kurulu değil" olarak sayılır; bu hata değildir.
+- Before building, the source check (`tools/check-src.mjs`) and the template check (`tools/check-assets.mjs`) run by themselves; if either fails, the build stops.
+- `npm run dist` builds the **public** version: the CB Models 2026 templates (`assets/guns/cb_*`) are not included. Only this version goes to GitHub Releases.
+- `npm run dist:full` builds a **private** version that also contains the CB templates on this machine. Its file names end in `-Full`, it goes to `dist-full/`, and it does not update itself (an update would replace it with the public version). This version is never published; those models belong to another game.
+- To build while the app is open, choose another folder: `node tools/dist.mjs --out=dist-new`.
+- To check the templates by hand: `node tools/check-assets.mjs`. In a freshly cloned repository the CB templates are counted as "not installed"; that is not an error.
 
- Kurulum sihirbazının görselleri `build/` klasöründe. Ayarlar, fırçalar ve yedekler `%APPDATA%\Iris Skin Studio` klasöründe durur; eski `Kontra Skin Studio` klasörü ilk açılışta oraya kopyalanır. Self testler kullanıcının ayarlarına ve otomatik yedeğine dokunmamak için ayrı bir profil kullanır: `%APPDATA%\Iris Skin Studio-selftest` (`--userdata=DIR` ile başka bir klasör seçilebilir). Uygulama zaten açıkken ikinci kez başlatılırsa (örneğin bir `.kskin` dosyasına çift tıklanınca) yeni pencere açılmaz; dosya açık olan pencerede açılır.
+The installer's images are in the `build/` folder. Settings, brushes and backups are stored in `%APPDATA%\Iris Skin Studio`; an old `Kontra Skin Studio` folder is copied there at the first start. Self tests use a separate profile so they never touch the user's settings and autosave: `%APPDATA%\Iris Skin Studio-selftest` (`--userdata=DIR` chooses another folder). If the app is started a second time while it is already open (for example by double-clicking a `.kskin` file), no new window opens; the file opens in the running window.
 
-## Şablonlar
+## Templates
 
-`assets/guns/<silah>/` altında şu dosyalar var:
-- `meta.json`: doku boyutu ve projeksiyon penceresi;
-- `id_L/R.png`: parça haritası;
+Each `assets/guns/<weapon>/` folder contains:
+- `meta.json`: texture size and projection window;
+- `id_L/R.png`: part map;
 - `lines_L/R.png`, `shade_L/R.png`, `thumb.png`;
-- `model.bin.gz`: 3D önizleme modeli.
+- `model.bin.gz`: the 3D preview model.
 
-Valve'ın CS2 silah OBJ'lerinden yeniden üretmek için:
-
-```powershell
-node tools/make-templates.mjs "C:\yol\weapon_obj_klasoru"
-```
-
-**Eşleme kuralı** (Kontra Blender kitleriyle aynı):
-- OBJ'de X yan, Y yukarı, Z namlu yönüdür.
-- Doku x'i z'den gelir: namlu ucu sol sayfada soldadır.
-- Doku y'si y'den gelir.
-- **SOL** sayfa silahın +X yüzüdür. **SAĞ** sayfa −X yüzüdür ve sağdan görüldüğü gibi çizilir (namlu sağda).
-
-AK-47, AWP ve M4A1-S, mevcut kitlerle uyumlu kalsın diye kitlerdeki pencereleri birebir kullanır.
-
-Bıçaklar cs2_bicaklar.blend dosyasından gelir. Blender betiği her bıçağı pozlanmış, ortalanmış ve inç ölçeğinde OBJ olarak çıkarır. Bıçaklar Z ekseni etrafında 180° döndürülür; böylece sırt yukarıda, uç da namlu gibi +Z yönünde olur:
+To rebuild them from Valve's CS2 weapon OBJs:
 
 ```powershell
-& "C:\Program Files\Blender Foundation\Blender 5.2\blender.exe" -b "C:\yol\cs2_bicaklar.blend" --python tools/knives-from-blend.py -- "C:\yol\obj_inch"
-node tools/make-templates.mjs "C:\yol\obj_inch"
+node tools/make-templates.mjs "C:\path\weapon_obj_folder"
 ```
 
-Betik OBJ'leri `--` sonrasında verilen klasöre yazar; klasör verilmezse .blend dosyasının yanındaki `obj_inch` klasörünü kullanır. `index.json` birleştirilerek güncellenir; bu yüzden silahlar ve bıçaklar ayrı ayrı üretilebilir.
+**Mapping rule** (the same as the Kontra Blender kits):
+- In the OBJ, X is the side, Y is up, Z points along the barrel.
+- Texture x comes from z: the muzzle is on the left of the left page.
+- Texture y comes from y.
+- The **left** page (`SOL`) is the weapon's +X side. The **right** page (`SAG`) is the −X side, drawn as seen from the right (muzzle on the right).
 
-## Telif
+AK-47, AWP and M4A1-S use exactly the windows of the existing kits, so they stay compatible with them.
 
-Silah ve bıçak şablonları (`assets/guns`) Valve'ın Counter-Strike 2 modellerinden üretildi. Bu modellerin hakları Valve Corporation'a aittir. Iris bir Valve ürünü değildir ve Valve ile bir bağlantısı yoktur. Hak sahibi isterse bu dosyalar repodan kaldırılır.
+The knives come from the file cs2_bicaklar.blend. A Blender script exports every knife posed, centered and in inches as an OBJ. The knives are rotated 180° around the Z axis, so the spine is up and the tip points to +Z like a barrel:
+
+```powershell
+& "C:\Program Files\Blender Foundation\Blender 5.2\blender.exe" -b "C:\path\cs2_bicaklar.blend" --python tools/knives-from-blend.py -- "C:\path\obj_inch"
+node tools/make-templates.mjs "C:\path\obj_inch"
+```
+
+The script writes the OBJs to the folder given after `--`; without one, it uses an `obj_inch` folder next to the .blend file. `index.json` is merged when it is updated, so weapons and knives can be generated separately.
+
+## Copyright
+
+The weapon and knife templates (`assets/guns`) were made from Valve's Counter-Strike 2 models. The rights to these models belong to Valve Corporation. Iris is not a Valve product and is not affiliated with Valve. If the rights holder asks, these files will be removed from the repository.
