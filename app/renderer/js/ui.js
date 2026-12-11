@@ -116,8 +116,10 @@ export function buildColor(S) {
   const sv = canvas(256, 140), hue = canvas(16, 140); sv.className = 'sv'; hue.className = 'hue';
   const hex = h('input', { type: 'text', maxlength: 7 }), R = h('input', { type: 'number', min: 0, max: 255 }), G = h('input', { type: 'number', min: 0, max: 255 }), B = h('input', { type: 'number', min: 0, max: 255 });
   const tgt = h('span', { class: 'seg', style: 'display:inline-flex;border:1px solid #3d4046;border-radius:5px;overflow:hidden' });
-  pb.append(h('div', { class: 'cp' }, sv, hue), h('div', { class: 'cp-row' }, tgt, hex), h('div', { class: 'cp-row' }, 'R', R, 'G', G, 'B', B));
-  cpState = { sv, hue, hex, R, G, B, tgt, hsv: [0, 0, 0] };
+  /* the colours used last (painted, filled, typed with): click sets the foreground (or the background while it is the target), right-click removes */
+  const rec = h('div', { class: 'recent-colors', title: 'Son kullanılan renkler · sağ tık: kaldır' });
+  pb.append(h('div', { class: 'cp' }, sv, hue), h('div', { class: 'cp-row' }, tgt, hex), h('div', { class: 'cp-row' }, 'R', R, 'G', G, 'B', B), rec);
+  cpState = { sv, hue, hex, R, G, B, tgt, rec, hsv: [0, 0, 0] };
   const pickSV = (e) => { const r = sv.getBoundingClientRect(); const s = clamp((e.clientX - r.left) / r.width), v = 1 - clamp((e.clientY - r.top) / r.height); cpState.hsv[1] = s; cpState.hsv[2] = v; apply(); };
   const pickH = (e) => { const r = hue.getBoundingClientRect(); cpState.hsv[0] = clamp((e.clientY - r.top) / r.height) * 359.9; apply(); };
   /* a cancelled pointer (touch / pen) never sends pointerup: lostpointercapture ends the drag too, or hovering would keep picking colours */
@@ -128,11 +130,15 @@ export function buildColor(S) {
   for (const inp of [R, G, B]) inp.onchange = () => { if ([R, G, B].some(i => i.value === '')) { refreshColor(S); return; } const c = rgb2hex(+R.value, +G.value, +B.value); S.colorTarget === 'bg' ? S.setBg(c) : S.setFg(c); };
   refreshColor(S);
 }
+export function refreshRecentColors(S) { if (!cpState || !cpState.rec) return; const el = cpState.rec; el.innerHTML = '';
+  for (const c of (S.recentColors || [])) el.append(h('div', { style: `background:${c}`, title: c, onclick: () => (S.colorTarget === 'bg' ? S.setBg(c) : S.setFg(c)), oncontextmenu: (e) => { e.preventDefault(); S.recentColors = S.recentColors.filter(x => x !== c); S.saveSettings && S.saveSettings(); refreshRecentColors(S); } }));
+  el.hidden = !el.children.length; }
 export function refreshColor(S) {
   if (!cpState) return; const c = S.colorTarget === 'bg' ? S.bg : S.fg, rgb = hex2rgb(c); const hsv = rgb2hsv(...rgb);
   if (hsv[1] > 0 && hsv[2] > 0) cpState.hsv[0] = hsv[0]; cpState.hsv[1] = hsv[1]; cpState.hsv[2] = hsv[2];
   cpState.hex.value = c; cpState.R.value = rgb[0]; cpState.G.value = rgb[1]; cpState.B.value = rgb[2];
   cpState.tgt.innerHTML = ''; for (const [k, l] of [['fg', 'Ön plan'], ['bg', 'Arka plan']]) cpState.tgt.append(h('button', { style: `border:0;padding:3px 8px;cursor:pointer;background:${S.colorTarget === k ? 'var(--acc2)' : 'var(--inp)'};color:${S.colorTarget === k ? '#fff' : 'var(--txt)'}`, onclick: () => { S.colorTarget = k; refreshColor(S); } }, l));
+  refreshRecentColors(S);
   const fgEl = $('.swatches .fg'), bgEl = $('.swatches .bg'); if (fgEl) { fgEl.style.background = S.fg; bgEl.style.background = S.bg; fgEl.style.outline = S.colorTarget === 'fg' ? '2px solid #4c8dff' : ''; bgEl.style.outline = S.colorTarget === 'bg' ? '2px solid #4c8dff' : ''; }
   paint();
 }

@@ -1,7 +1,7 @@
 {
   "name": "iris-skin-studio",
   "productName": "Iris",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "description": "Iris",
   "main": "app/main.js",
   "author": "Iris",

@@ -3,6 +3,31 @@
 Her sürümde gelenler. En yeni sürüm en üstte.
 Kaynak: README ve git geçmişi (`main` ve ayrıntılı geçmiş için `yerel-gecmis` dalı).
 
+## 0.4.2 (2026-12-11)
+
+Kolaylıklar ve tek, kendini güncelleyen sürüm.
+
+### Yeni
+
+- **Komut arama (Ctrl+K, Yardım → Komut Ara…).** Menüdeki bütün komutlar arayüz dilinde aranır; ok tuşları seçer, Enter çalıştırır, Esc kapatır. Kısayollar ve menü yolu yanında görünür.
+- **Son kullanılan renkler** Renk panelinin altında (en çok 14). Fırça, kova, degrade ve şekil adımlarının rengi eklenir; desenle boyama ve maske eklenmez. Tık seçer, sağ tık kaldırır.
+- **Favori ve son kullanılan silahlar** açılış ekranının en üstünde. Kartın köşesindeki yıldız favoriye ekler ya da çıkarır.
+- **Aynı Klasöre Yeniden Dışa Aktar (Ctrl+Alt+Shift+E).** Bu oturumda en son dışa aktarılan klasöre sormadan yeniden yazar; klasör yoksa normal dışa aktarma açılır.
+- **Alt + sağ tuşla sürükleme:** sağa/sola fırça boyutu, yukarı/aşağı yuvarlak fırçanın sertliği (Photoshop'taki gibi). Halka sürüklemenin başladığı yerde kalır, durum çubuğu değeri gösterir.
+- **Şablon paketleri.** Yardım → Şablon Paketi Ekle… bir klasördeki şablonları (ya da tek bir şablon klasörünü) `%APPDATA%\Iris Skin Studio\templates` altına kopyalar; kurulu olanlar atlanır. Paketler güncellemeden etkilenmez, açılış ekranında kendi bölümünde görünür ve projeler, 3D önizleme ve dışa aktarma onlarla da çalışır. Yardım → Şablon Paketleri Klasörünü Aç.
+
+### Değişen
+
+- **Full sürüm de kendini günceller.** İlk açılışta içindeki CB şablonlarını şablon paketlerine kopyalar; genel sürüme güncellense de şablonlar kalır.
+
+### Düzeltmeler
+
+- "Dışa aktarıldı → klasör" bildirimi, klasör yolunda `-` olduğunda Türkçe kalıyordu.
+
+### Test
+
+- `--selftest=packtest [--testlang=en|de|ru]`: şablon paketi kurma (iki kez ve tek klasör), açılış ekranı kartı, paket şablonunda skin, kaydet ve aç, 3D, son renkler, yeniden dışa aktarma, Alt + sağ sürükleme, komut arama, favoriler. Dört dilde 10/10.
+
 ## 0.4.1 (2026-12-11)
 
 Bellek turu ve hata düzeltmeleri. Dışa aktarılan dokular 0.4.0 ile bit bit aynıdır (`npm run gold` ile üç ayarda doğrulandı: ekran kartıyla Normal ve Hafif, ekran kartısız Hafif).

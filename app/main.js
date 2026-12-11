@@ -48,14 +48,14 @@ let win;
 function send(cmd, arg) { if (win && !win.isDestroyed()) win.webContents.send('menu', cmd, arg); }
 
 // PERF_SET: the performance setting the renderer reported (auto / normal / hafif), shown as the checked radio item
-let ACCEL = {}, LABELS = {}, PERF_SET = 'auto';
+let ACCEL = {}, LABELS = {}, PERF_SET = 'auto', MENU_CMDS = [];
 function buildMenu() {
   // user shortcut overrides (ACCEL) and translated labels (LABELS, keyed by the Turkish label) come from the renderer
   // each accelerator is given to one item only: a user's own shortcut wins over another command's default (and over the hidden Ctrl+Y)
   const norm = (a) => String(a).toLowerCase().replace(/commandorcontrol|cmdorctrl|command|cmd|control/g, 'ctrl').split('+').sort().join('+');
   const own = {}, used = new Set(); for (const c of Object.keys(ACCEL)) if (ACCEL[c]) own[norm(ACCEL[c])] = c;
   const pick = (cmd, a) => { if (!a) return undefined; const n = norm(a); if (used.has(n) || (n in own && own[n] !== cmd)) return undefined; used.add(n); return a; };
-  const m = (label, cmd, accelerator, extra = {}) => ({ label: LABELS[label] || LABELS[label.trim()] || label, accelerator: pick(cmd, cmd in ACCEL ? ACCEL[cmd] : accelerator), click: () => send(cmd), ...extra });
+  const m = (label, cmd, accelerator, extra = {}) => ({ label: LABELS[label] || LABELS[label.trim()] || label, accelerator: pick(cmd, cmd in ACCEL ? ACCEL[cmd] : accelerator), click: () => send(cmd), _cmd: cmd, ...extra });
   // performance radio items: the click also remembers the choice, so the check mark survives a menu rebuild even if the renderer never reports it
   const pm = (label, k) => m(label, 'perf:' + k, null, { type: 'radio', checked: PERF_SET === k, click: () => { send('perf:' + k); setImmediate(buildMenu); } });
   const sep = { type: 'separator' };
@@ -64,7 +64,7 @@ function buildMenu() {
       m('Yeni Skin (silah seç)…', 'new', 'CmdOrCtrl+N'), m('Yeni Boş Resim…', 'newImage', 'CmdOrCtrl+Alt+N'), m('Aç… (proje ya da resim)', 'open', 'CmdOrCtrl+O'), sep,
       m('Kaydet', 'save', 'CmdOrCtrl+S'), m('Farklı Kaydet…', 'saveAs', 'CmdOrCtrl+Shift+S'), sep,
       m('Fotoğraf Yerleştir…', 'place', 'CmdOrCtrl+Shift+P'), sep,
-      m('Dışa Aktar (skin dokuları / resim)…', 'export', 'CmdOrCtrl+E'), m('Roblox İçin Dışa Aktar (mesh + SurfaceAppearance)…', 'exportRoblox', 'CmdOrCtrl+Shift+R'), m('Resim Olarak Kaydet (PNG / JPG / WebP)…', 'exportSide', 'CmdOrCtrl+Alt+E'), sep,
+      m('Dışa Aktar (skin dokuları / resim)…', 'export', 'CmdOrCtrl+E'), m('Aynı Klasöre Yeniden Dışa Aktar', 'exportAgain', 'CmdOrCtrl+Alt+Shift+E'), m('Roblox İçin Dışa Aktar (mesh + SurfaceAppearance)…', 'exportRoblox', 'CmdOrCtrl+Shift+R'), m('Resim Olarak Kaydet (PNG / JPG / WebP)…', 'exportSide', 'CmdOrCtrl+Alt+E'), sep,
       { role: 'quit', label: 'Çıkış' } ] },
     { label: 'Düzen', submenu: [
       m('Geri Al', 'undo', 'CmdOrCtrl+Z'), m('Yinele', 'redo', 'CmdOrCtrl+Shift+Z'), m('Yinele ', 'redo', 'CmdOrCtrl+Y', { visible: false }), sep,
@@ -109,11 +109,13 @@ function buildMenu() {
       { label: 'Performans', submenu: [pm('Otomatik (bilgisayara göre)', 'auto'), pm('Normal (tam çözünürlük)', 'normal'), pm('Hafif (zayıf bilgisayar, yarım çözünürlük)', 'hafif'), sep, m('Performans Bilgisi…', 'perfInfo', null)] },
       { label: 'Dil / Language', submenu: [['tr', 'Türkçe'], ['en', 'English'], ['ru', 'Русский'], ['de', 'Deutsch']].map(([c, n]) => ({ label: n, click: () => send('lang:' + c) })) }, sep,
       m('3D Önizleme', 'view3d', 'F3'), { role: 'togglefullscreen', label: 'Tam Ekran' }, { role: 'toggleDevTools', label: 'Geliştirici Araçları' } ] },
-    { label: 'Yardım', submenu: [ m('Kılavuz', 'help', 'F1'), m('Klavye Kısayolları', 'shortcuts', null), m('Kısayolları Özelleştir…', 'keymap', null), sep, m('Güncellemeleri Denetle', 'checkUpdate', null), m('Şablon Klasörünü Aç', 'openGuns', null) ] },
+    { label: 'Yardım', submenu: [ m('Kılavuz', 'help', 'F1'), m('Komut Ara…', 'palette', 'CmdOrCtrl+K'), m('Klavye Kısayolları', 'shortcuts', null), m('Kısayolları Özelleştir…', 'keymap', null), sep, m('Güncellemeleri Denetle', 'checkUpdate', null), sep, m('Şablon Paketi Ekle…', 'importPack', null), m('Şablon Paketleri Klasörünü Aç', 'openPacks', null), m('Şablon Klasörünü Aç', 'openGuns', null) ] },
   ];
   const tr = (items) => items.map(it => { if (it.submenu) it.submenu = tr(it.submenu); if (it.role && it.label) it.label = LABELS[it.label] || it.label; else if (it.label && !it.click && LABELS[it.label]) it.label = LABELS[it.label]; return it; });
   // a broken custom shortcut must not leave the app with an old or empty menu: build once more with the default shortcuts
-  try { Menu.setApplicationMenu(Menu.buildFromTemplate(tr(tpl))); } catch (e) { console.warn('menu', e.message); if (Object.keys(ACCEL).length) { const keep = ACCEL; ACCEL = {}; try { buildMenu(); } finally { ACCEL = keep; } } }
+  /* the command palette (Komut Ara, Ctrl+K) lists every menu command with its translated label, its menu path and its shortcut */
+  const items = tr(tpl), cmds = []; const walk = (list, trail) => { for (const it of list) { if (it.submenu) walk(it.submenu, [...trail, it.label]); else if (it._cmd && it.label) cmds.push({ cmd: it._cmd, label: it.label, path: trail.join(' › '), accel: it.accelerator || '' }); delete it._cmd; } }; walk(items, []); MENU_CMDS = cmds;
+  try { Menu.setApplicationMenu(Menu.buildFromTemplate(items)); } catch (e) { console.warn('menu', e.message); if (Object.keys(ACCEL).length) { const keep = ACCEL; ACCEL = {}; try { buildMenu(); } finally { ACCEL = keep; } } }
 }
 
 function createWindow() {
@@ -145,10 +147,38 @@ function kskinArg(argv, cwd) { const a = (argv || []).slice(1).find(s => typeof 
 
 // ---------- IPC ----------
 // templates whose folder is missing (e.g. a set left out of a checkout) are simply not listed
-ipcMain.handle('guns:list', () => JSON.parse(fs.readFileSync(path.join(GUNS, 'index.json'), 'utf8')).filter(g => fs.existsSync(path.join(GUNS, g.id, 'meta.json'))));
-ipcMain.handle('guns:meta', (_e, id) => JSON.parse(fs.readFileSync(path.join(GUNS, id, 'meta.json'), 'utf8')));
-ipcMain.handle('guns:dir', () => GUNS);
-ipcMain.handle('guns:model', (_e, id) => { const b = zlib.gunzipSync(fs.readFileSync(path.join(GUNS, id, 'model.bin.gz'))); return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength); });
+/* Templates come from two places: the ones shipped with the app (GUNS) and template packs the user added, kept in
+   <userData>\templates\<id> (Şablon Paketi Ekle…). Packs survive updates, so extra sets (models of other games, the
+   user's own) never have to be part of a published build. A shipped template wins over a pack with the same id. */
+const PACKS = () => path.join(app.getPath('userData'), 'templates');
+const SAFE_ID = (id) => typeof id === 'string' && /^[\w.-]{1,80}$/.test(id) && id !== '.' && id !== '..';
+function packEntries() { const out = [], root = PACKS(); let names = []; try { names = fs.readdirSync(root); } catch { return out; }
+  for (const id of names) { if (!SAFE_ID(id)) continue; try { const m = JSON.parse(fs.readFileSync(path.join(root, id, 'meta.json'), 'utf8'));
+    if (!fs.existsSync(path.join(root, id, 'id_L.png'))) continue; out.push({ id, name: m.name || id, category: m.category || '', ...(m.set ? { set: m.set, setName: m.setName || m.set } : { set: 'pack', setName: 'Şablon paketleri' }), W: m.W, H: m.H, pack: true }); } catch { /* not a template folder */ } }
+  return out; }
+function builtinEntries() { try { return JSON.parse(fs.readFileSync(path.join(GUNS, 'index.json'), 'utf8')).filter(g => fs.existsSync(path.join(GUNS, g.id, 'meta.json'))); } catch { return []; } }
+/* the folder that holds template <id>: shipped first, then the packs */
+function tplRoot(id) { if (!SAFE_ID(id)) return GUNS; if (fs.existsSync(path.join(GUNS, id, 'meta.json'))) return GUNS; const p = PACKS(); return fs.existsSync(path.join(p, id, 'meta.json')) ? p : GUNS; }
+ipcMain.handle('guns:list', () => { const b = builtinEntries(), ids = new Set(b.map(g => g.id)); return [...b, ...packEntries().filter(g => !ids.has(g.id))]; });
+ipcMain.handle('guns:meta', (_e, id) => JSON.parse(fs.readFileSync(path.join(tplRoot(id), id, 'meta.json'), 'utf8')));
+ipcMain.handle('guns:dir', (_e, id) => (id ? tplRoot(id) : GUNS));
+ipcMain.handle('guns:packDir', () => { const p = PACKS(); try { fs.mkdirSync(p, { recursive: true }); } catch { /* shown as missing */ } return p; });
+ipcMain.handle('guns:model', (_e, id) => { const b = zlib.gunzipSync(fs.readFileSync(path.join(tplRoot(id), id, 'model.bin.gz'))); return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength); });
+/* adds every template folder found in `src` (the folder itself, or its subfolders) that is not installed yet */
+function importPack(src) { const res = { added: [], skipped: [], bad: 0 }; if (!src || !fs.existsSync(src)) return res;
+  const have = new Set([...builtinEntries().map(g => g.id), ...packEntries().map(g => g.id)]), dst = PACKS(); fs.mkdirSync(dst, { recursive: true });
+  const isTpl = (d) => fs.existsSync(path.join(d, 'meta.json')) && fs.existsSync(path.join(d, 'id_L.png')) && fs.existsSync(path.join(d, 'model.bin.gz'));
+  const dirs = isTpl(src) ? [src] : fs.readdirSync(src, { withFileTypes: true }).filter(e => e.isDirectory()).map(e => path.join(src, e.name)).filter(isTpl);
+  for (const d of dirs) { let id; try { id = JSON.parse(fs.readFileSync(path.join(d, 'meta.json'), 'utf8')).id || path.basename(d); } catch { res.bad++; continue; }
+    if (!SAFE_ID(id)) { res.bad++; continue; } if (have.has(id)) { res.skipped.push(id); continue; }
+    try { fs.cpSync(d, path.join(dst, id), { recursive: true }); res.added.push(id); have.add(id); } catch (e) { console.warn('pack', id, e.message); res.bad++; } }
+  return res; }
+ipcMain.handle('guns:importPack', (_e, src) => importPack(src));
+ipcMain.handle('menu:items', () => MENU_CMDS);
+/* a build that ships extra template sets (the private "full" build) copies them into the packs once, so they stay after the app updates to a build without them */
+/* runs in the background after the window opens (about 50 MB the first time); meta.json is copied last, so a half-copied folder is never listed as a pack */
+async function seedPacksFromBuiltin() { if (!app.isPackaged || SELFTEST) return; try { const extra = builtinEntries().filter(g => g.set); if (!extra.length) return; const dst = PACKS(); await fs.promises.mkdir(dst, { recursive: true });
+  for (const g of extra) { const to = path.join(dst, g.id); if (fs.existsSync(path.join(to, 'meta.json'))) continue; await fs.promises.cp(path.join(GUNS, g.id), to, { recursive: true, filter: (s) => path.basename(s) !== 'meta.json' }); await fs.promises.copyFile(path.join(GUNS, g.id, 'meta.json'), path.join(to, 'meta.json')); } } catch (e) { console.warn('seed packs', e.message); } }
 
 // native dialogs get their texts translated with the interface dictionary
 const L = (s) => (typeof s === 'string' && LABELS[s]) || s;
@@ -180,8 +210,7 @@ ipcMain.handle('menu:perf', (_e, setting) => { const k = setting && typeof setti
 // ---- automatic updates (installed app only; releases on GitHub) ----
 let updater = null;
 function setupUpdater() { if (!app.isPackaged || SELFTEST) return;
-  // the private "full" build (tools/dist.mjs --full, with extra template sets) never updates itself: an update would replace it with the public build
-  try { if (require('../package.json').irisFull) return; } catch { /* no package.json: carry on */ }
+  /* the private "full" build updates like the public one: its extra template sets were copied into the template packs at the first start (seedPacksFromBuiltin), so the update keeps them */
   try { updater = require('electron-updater').autoUpdater; } catch { return; }
   updater.autoDownload = true; updater.autoInstallOnAppQuit = true;
   const up = (state, extra = {}) => { if (win && !win.isDestroyed()) win.webContents.send('update', { state, ...extra }); };
@@ -252,5 +281,5 @@ ipcMain.on('log', (_e, ...a) => console.log('[renderer]', ...a));
 
 // a second start: bring this window forward and hand it the .kskin the second start was given
 app.on('second-instance', (_e, argv, cwd) => { if (!win || win.isDestroyed()) return; if (win.isMinimized()) win.restore(); win.show(); win.focus(); const f = kskinArg(argv, cwd); if (f) send('openPath', f); });
-app.whenReady().then(() => { if (!LOCK) return; buildMenu(); createWindow(); setupUpdater(); });
+app.whenReady().then(() => { if (!LOCK) return; buildMenu(); createWindow(); setupUpdater(); setTimeout(seedPacksFromBuiltin, 3000); });
 app.on('window-all-closed', () => app.quit());

@@ -95,6 +95,15 @@ Bitince Blender'a hazır doku haritalarını dışa aktarırsın.
 - **Diller.** Türkçe, English, Русский, Deutsch (Görünüm → Dil ya da açılış ekranı). Seçim hatırlanır.
 - **Kısayol özelleştirme.** Yardım → Kısayolları Özelleştir: araç tuşları ve menü kısayolları değiştirilebilir.
 
+### v0.4.2'de gelenler
+
+- **Komut arama (Ctrl+K).** Bir komutun adının bir kısmını yaz (bulanıklık, katman, aynala…), ok tuşlarıyla seç, Enter'a bas. Menüdeki her komut kısayoluyla birlikte burada.
+- **Son kullanılan renkler.** Boyadığın, doldurduğun ya da çizdiğin renkler renk seçicinin altında görünür. Tıklayınca yeniden seçilir; sağ tık kaldırır.
+- **Favori ve son kullanılan silahlar.** Silah kartındaki yıldıza tıkla: silah, açılış ekranının en üstünde Favoriler'de durur. Son açtığın silahlar Son kullanılanlar'da listelenir.
+- **Yeniden dışa aktar (Ctrl+Alt+Shift+E).** Dokuları, klasör sormadan, en son dışa aktardığın klasöre yeniden yazar.
+- **Sürükleyerek fırça boyutu.** Alt'a basılı tutup sağ tuşla sürükle: sağa/sola boyut, yukarı/aşağı yuvarlak fırçanın sertliği değişir (Photoshop'taki gibi).
+- **Şablon paketleri.** Yardım → Şablon Paketi Ekle… bir şablon klasörünü kullanıcı klasörüne kopyalar. Paketler her güncellemeden sonra yerinde kalır ve açılış ekranında kendi bölümlerinde görünür.
+
 ### v0.3.1'de gelenler
 
 - **Bağlı ayna.** Bir yüzü diğerine aynaladığında o yüz canlı ayna olur: kaynak yüzde yaptığın her şey 3D'ye, dışa aktarıma ve kayda kendiliğinden gelir. Aynalanan yüzü kendin düzenlersen bağlantı kopar ve yüz bağımsız olur. Bağlantı projeyle birlikte kaydedilir.
@@ -270,7 +279,7 @@ npm run dist
 
 - Derlemeden önce kaynak denetimi (`tools/check-src.mjs`) ve şablon denetimi (`tools/check-assets.mjs`) kendiliğinden çalışır; biri hata verirse derleme durur.
 - `npm run dist` **yayınlanabilir** sürümü derler: CB Models 2026 şablonları (`assets/guns/cb_*`) içinde yoktur. GitHub Releases'a yalnızca bu yüklenir.
-- `npm run dist:full` **özel** sürümü derler: bu makinedeki CB şablonları da içindedir. Dosya adları `-Full` ile biter, `dist-full/` altına çıkar ve kendini güncellemez (güncellerse CB'siz sürüme dönerdi). Bu sürüm yayınlanmaz; o modeller başka bir oyuna aittir.
+- `npm run dist:full` **özel** sürümü derler: bu makinedeki CB şablonları da içindedir. Dosya adları `-Full` ile biter ve `dist-full/` altına çıkar. İlk açılışta CB şablonlarını kullanıcının şablon paketlerine kopyalar; böylece genel sürüme güncellenir ve şablonları kaybetmez. Bu sürüm yayınlanmaz; o modeller başka bir oyuna aittir.
 - Uygulama açıkken derlemek için başka bir klasör seç: `node tools/dist.mjs --out=dist-yeni`.
 - Şablonları elle denetlemek için: `node tools/check-assets.mjs`. Yeni klonlanmış repoda CB şablonları "kurulu değil" olarak sayılır; bu hata değildir.
 

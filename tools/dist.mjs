@@ -2,8 +2,8 @@
 //   node tools/dist.mjs            the PUBLIC build: no third-party template sets (assets/guns/cb_* is left out),
 //                                  safe to upload to GitHub Releases; output in dist/
 //   node tools/dist.mjs --full     a PRIVATE build that also packs the cb_ templates found on this machine. It must not be
-//                                  published (those models belong to another game). Its file names end in "-Full", its
-//                                  updater is off (an update would replace it with the public build), output in dist-full/
+//                                  published (those models belong to another game). Its file names end in "-Full". It updates itself like the public build: at its first start it copies its
+//                                  extra templates into the user's template packs, so an update to the public build keeps them; output in dist-full/
 //   --out=DIR                      another output folder (for example while the app in dist/ is running)
 // The source check and the template check run first; a broken template or a swallowed line stops the build.
 import { createRequire } from 'node:module'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import { spawnSync } from 'node:child_process';
@@ -17,9 +17,7 @@ for (const check of [['tools/check-src.mjs'], ['tools/check-assets.mjs', '--quie
 const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')), cfg = JSON.parse(JSON.stringify(pkg.build));
 if (full) {
   cfg.files = cfg.files.filter(f => !f.includes('cb_'));
-  cfg.extraMetadata = { irisFull: true };
   cfg.nsis.artifactName = '${productName}-Setup-${version}-Full.${ext}'; cfg.portable.artifactName = '${productName}-${version}-Full-Portable.${ext}';
-  cfg.publish = null;
 }
 cfg.directories = { ...(cfg.directories || {}), output: outArg || (full ? 'dist-full' : 'dist') };
 const builder = require('electron-builder');

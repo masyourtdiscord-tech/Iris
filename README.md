@@ -101,6 +101,15 @@ When you are done, you export texture maps that are ready for Blender (or for Ro
 - **Languages.** English, Deutsch, Русский, Türkçe (View → Language or the home screen). The choice is remembered.
 - **Custom shortcuts.** Help → Customize Shortcuts: tool keys and menu shortcuts can be changed.
 
+### New in v0.4.2
+
+- **Command search (Ctrl+K).** Type part of a command's name in your language (blur, layer, mirror…), pick it with the arrow keys and press Enter. Every menu command is there, with its shortcut.
+- **Recent colors.** The colors you painted, filled or drew with appear under the color picker. Click one to use it again; right-click removes it.
+- **Favorite and recent weapons.** Click the star on a weapon card to keep it under Favorites at the top of the home screen. The weapons you opened last are listed under Recently used.
+- **Export again (Ctrl+Alt+Shift+E).** Writes the textures again into the folder you exported to last, with no folder dialog.
+- **Brush size by dragging.** Hold Alt and drag with the right mouse button: left/right changes the size, up/down the hardness of a round brush (as in Photoshop).
+- **Template packs.** Help → Add Template Pack… copies a folder of templates into your user folder. Packs stay after every update and show up in their own section on the home screen.
+
 ### New in v0.3.1
 
 - **Linked mirror.** When you mirror one side onto the other, that side becomes a live mirror: everything you do on the source side reaches the 3D preview, the export and the save automatically. If you edit the mirrored side yourself, the link is removed and that side becomes independent. The link is saved with the project.
@@ -287,7 +296,7 @@ This writes the installer (`Iris-Setup-<version>.exe`, NSIS) and the portable `I
 
 - Before building, the source check (`tools/check-src.mjs`) and the template check (`tools/check-assets.mjs`) run by themselves; if either fails, the build stops.
 - `npm run dist` builds the **public** version: the CB Models 2026 templates (`assets/guns/cb_*`) are not included. Only this version goes to GitHub Releases.
-- `npm run dist:full` builds a **private** version that also contains the CB templates on this machine. Its file names end in `-Full`, it goes to `dist-full/`, and it does not update itself (an update would replace it with the public version). This version is never published; those models belong to another game.
+- `npm run dist:full` builds a **private** version that also contains the CB templates on this machine. Its file names end in `-Full` and it goes to `dist-full/`. At its first start it copies the CB templates into the user's template packs, so it can update itself to the public version and keep them. This version is never published; those models belong to another game.
 - To build while the app is open, choose another folder: `node tools/dist.mjs --out=dist-new`.
 - To check the templates by hand: `node tools/check-assets.mjs`. In a freshly cloned repository the CB templates are counted as "not installed"; that is not an error.
 
