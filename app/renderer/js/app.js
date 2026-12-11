@@ -457,6 +457,33 @@ async function mirrorSide(ask = true) { const d = S.doc, o = d.side === 'L' ? 'R
   const prevLink = d.mirrorLink || null, link = { from: d.side, to: o, map: new Map(d.face.layers.map((L, i) => [L.id, nl[i]])) }; d.face.layers.forEach((L, i) => { nl[i]._mk = mirrorKey(L); nl[i]._ps = propKey(L); });
   const it = layerItem(of, 'Diğer yüze aynala', before, nl, ba, of.active); S.commit({ ...it, undo() { it.undo(); d.mirrorLink = prevLink; refreshSideTabs(); }, redo() { it.redo(); d.mirrorLink = link; refreshSideTabs(); } }); d.mirrorLink = link; refreshSideTabs();
   d.edits[o]++; S.faceRev[o]++; toast(o === 'L' ? 'Aynalandı: sol yüz bağlı ayna oldu, bu yüzdeki değişiklikleri kendiliğinden alır.' : 'Aynalandı: sağ yüz bağlı ayna oldu, bu yüzdeki değişiklikleri kendiliğinden alır.', 3500); }
+/* Dikişleri Eşitle. The model's top and bottom faces have no texture of their own: they read the edge rows of the silhouette,
+   one half from L and the other from R (mirrored: R(1 - u, v) sits where L(u, v) does). Where the two edges differ, a hard
+   seam shows on the model (3D preview, Blender, Roblox). This puts a "Dikiş" layer on top of both faces: in a band along the
+   silhouette edge (holes included), the average of L and the mirrored R (or one face's colours), fading out inward. One step, undoable. */
+async function seamMatch() {
+  const d = S.doc; if (d.meta.custom) { toast('Boş resimde tek yüz var.'); return; }
+  if (d.mirrorLink) { toast('Yüzler canlı aynalı: dikiş zaten eşit.', 3500); return; }
+  const v = await dialog({ title: 'Dikişleri Eşitle', fields: [{ type: 'info', label: 'Silahın üstü ve altı, sol ve sağ yüzün kenarından boyanır. Bu iki kenar farklıysa 3D modelde dikiş çizgisi çıkar. Kenar şeridi iki yüzde aynı renge getirilir (üstte yeni "Dikiş" katmanı).' },
+    { key: 'w', label: 'Şerit genişliği (px)', type: 'range', min: 2, max: Math.max(200, Math.round(d.H * 0.15)), value: Math.max(12, Math.round(d.H * 0.05)) },
+    { key: 'k', label: 'Renk', type: 'select', value: 'avg', options: [['avg', 'İki yüzün ortası'], ['L', 'Sol yüzün kenarı'], ['R', 'Sağ yüzün kenarı']] }], ok: 'Eşitle' });
+  if (!v) return; const W = d.W, H = d.H, bw = Math.max(1, +v.w || 6);
+  const FL = flattenFaceAlpha(d, 'L'), FR = flattenFaceAlpha(d, 'R');
+  const A = canvas(W, H, 'tmp'), ag = A.getContext('2d');
+  const mirrorInto = (g, src) => { g.save(); g.translate(W, 0); g.scale(-1, 1); g.drawImage(src, 0, 0); g.restore(); };
+  if (v.k === 'L') ag.drawImage(FL, 0, 0); else if (v.k === 'R') mirrorInto(ag, FR); else { ag.drawImage(FL, 0, 0); ag.globalAlpha = 0.5; mirrorInto(ag, FR); ag.globalAlpha = 1; }
+  release(FL); release(FR);
+  /* the default band is about 5 % of the height: the 3D preview reads the model's top from a blurred copy, which a narrower band would not reach */
+  /* band weight in a face's own pixels: the outside of its silhouette blurred inward, alpha doubled (1 at the edge, about 0 at the band width), kept inside */
+  const band = (sil) => { const o = canvas(W, H, 'tmp'), og = o.getContext('2d'); og.fillStyle = '#fff'; og.fillRect(0, 0, W, H); og.globalCompositeOperation = 'destination-out'; og.drawImage(sil, 0, 0, W, H);
+    const b = canvas(W, H, 'tmp'), bg = b.getContext('2d'); bg.filter = `blur(${bw / 2}px)`; bg.drawImage(o, 0, 0); bg.filter = 'none'; bg.globalCompositeOperation = 'lighter'; og.globalCompositeOperation = 'copy'; og.drawImage(b, 0, 0); bg.drawImage(o, 0, 0);
+    bg.globalCompositeOperation = 'destination-in'; bg.drawImage(sil, 0, 0, W, H); release(o); return b; };
+  const layerFor = (s) => { const L = new Layer('Dikiş', W, H), g = L.ctx, wgt = band(d.tpl[s].mask); if (s === 'L') g.drawImage(A, 0, 0); else mirrorInto(g, A); g.globalCompositeOperation = 'destination-in'; g.drawImage(wgt, 0, 0); g.globalCompositeOperation = 'source-over'; release(wgt); L.touch(); return L; };
+  const fL = d.faces.L, fR = d.faces.R, bL = snapFace(fL), bR = snapFace(fR); const nL = layerFor('L'), nR = layerFor('R'); release(A);
+  fL.layers = [...fL.layers, nL]; fL.active = fL.layers.length - 1; fR.layers = [...fR.layers, nR]; fR.active = fR.layers.length - 1; const aL = snapFace(fL), aR = snapFace(fR);
+  S.commit({ label: 'Dikişleri eşitle', bytes: onlyBytes(bL.layers, aL.layers) + onlyBytes(bR.layers, aR.layers), undo() { restoreFace(fL, bL); restoreFace(fR, bR); }, redo() { restoreFace(fL, aL); restoreFace(fR, aR); } });
+  d.edits.L++; d.edits.R++; S.faceRev.L++; S.faceRev.R++; buildLayers(S); S.view.redraw(); update3d(true); toast('Dikiş katmanı iki yüze eklendi. Beğenmezsen Geri Al; şerit genişliğini değiştirip yeniden dene.', 4500); }
+S.seamMatch = seamMatch;
 // ---------- live mirror (the linked face follows its source; only changed layers are redrawn) ----------
 const mirrorKey = (L) => L.rev + '|' + (L.kind || 'pixel') + '|' + (L.mask ? 1 : 0);
 const propKey = (L) => JSON.stringify([L.material, L.style || {}, L.adj || null]);
@@ -549,6 +576,7 @@ S.cmd = async (c) => { idleKick();
       for (const q of p) { try { const img = await imageFromBytes(await api.fs.read(q), mimeOf(q)); const pt = { id: 'p' + Date.now() + Math.random(), name: q.split(/[\\/]/).pop().replace(/\.[^.]+$/, ''), tile: patternFromImage(img) }; S.patterns.push(pt); S.pattern = pt; } catch (e) { console.error(e); toast('Açılamadı: ' + q.split(/[\\/]/).pop(), 3500); } }
       await saveUserPatterns(S.patterns); S.brushTab = 'pattern'; buildBrushPanel(S); toast('Desen eklendi.'); break; }
     case 'mirrorSide': if (d.meta.custom) { toast('Boş resimde tek yüz var.'); return; } await mirrorSide(); break;
+    case 'seamMatch': await seamMatch(); break;
     case 'toggleSide': if (!d.meta.custom) setSide(d.side === 'L' ? 'R' : 'L'); break;
     case 'layerNew': S.addLayer(); break;
     case 'layerDup': { if (!L) return; structural('Katmanı çoğalt', (ff) => { const [a, b] = blockOf(ff, L), map = new Map(); const copies = ff.layers.slice(a, b + 1).map(o => { const n = new Layer(o === L ? o.name + ' kopya' : o.name, d.W, d.H, o.kind || 'pixel'); map.set(o.id, n.id);

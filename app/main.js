@@ -84,7 +84,7 @@ function buildMenu() {
         m('Skin: Kenar Aşınması…', 'flt:wear', null), m('Skin: Kir / Eskitme…', 'flt:grime', null) ] },
       m('Katman Stili (Efektler)…', 'layerStyle', null), sep,
       m('Görüntü Boyutu…', 'imageSize', 'CmdOrCtrl+Alt+I'), m('Tuval Boyutu…', 'canvasSize', 'CmdOrCtrl+Alt+C'), sep,
-      m('Bu Yüzü Diğer Yüze Aynala', 'mirrorSide', null), m('Yüz Değiştir (Sol / Sağ)', 'toggleSide', 'Tab', { registerAccelerator: false }) ] },
+      m('Bu Yüzü Diğer Yüze Aynala', 'mirrorSide', null), m('Dikişleri Eşitle (sol / sağ kenar)…', 'seamMatch', null), m('Yüz Değiştir (Sol / Sağ)', 'toggleSide', 'Tab', { registerAccelerator: false }) ] },
     { label: 'Katman', submenu: [
       m('Yeni Katman', 'layerNew', 'CmdOrCtrl+Shift+N'), m('Katmanı Çoğalt', 'layerDup', 'CmdOrCtrl+J'), m('Katmanı Sil', 'layerDel', null), sep,
       m('Yeni Grup', 'groupNew', null), m('Grupla', 'layerGroup', 'CmdOrCtrl+G'), m('Grubu Çöz', 'layerUngroup', 'CmdOrCtrl+Shift+G'), sep,

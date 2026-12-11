@@ -1006,5 +1006,17 @@
  "Toksik": "Toxisch",
  "Vaporwave": "Vaporwave",
  "Yeni rastgele degrade: sürükleyerek uygula.": "Neuer Zufallsverlauf: zum Anwenden ziehen.",
- "Şeker": "Bonbon"
+ "Şeker": "Bonbon",
+ "Dikiş": "Naht",
+ "Dikiş katmanı iki yüze eklendi. Beğenmezsen Geri Al; şerit genişliğini değiştirip yeniden dene.": "Eine Naht-Ebene wurde beiden Seiten hinzugefügt. Gefällt sie nicht: rückgängig machen und eine andere Streifenbreite versuchen.",
+ "Dikişleri Eşitle": "Nähte angleichen",
+ "Dikişleri Eşitle (sol / sağ kenar)…": "Nähte angleichen (linker / rechter Rand)…",
+ "Dikişleri eşitle": "Nähte angleichen",
+ "Eşitle": "Angleichen",
+ "Sağ yüzün kenarı": "Rand der rechten Seite",
+ "Silahın üstü ve altı, sol ve sağ yüzün kenarından boyanır. Bu iki kenar farklıysa 3D modelde dikiş çizgisi çıkar. Kenar şeridi iki yüzde aynı renge getirilir (üstte yeni \"Dikiş\" katmanı).": "Ober- und Unterseite der Waffe werden aus den Rändern der linken und rechten Seite gemalt. Unterscheiden sich diese Ränder, zeigt das 3D-Modell eine Naht. Der Randstreifen bekommt auf beiden Seiten dieselben Farben (neue Ebene „Naht“ oben).",
+ "Sol yüzün kenarı": "Rand der linken Seite",
+ "Yüzler canlı aynalı: dikiş zaten eşit.": "Die Seiten sind live gespiegelt: die Naht passt bereits.",
+ "İki yüzün ortası": "Mittel beider Seiten",
+ "Şerit genişliği (px)": "Streifenbreite (px)"
 }

@@ -1006,5 +1006,17 @@
  "Toksik": "Токсичный",
  "Vaporwave": "Vaporwave",
  "Yeni rastgele degrade: sürükleyerek uygula.": "Новый случайный градиент: протяните, чтобы применить.",
- "Şeker": "Конфета"
+ "Şeker": "Конфета",
+ "Dikiş": "Шов",
+ "Dikiş katmanı iki yüze eklendi. Beğenmezsen Geri Al; şerit genişliğini değiştirip yeniden dene.": "Слой шва добавлен на обе стороны. Если не нравится, отмените и попробуйте другую ширину полосы.",
+ "Dikişleri Eşitle": "Выровнять швы",
+ "Dikişleri Eşitle (sol / sağ kenar)…": "Выровнять швы (левый / правый край)…",
+ "Dikişleri eşitle": "Выровнять швы",
+ "Eşitle": "Выровнять",
+ "Sağ yüzün kenarı": "Край правой стороны",
+ "Silahın üstü ve altı, sol ve sağ yüzün kenarından boyanır. Bu iki kenar farklıysa 3D modelde dikiş çizgisi çıkar. Kenar şeridi iki yüzde aynı renge getirilir (üstte yeni \"Dikiş\" katmanı).": "Верх и низ оружия окрашиваются по краям левой и правой сторон. Если эти края различаются, на 3D-модели виден шов. Полоса по краю получает одинаковые цвета на обеих сторонах (новый слой «Шов» сверху).",
+ "Sol yüzün kenarı": "Край левой стороны",
+ "Yüzler canlı aynalı: dikiş zaten eşit.": "Стороны зеркалятся вживую: шов уже совпадает.",
+ "İki yüzün ortası": "Среднее двух сторон",
+ "Şerit genişliği (px)": "Ширина полосы (px)"
 }

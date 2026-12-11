@@ -1006,5 +1006,17 @@
  "Toksik": "Toxic",
  "Vaporwave": "Vaporwave",
  "Yeni rastgele degrade: sürükleyerek uygula.": "New random gradient: drag to apply it.",
- "Şeker": "Candy"
+ "Şeker": "Candy",
+ "Dikiş": "Seam",
+ "Dikiş katmanı iki yüze eklendi. Beğenmezsen Geri Al; şerit genişliğini değiştirip yeniden dene.": "A seam layer was added to both sides. If you do not like it, undo and try another band width.",
+ "Dikişleri Eşitle": "Match Seams",
+ "Dikişleri Eşitle (sol / sağ kenar)…": "Match Seams (left / right edge)…",
+ "Dikişleri eşitle": "Match seams",
+ "Eşitle": "Match",
+ "Sağ yüzün kenarı": "Right side edge",
+ "Silahın üstü ve altı, sol ve sağ yüzün kenarından boyanır. Bu iki kenar farklıysa 3D modelde dikiş çizgisi çıkar. Kenar şeridi iki yüzde aynı renge getirilir (üstte yeni \"Dikiş\" katmanı).": "The top and bottom of the weapon are painted from the edges of the left and right sides. If those two edges differ, a seam line shows on the 3D model. The edge band is given the same colours on both sides (a new \"Seam\" layer on top).",
+ "Sol yüzün kenarı": "Left side edge",
+ "Yüzler canlı aynalı: dikiş zaten eşit.": "The sides are live-mirrored: the seam already matches.",
+ "İki yüzün ortası": "Average of both sides",
+ "Şerit genişliği (px)": "Band width (px)"
 }
