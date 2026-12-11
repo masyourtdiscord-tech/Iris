@@ -207,25 +207,22 @@ export function makeTools(S) {
 
   // ---------- fill tools ----------
   T.gradient = { id: 'gradient', name: 'Degrade', key: 'G', icon: 'gradient', snaps: true,
-    opts: [{ k: 'kind', type: 'seg', options: [['linear', 'Doğrusal'], ['radial', 'Dairesel'], ['reflected', 'Yansımalı']] }, { k: 'colors', type: 'select', label: 'Renkler', options: () => S.gradients.map(g => [g.id, g.name, !!g.user]) }, { k: 'gedit', type: 'buttons', items: [['Degradeyi düzenle…', 'gradientEdit']] },
+    opts: [{ k: 'kind', type: 'seg', options: [['linear', 'Doğrusal'], ['radial', 'Dairesel'], ['reflected', 'Yansımalı'], ['angle', 'Açısal'], ['diamond', 'Elmas']] }, { k: 'colors', type: 'select', label: 'Renkler', options: () => S.gradients.map(g => [g.id, g.name, !!g.user]) }, { k: 'gedit', type: 'buttons', items: [['Degradeyi düzenle…', 'gradientEdit'], ['Rastgele renkler', 'gradientRandom']] },
+      { k: 'repeat', label: 'Tekrar', type: 'range', min: 1, max: 12 }, { k: 'mirror', label: 'Aynalı tekrar', type: 'check' }, { k: 'noise', label: 'Gren', type: 'range', min: 0, max: 100, unit: '%' },
+      { k: 'blendMode', type: 'select', label: 'Mod', options: [['source-over', 'Normal'], ['multiply', 'Çoğalt'], ['screen', 'Ekran'], ['overlay', 'Bindirme'], ['soft-light', 'Yumuşak Işık'], ['hard-light', 'Sert Işık'], ['color-dodge', 'Renk Soldurma'], ['color-burn', 'Renk Yakma'], ['darken', 'Koyulaştır'], ['lighten', 'Açıklaştır'], ['difference', 'Fark'], ['hue', 'Ton'], ['saturation', 'Doygunluk'], ['color', 'Renk'], ['luminosity', 'Parlaklık']] },
       { k: 'opacity', label: 'Opaklık', type: 'range', min: 1, max: 100, unit: '%' }, { k: 'reverse', label: 'Ters', type: 'check' }, { k: 'partLock', label: 'Parçaya kilitle', type: 'check' }],
     down(e, p) { if (!editable()) return; this.a = p; this.b = p; }, move(e, p) { if (!this.a) return; let [x, y] = p; if (e.shiftKey) { const a = Math.atan2(y - this.a[1], x - this.a[0]), r = Math.hypot(x - this.a[0], y - this.a[1]), s = Math.round(a / (Math.PI / 4)) * (Math.PI / 4); x = this.a[0] + Math.cos(s) * r; y = this.a[1] + Math.sin(s) * r; } this.b = [x, y]; S.view.redrawOver(); },
     up() { if (!this.a) return; const [a, b] = [this.a, this.b]; this.a = null; if (Math.hypot(b[0] - a[0], b[1] - a[1]) < 2) return; const D = doc(), o = S.opts.gradient, L = layer();
-      const t = canvas(D.W, D.H, 'tmp'), g = t.getContext('2d'); let gr; const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
-      if (o.kind === 'radial') gr = g.createRadialGradient(a[0], a[1], 0, a[0], a[1], len); else if (o.kind === 'reflected') gr = g.createLinearGradient(2 * a[0] - b[0], 2 * a[1] - b[1], b[0], b[1]); else gr = g.createLinearGradient(a[0], a[1], b[0], b[1]);
-      let stops = S.gradientStops(o.colors);
-      if (o.kind === 'reflected') stops = [...stops.map(([p, c]) => [(1 - p) / 2, c]).reverse(), ...stops.map(([p, c]) => [0.5 + p / 2, c])];
-      for (const [p, c] of stops) gr.addColorStop(o.reverse ? 1 - p : p, c);
-      g.fillStyle = gr; g.fillRect(0, 0, D.W, D.H); const m = effectiveMask(a[0], a[1], o.partLock); if (m) { g.globalCompositeOperation = 'destination-in'; g.drawImage(m, 0, 0); }
+      const t = canvas(D.W, D.H, 'tmp'), g = t.getContext('2d'); drawGradient(g, D.W, D.H, a, b, o, S.gradientStops(o.colors)); const m = effectiveMask(a[0], a[1], o.partLock); if (m) { g.globalCompositeOperation = 'destination-in'; g.drawImage(m, 0, 0); }
       /* t is local; m is ours only when it is a fresh part mask (effectiveMask otherwise returns the face's selection, which must live on) */
       const ownM = m && m !== face().sel ? m : null, mt = S.maskTarget();
       if (mt) { const id = g.getImageData(0, 0, D.W, D.H), p = id.data; for (let i = 0; i < p.length; i += 4) { const a = (p[i] * 0.3 + p[i + 1] * 0.59 + p[i + 2] * 0.11) / 255 * p[i + 3]; p[i] = p[i + 1] = p[i + 2] = 255; p[i + 3] = a; } g.putImageData(id, 0, 0);
         const tok = beginPixels(mt), mg = mt.ctx; mg.save(); mg.globalAlpha = o.opacity / 100; mg.globalCompositeOperation = 'destination-out'; if (m) mg.drawImage(m, 0, 0); else mg.fillRect(0, 0, D.W, D.H); mg.globalCompositeOperation = 'lighter'; mg.drawImage(t, 0, 0); mg.restore(); mt.touch(); release(t, ownM); S.commit(endPixels(tok, 'Maske degradesi')); return; }
-      const tok = beginPixels(L); const lg = L.ctx; lg.save(); lg.globalAlpha = o.opacity / 100; lg.globalCompositeOperation = L.lockAlpha ? 'source-atop' : 'source-over'; lg.drawImage(t, 0, 0); lg.restore(); L.touch(); release(t, ownM); S.commit({ ...endPixels(tok, 'Degrade'), usesColor: true }); },
+      const tok = beginPixels(L); const lg = L.ctx; lg.save(); lg.globalAlpha = o.opacity / 100; lg.globalCompositeOperation = L.lockAlpha ? 'source-atop' : (o.blendMode || 'source-over'); lg.drawImage(t, 0, 0); lg.restore(); L.touch(); release(t, ownM); S.commit({ ...endPixels(tok, 'Degrade'), usesColor: true }); },
     overlay(g, v) { if (!this.a) return; const [ax, ay] = v.toScr(...this.a), [bx, by] = v.toScr(...this.b); g.strokeStyle = '#fff'; g.lineWidth = 2; g.beginPath(); g.moveTo(ax, ay); g.lineTo(bx, by); g.stroke(); g.fillStyle = S.fg; g.beginPath(); g.arc(ax, ay, 5, 0, 7); g.fill(); g.stroke(); g.fillStyle = S.bg; g.beginPath(); g.arc(bx, by, 5, 0, 7); g.fill(); g.stroke(); } };
 
   T.bucket = { id: 'bucket', name: 'Boya Kovası', key: 'G', icon: 'bucket',
-    opts: [{ k: 'target', type: 'seg', options: [['part', 'Tüm parça'], ['color', 'Benzer renk'], ['sel', 'Seçim / katman']] }, { k: 'source', type: 'seg', options: [['fg', 'Renk'], ['pattern', 'Desen']] }, { k: 'patScale', label: 'Desen ölçeği', type: 'range', min: 10, max: 800, unit: '%' },
+    opts: [{ k: 'target', type: 'seg', options: [['part', 'Tüm parça'], ['color', 'Benzer renk'], ['sel', 'Seçim / katman']] }, { k: 'source', type: 'seg', options: [['fg', 'Renk'], ['pattern', 'Desen'], ['tint', 'Desen + renk']] }, { k: 'patScale', label: 'Desen ölçeği', type: 'range', min: 10, max: 800, unit: '%' },
       { k: 'tol', label: 'Tolerans', type: 'range', min: 0, max: 255 }, { k: 'contig', label: 'Bitişik', type: 'check' }, { k: 'all', label: 'Tüm katmanlar', type: 'check' }, { k: 'opacity', label: 'Opaklık', type: 'range', min: 1, max: 100, unit: '%' }],
     down(e, [x, y]) { if (!editable()) return; const D = doc(), o = S.opts.bucket, L = layer(); let m = null;
       const target = doc().meta.custom && o.target === 'part' ? 'color' : o.target;
@@ -238,7 +235,7 @@ export function makeTools(S) {
         if (lum(S.fg) < 0.5) { mg.globalCompositeOperation = 'destination-out'; if (m) mg.drawImage(m, 0, 0); else mg.fillRect(0, 0, D.W, D.H); } else { if (m) { const t2 = canvas(D.W, D.H, 'tmp'), t2g = t2.getContext('2d'); t2g.fillStyle = '#fff'; t2g.fillRect(0, 0, D.W, D.H); t2g.globalCompositeOperation = 'destination-in'; t2g.drawImage(m, 0, 0); mg.drawImage(t2, 0, 0); release(t2); } else { mg.fillStyle = '#fff'; mg.fillRect(0, 0, D.W, D.H); } }
         mg.restore(); mt.touch(); release(ownM); S.commit(endPixels(tok, 'Maskeyi doldur')); return; }
       /* patScale % is relative to the full-size texture: a Hafif document (res 0.5) draws the tile at half size in its own pixels */
-      const tok = beginPixels(L); fillThrough(L, m, { color: S.fg, pattern: o.source === 'pattern' ? S.pattern && S.pattern.tile : null, patScale: o.patScale / 100 * (D.res || 1), opacity: o.opacity / 100, W: D.W, H: D.H }); release(ownM); S.commit({ ...endPixels(tok, 'Boya kovası'), usesColor: o.source !== 'pattern' }); } };
+      const tok = beginPixels(L); const usePat = o.source === 'pattern' || o.source === 'tint'; fillThrough(L, m, { color: S.fg, pattern: usePat ? S.pattern && S.pattern.tile : null, tint: o.source === 'tint' ? S.fg : null, patScale: o.patScale / 100 * (D.res || 1), opacity: o.opacity / 100, W: D.W, H: D.H }); release(ownM); S.commit({ ...endPixels(tok, 'Boya kovası'), usesColor: o.source !== 'pattern' }); } };
 
   T.eyedropper = { id: 'eyedropper', name: 'Damlalık', key: 'I', icon: 'eyedropper', opts: [{ k: 'sample', type: 'seg', options: [['all', 'Tüm katmanlar'], ['layer', 'Bu katman']] }, { k: 'avg', type: 'select', label: 'Örnek', options: [['1', 'Tek nokta'], ['3', '3×3 ortalama'], ['5', '5×5 ortalama']] }],
     down(e, p) { this.pick(e, p); }, move(e, p) { if (e.buttons) this.pick(e, p); },
@@ -310,4 +307,30 @@ export function samplePath(P, step = 3) { const out = []; const pts = P.pts; if 
     for (let k = 1; k <= n; k++) { const t = k / n, s = 1 - t; out.push([s * s * s * p0[0] + 3 * s * s * t * p1[0] + 3 * s * t * t * p2[0] + t * t * t * p3[0], s * s * s * p0[1] + 3 * s * s * t * p1[1] + 3 * s * t * t * p2[1] + t * t * t * p3[1]]); } };
   for (let i = 1; i < pts.length; i++) seg(pts[i - 1], pts[i]); if (P.closed && pts.length > 1) seg(pts[pts.length - 1], pts[0]); return out; }
 function pointInPoly([x, y], P) { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { if (((P[i][1] > y) !== (P[j][1] > y)) && (x < (P[j][0] - P[i][0]) * (y - P[i][1]) / (P[j][1] - P[i][1]) + P[i][0])) c = !c; } return c; }
+/* Gradient fill of the whole canvas from a to b. kind: linear, radial, reflected, angle (around a, starting toward b) or diamond
+   (a square turned toward b). The stops are [pos, css colour]; repeat squeezes them N times along the way (mirror flips every other
+   copy), reverse turns them round, noise adds grain to the colour (alpha left alone). Used by the gradient tool and its test. */
+export function drawGradient(g, W, H, a, b, o, base) {
+  const len = Math.max(1, Math.hypot(b[0] - a[0], b[1] - a[1])), ang = Math.atan2(b[1] - a[1], b[0] - a[0]);
+  /* reversed: the list is turned round too, so hard stops (two colours at one position) keep their order */
+  let stops = (o.reverse ? [...base].reverse().map(([p, c]) => [1 - p, c]) : base.map(([p, c]) => [p, c])).sort((x, y) => x[0] - y[0]);
+  const n = Math.max(1, Math.min(12, Math.round(o.repeat || 1)));
+  if (n > 1) { const one = stops; stops = []; for (let k = 0; k < n; k++) { const flip = o.mirror && k % 2 === 1; for (const [p, c] of one) stops.push([(k + (flip ? 1 - p : p)) / n, c]); } stops.sort((x, y) => x[0] - y[0]); }
+  if (o.kind === 'reflected') stops = [...stops.map(([p, c]) => [(1 - p) / 2, c]).reverse(), ...stops.map(([p, c]) => [0.5 + p / 2, c])];
+  const add = (gr) => { for (const [p, c] of stops) gr.addColorStop(Math.max(0, Math.min(1, p)), c); return gr; };
+  if (o.kind === 'diamond') {
+    /* four triangles, each a linear gradient from the centre to its edge; outside the diamond the last colour */
+    g.fillStyle = stops[stops.length - 1][1]; g.fillRect(0, 0, W, H);
+    const u = [Math.cos(ang) * len, Math.sin(ang) * len], v = [-u[1], u[0]], P = (s, t2) => [a[0] + s[0] * t2, a[1] + s[1] * t2];
+    for (const [s1, s2] of [[u, v], [v, [-u[0], -u[1]]], [[-u[0], -u[1]], [-v[0], -v[1]]], [[-v[0], -v[1]], u]]) {
+      const p1 = P(s1, 1), p2 = P(s2, 1), mid = [(p1[0] + p2[0]) / 2, (p1[1] + p2[1]) / 2];
+      g.save(); g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(...P(s1, 1.002)); g.lineTo(...P(s2, 1.002)); g.closePath(); g.clip(); g.fillStyle = add(g.createLinearGradient(a[0], a[1], mid[0], mid[1])); g.fillRect(0, 0, W, H); g.restore(); }
+  } else {
+    let gr; if (o.kind === 'radial') gr = g.createRadialGradient(a[0], a[1], 0, a[0], a[1], len); else if (o.kind === 'angle') gr = g.createConicGradient(ang, a[0], a[1]); else if (o.kind === 'reflected') gr = g.createLinearGradient(2 * a[0] - b[0], 2 * a[1] - b[1], b[0], b[1]); else gr = g.createLinearGradient(a[0], a[1], b[0], b[1]);
+    g.fillStyle = add(gr); g.fillRect(0, 0, W, H);
+  }
+  const amt = Math.max(0, Math.min(100, o.noise || 0)) / 100;
+  if (amt > 0) { const id = g.getImageData(0, 0, W, H), d = id.data, s = amt * 90; for (let i = 0; i < d.length; i += 4) { const r = (Math.random() - 0.5) * s; d[i] += r; d[i + 1] += r; d[i + 2] += r; } g.putImageData(id, 0, 0); }
+}
+
 export const TOOL_ORDER = [['move'], ['marquee'], ['lasso'], ['wand'], '-', ['eyedropper'], ['brush'], ['clone'], ['eraser'], ['gradient', 'bucket'], ['smudge'], ['dodge', 'burn'], '-', ['pen'], ['text'], ['shape'], '-', ['hand', 'rotate'], ['zoom']];

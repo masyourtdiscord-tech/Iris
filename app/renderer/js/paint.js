@@ -205,10 +205,12 @@ export function floodMask(data, W, H, x, y, tol = 32, contiguous = true) {
   return out;
 }
 // fill a layer through a mask with a colour or a pattern tile
-export function fillThrough(layer, mask, { color = null, pattern = null, patScale = 1, opacity = 1, blend = 'source-over', W, H }) {
+export function fillThrough(layer, mask, { color = null, pattern = null, patScale = 1, opacity = 1, blend = 'source-over', tint = null, W, H }) {
   const t = Stroke.shared('fill', W, H), g = t.getContext('2d'); g.clearRect(0, 0, W, H);
   if (pattern) { const p = g.createPattern(pattern, 'repeat'); if (patScale !== 1) p.setTransform(new DOMMatrix().scale(patScale)); g.fillStyle = p; } else g.fillStyle = color;
-  g.fillRect(0, 0, W, H); if (mask) { g.globalCompositeOperation = 'destination-in'; g.drawImage(mask, 0, 0); g.globalCompositeOperation = 'source-over'; }
+  g.fillRect(0, 0, W, H);
+  /* tinted pattern ('Desen + renk'): the pattern multiplied by the colour, its own transparency kept */
+  if (pattern && tint) { const p = g.fillStyle; g.globalCompositeOperation = 'multiply'; g.fillStyle = tint; g.fillRect(0, 0, W, H); g.globalCompositeOperation = 'destination-in'; g.fillStyle = p; g.fillRect(0, 0, W, H); g.globalCompositeOperation = 'source-over'; } if (mask) { g.globalCompositeOperation = 'destination-in'; g.drawImage(mask, 0, 0); g.globalCompositeOperation = 'source-over'; }
   const lg = layer.ctx; lg.save(); lg.globalAlpha = opacity; lg.globalCompositeOperation = layer.lockAlpha ? 'source-atop' : blend; lg.drawImage(t, 0, 0); lg.restore(); layer.touch();
   /* the fill scratch is read only by the drawImage above */
   Stroke.releaseKeys('fill');
