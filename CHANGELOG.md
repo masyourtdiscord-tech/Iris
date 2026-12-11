@@ -38,6 +38,7 @@ Bellek turu ve hata düzeltmeleri. Dışa aktarılan dokular 0.4.0 ile bit bit a
 
 - **Paneller boyutlandırılabilir:** sağ panel sütununun sol kenarı sürüklenerek genişletilir; Fırçalar / Desenler paneli alt kenarından uzatılır. Boyutlar hatırlanır, kenara çift tıklamak varsayılana döndürür.
 - **Pencereler boyutlandırılabilir:** her pencere sağ alt köşesinden büyütülüp küçültülebilir.
+- **Fırça ve desen gizleme:** her fırçanın ve desenin (hazır olanlar dahil) sol üst köşesinde gizle düğmesi var. Gizlenenler panelden kalkar, silinmez; **Gizlenenleri göster** düğmesiyle geri gelir. Seçim hatırlanır.
 
 ### Çeviri
 

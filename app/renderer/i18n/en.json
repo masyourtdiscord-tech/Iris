@@ -960,5 +960,9 @@
  "{0} (aynalı)": "{0} (mirrored)",
  "Sürükle: panel genişliği · çift tık: varsayılan": "Drag: panel width · double-click: default",
  "Sürükle: panel yüksekliği · çift tık: varsayılan": "Drag: panel height · double-click: default",
- "Iris projesi": "Iris project"
+ "Iris projesi": "Iris project",
+ "Gizle": "Hide",
+ "Göster": "Show",
+ "Gizlenenleri göster ({0})": "Show hidden ({0})",
+ "Gizlenenleri sakla": "Hide hidden ones again"
 }

@@ -130,6 +130,10 @@ input[type=range] { accent-color: var(--acc); }
 .bitem .nm { position: absolute; left: 0; right: 0; bottom: 0; font-size: 9px; background: rgba(0,0,0,.6); color: #fff; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bitem .x { position: absolute; right: 1px; top: 0; font-size: 10px; color: #c33; display: none; }
 .bitem:hover .x { display: block; }
+/* hide / show button (top left, on hover) and hidden items shown faded while "show hidden" is on */
+.bitem .hd { position: absolute; left: 2px; top: 0; font-size: 11px; line-height: 14px; color: #fff; background: rgba(0,0,0,.55); border-radius: 3px; padding: 0 3px; display: none; }
+.bitem:hover .hd { display: block; }
+.bitem.hid { opacity: .4; } .bitem.hid .hd { display: block; }
 .bactions { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
 .swgrid { display: grid; grid-template-columns: repeat(auto-fill, 20px); gap: 3px; }
 .swgrid div { width: 20px; height: 20px; border-radius: 3px; cursor: pointer; border: 1px solid #000; }

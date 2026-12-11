@@ -82,16 +82,27 @@ export function drawTipPreview(c, b) { const g = c.getContext('2d'), W = c.width
 function brushPopup(S, anchor, toolId) {
   closeMenu(); const r = anchor.getBoundingClientRect(); const m = h('div', { id: 'ctxMenu', style: `position:fixed;left:${r.left}px;top:${r.bottom + 4}px;z-index:70;background:var(--bg2);border:1px solid var(--line);border-radius:8px;padding:10px;width:360px;box-shadow:0 8px 24px rgba(0,0,0,.4)` });
   const grid = h('div', { class: 'bgrid', style: 'max-height:300px' }); fillBrushGrid(S, grid, toolId, () => { closeMenu(); buildOptions(S); });
-  m.append(grid, h('div', { class: 'bactions' }, h('button', { class: 'btn small', onclick: () => { closeMenu(); S.cmd('importBrush'); } }, '+ Fırça içe aktar (PNG / .abr)'), h('button', { class: 'btn small', onclick: () => { closeMenu(); S.brushSettings(toolId); } }, 'Ayarlar…')));
+  const acts = h('div', { class: 'bactions' }); const drawActs = () => { acts.innerHTML = ''; acts.append(h('button', { class: 'btn small', onclick: () => { closeMenu(); S.cmd('importBrush'); } }, '+ Fırça içe aktar (PNG / .abr)'), h('button', { class: 'btn small', onclick: () => { closeMenu(); S.brushSettings(toolId); } }, 'Ayarlar…'));
+    const tg = hiddenToggle(S, 'brushes', () => { fillBrushGrid(S, grid, toolId, () => { closeMenu(); buildOptions(S); }); drawActs(); }); if (tg) acts.append(tg); };
+  drawActs(); grid.addEventListener('hidchange', drawActs);
+  m.append(grid, acts);
   document.body.append(m); setTimeout(() => document.addEventListener('mousedown', outside, true)); document.addEventListener('keydown', menuKey, true);
 }
+/* hiding brushes and patterns (built-in ones too): a hidden item leaves the panels until "Gizlenenleri göster" is on; nothing is deleted */
+const hidList = (S, k) => { if (!S.hidden) S.hidden = { brushes: [], patterns: [] }; return S.hidden[k] || (S.hidden[k] = []); };
+const isHidden = (S, k, id) => hidList(S, k).includes(id);
+function hideBtn(S, k, id, redraw) { const on = isHidden(S, k, id);
+  return h('span', { class: 'hd', title: on ? 'Göster' : 'Gizle', onclick: (e) => { e.stopPropagation(); const L = hidList(S, k); if (on) L.splice(L.indexOf(id), 1); else L.push(id); S.saveSettings && S.saveSettings(); redraw(); } }, on ? '◉' : '⊘'); }
+function hiddenToggle(S, k, redraw) { const n = hidList(S, k).length; if (!n && !S.showHidden) return null;
+  return h('button', { class: 'btn small', onclick: () => { S.showHidden = !S.showHidden; redraw(); } }, S.showHidden ? 'Gizlenenleri sakla' : `Gizlenenleri göster (${n})`); }
 function fillBrushGrid(S, grid, toolId, after) {
   grid.innerHTML = ''; const cur = S.opts[toolId] ? S.opts[toolId].brushId : S.opts.brush.brushId;
-  for (const b of S.brushes) { const c = canvas(64, 64); drawTipPreview(c, b);
+  for (const b of S.brushes) { const hid = isHidden(S, 'brushes', b.id); if (hid && !S.showHidden && b.id !== cur) continue; const c = canvas(64, 64); drawTipPreview(c, b);
     /* the user's own names are never translated: their tooltip sits on the canvas and the protected name strip, not on the item (whose ✕ tooltip is translated) */
     if (!b.builtin) c.title = b.name;
-    const it = h('div', { class: 'bitem' + (b.id === cur ? ' on' : ''), title: b.builtin ? b.name : null, onclick: () => { (S.opts[toolId] || S.opts.brush).brushId = b.id; after && after(); } }, c, h('span', { class: 'nm', ...(b.builtin ? {} : { 'data-noi18n': '', title: b.name }) }, b.name));
+    const it = h('div', { class: 'bitem' + (b.id === cur ? ' on' : '') + (hid ? ' hid' : ''), title: b.builtin ? b.name : null, onclick: () => { (S.opts[toolId] || S.opts.brush).brushId = b.id; after && after(); } }, c, h('span', { class: 'nm', ...(b.builtin ? {} : { 'data-noi18n': '', title: b.name }) }, b.name));
     if (!b.builtin) it.append(h('span', { class: 'x', title: 'Sil', onclick: (e) => { e.stopPropagation(); S.deleteBrush(b.id); fillBrushGrid(S, grid, toolId, after); } }, '✕'));
+    it.append(hideBtn(S, 'brushes', b.id, () => { fillBrushGrid(S, grid, toolId, after); grid.dispatchEvent(new Event('hidchange')); }));
     grid.append(it); }
 }
 
@@ -138,18 +149,19 @@ export function buildBrushPanel(S) {
   $$('.ph button', p).forEach(b => { b.classList.toggle('on', b.dataset.t === tab); b.onclick = () => { S.brushTab = b.dataset.t; buildBrushPanel(S); }; });
   pb.innerHTML = '';
   if (tab === 'history') { buildHistory(S); return; }
-  if (tab === 'brush') { const grid = h('div', { class: 'bgrid' }); const tid = ['eraser', 'clone', 'smudge', 'dodge', 'burn'].includes(S.tool?.id) ? S.tool.id : 'brush'; fillBrushGrid(S, grid, tid, () => { buildBrushPanel(S); buildOptions(S); });
-    pb.append(grid, h('div', { class: 'bactions' }, h('button', { class: 'btn small', onclick: () => S.cmd('importBrush') }, '+ Fırça (PNG / .abr)'), h('button', { class: 'btn small', onclick: () => S.cmd('defineBrush') }, 'Seçimden fırça'), h('button', { class: 'btn small', onclick: () => S.brushSettings(tid) }, 'Ayarlar…'))); }
+  if (tab === 'brush') { const grid = h('div', { class: 'bgrid' }); const tid = ['eraser', 'clone', 'smudge', 'dodge', 'burn'].includes(S.tool?.id) ? S.tool.id : 'brush'; fillBrushGrid(S, grid, tid, () => { buildBrushPanel(S); buildOptions(S); }); grid.addEventListener('hidchange', () => buildBrushPanel(S));
+    pb.append(grid, h('div', { class: 'bactions' }, h('button', { class: 'btn small', onclick: () => S.cmd('importBrush') }, '+ Fırça (PNG / .abr)'), h('button', { class: 'btn small', onclick: () => S.cmd('defineBrush') }, 'Seçimden fırça'), h('button', { class: 'btn small', onclick: () => S.brushSettings(tid) }, 'Ayarlar…'), hiddenToggle(S, 'brushes', () => buildBrushPanel(S)))); }
   else if (tab === 'pattern') { const grid = h('div', { class: 'bgrid' });
-    for (const pt of S.patterns) { const c = canvas(64, 64), g = c.getContext('2d'); g.fillStyle = g.createPattern(pt.tile, 'repeat'); g.fillRect(0, 0, 64, 64);
+    for (const pt of S.patterns) { const hid = isHidden(S, 'patterns', pt.id); if (hid && !S.showHidden && S.pattern !== pt) continue; const c = canvas(64, 64), g = c.getContext('2d'); g.fillStyle = g.createPattern(pt.tile, 'repeat'); g.fillRect(0, 0, 64, 64);
       if (!pt.builtin) c.title = pt.name;
-      const it = h('div', { class: 'bitem pat' + (S.pattern === pt ? ' on' : ''), title: pt.builtin ? pt.name : null, onclick: () => { S.pattern = pt;
+      const it = h('div', { class: 'bitem pat' + (S.pattern === pt ? ' on' : '') + (hid ? ' hid' : ''), title: pt.builtin ? pt.name : null, onclick: () => { S.pattern = pt;
         /* with the brush active the pattern goes to the brush (its own colours unless "Desen + renk" is already on), otherwise to the bucket */
         if (S.tool && S.tool.id === 'brush') { if (S.opts.brush.source !== 'tint') S.opts.brush.source = 'pattern'; buildBrushPanel(S); buildOptions(S); toast(`Desen: ${pt.name} (Fırça → Desen)`); return; }
         S.opts.bucket.source = 'pattern'; buildBrushPanel(S); if (S.tool && S.tool.id === 'bucket') buildOptions(S); toast(`Desen: ${pt.name} (Boya kovası → Desen)`); } }, c, h('span', { class: 'nm', ...(pt.builtin ? {} : { 'data-noi18n': '', title: pt.name }) }, pt.name));
-      if (!pt.builtin) it.append(h('span', { class: 'x', onclick: (e) => { e.stopPropagation(); S.deletePattern(pt.id); buildBrushPanel(S); } }, '✕')); grid.append(it); }
+      if (!pt.builtin) it.append(h('span', { class: 'x', title: 'Sil', onclick: (e) => { e.stopPropagation(); S.deletePattern(pt.id); buildBrushPanel(S); } }, '✕'));
+      it.append(hideBtn(S, 'patterns', pt.id, () => buildBrushPanel(S))); grid.append(it); }
     pb.append(grid, h('div', { class: 'bactions' }, h('button', { class: 'btn small', onclick: () => S.cmd('importPattern') }, '+ Görselden desen'), h('button', { class: 'btn small', onclick: () => S.cmd('definePattern') }, 'Seçimden desen'), h('button', { class: 'btn small', onclick: () => { S.setTool('bucket'); S.opts.bucket.source = 'pattern'; buildOptions(S); } }, 'Kovayla uygula'),
-      h('button', { class: 'btn small', onclick: () => { S.setTool('brush'); if (S.opts.brush.source !== 'tint') S.opts.brush.source = 'pattern'; buildOptions(S); } }, 'Fırçayla boya'))); }
+      h('button', { class: 'btn small', onclick: () => { S.setTool('brush'); if (S.opts.brush.source !== 'tint') S.opts.brush.source = 'pattern'; buildOptions(S); } }, 'Fırçayla boya'), hiddenToggle(S, 'patterns', () => buildBrushPanel(S)))); }
   else { const grid = h('div', { class: 'swgrid' });
     for (const c of S.swatches) grid.append(h('div', { style: `background:${c}`, title: c + ' · sağ tık: sil', onclick: () => S.setFg(c), oncontextmenu: (e) => { e.preventDefault(); S.swatches = S.swatches.filter(x => x !== c); S.saveSwatches(); buildBrushPanel(S); } }));
     pb.append(grid, h('div', { class: 'bactions' }, h('button', { class: 'btn small', onclick: () => { if (!S.swatches.includes(S.fg)) S.swatches.push(S.fg); S.saveSwatches(); buildBrushPanel(S); } }, '+ Ön plan rengini ekle'))); }

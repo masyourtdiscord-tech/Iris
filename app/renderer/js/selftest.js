@@ -594,6 +594,14 @@ export async function runSelfTest(S) {
       check(b[3] > 200 && b[1] < a[1] && b[2] > 25 && b[0] < 40, 'fırça "Desen + renk" ile deseni fırça rengiyle boyar (' + [...b].join(',') + ')');
       for (let i = 0; i < 4; i++) { S.cmd('undo'); await wait(30); }
     } finally { S.opts.brush.source = src0; S.opts.brush.patScale = ps0; S.pattern = pat0; S.fg = fg0; release(tile); if (tool0) S.setTool(tool0); } }
+  /* fırça / desen gizleme: the hide button on an item takes it out of the panel, "show hidden" brings it back faded, and showing it again restores it */
+  { const tabBtn = document.querySelector('#pBrushes .ph button[data-t="brush"]'), cur0 = S.opts.brush.brushId, tool0 = S.tool && S.tool.id; S.setTool('brush'); tabBtn.click(); await wait(50);
+    const items = () => [...document.querySelectorAll('#pBrushes .bgrid .bitem')], n0 = items().length, victim = items().find(it => !it.classList.contains('on'));
+    victim.querySelector('.hd').click(); await wait(50); const n1 = items().length, hid1 = S.hidden.brushes.length;
+    const tog = [...document.querySelectorAll('#pBrushes .bactions button')].pop(); tog.click(); await wait(50); const n2 = items().length, faded = document.querySelectorAll('#pBrushes .bgrid .bitem.hid').length;
+    document.querySelector('#pBrushes .bgrid .bitem.hid .hd').click(); await wait(50); const hid2 = S.hidden.brushes.length; S.showHidden = false; tabBtn.click(); await wait(50);
+    check(n1 === n0 - 1 && hid1 === 1 && n2 === n0 && faded === 1 && hid2 === 0 && items().length === n0 && S.opts.brush.brushId === cur0, `fırça gizle / göster (${n0} → ${n1} → ${n2}, soluk ${faded})`);
+    if (tool0) S.setTool(tool0); }
   try { log('bellek (MB): ' + JSON.stringify(await api.sys.mem())); } catch (e) { log('bellek ölçülemedi: ' + (e && e.message || e)); }
   clearTimeout(watchdog); log('ALL PASSED'); await api.test.done(0);
 }

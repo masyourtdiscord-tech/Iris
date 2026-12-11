@@ -960,5 +960,9 @@
  "{0} (aynalı)": "{0} (зеркально)",
  "Sürükle: panel genişliği · çift tık: varsayılan": "Перетащите: ширина панели · двойной щелчок: по умолчанию",
  "Sürükle: panel yüksekliği · çift tık: varsayılan": "Перетащите: высота панели · двойной щелчок: по умолчанию",
- "Iris projesi": "Проект Iris"
+ "Iris projesi": "Проект Iris",
+ "Gizle": "Скрыть",
+ "Göster": "Показать",
+ "Gizlenenleri göster ({0})": "Показать скрытые ({0})",
+ "Gizlenenleri sakla": "Снова скрыть скрытые"
 }

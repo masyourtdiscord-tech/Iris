@@ -960,5 +960,9 @@
  "{0} (aynalı)": "{0} (gespiegelt)",
  "Sürükle: panel genişliği · çift tık: varsayılan": "Ziehen: Bedienfeldbreite · Doppelklick: Standard",
  "Sürükle: panel yüksekliği · çift tık: varsayılan": "Ziehen: Bedienfeldhöhe · Doppelklick: Standard",
- "Iris projesi": "Iris-Projekt"
+ "Iris projesi": "Iris-Projekt",
+ "Gizle": "Ausblenden",
+ "Göster": "Einblenden",
+ "Gizlenenleri göster ({0})": "Ausgeblendete zeigen ({0})",
+ "Gizlenenleri sakla": "Ausgeblendete wieder verbergen"
 }
