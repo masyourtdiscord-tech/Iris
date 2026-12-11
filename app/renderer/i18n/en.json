@@ -945,5 +945,20 @@
  "Desen + renk": "Pattern + color",
  "Desen: {0} (Fırça → Desen)": "Pattern: {0} (Brush → Pattern)",
  "Fırça neyle boyar: ön plan rengi, Desenler panelinde seçili desen (kendi renkleriyle) ya da ön plan rengiyle boyanmış desen": "What the brush paints with: the foreground color, the pattern selected in the Patterns panel (in its own colors) or that pattern colored with the foreground color",
- "Fırçayla boya": "Paint with brush"
+ "Fırçayla boya": "Paint with brush",
+ "sağ tık: diğer araçlar": "right-click: more tools",
+ "sağ tık: sil": "right-click: delete",
+ "sağ tık: menü": "right-click: menu",
+ "sağ tık: grup": "right-click: group",
+ "Ctrl+tık: çoklu seçim": "Ctrl+click: multiple selection",
+ "çift tık: düzenle": "double-click: edit",
+ "Çift tık: yeniden adlandır": "Double-click: rename",
+ "{0} katman": "{0} layers",
+ "{0} parça": "{0} part",
+ "{0} kopya": "{0} copy",
+ "{0} (kesilen)": "{0} (cut)",
+ "{0} (aynalı)": "{0} (mirrored)",
+ "Sürükle: panel genişliği · çift tık: varsayılan": "Drag: panel width · double-click: default",
+ "Sürükle: panel yüksekliği · çift tık: varsayılan": "Drag: panel height · double-click: default",
+ "Iris projesi": "Iris project"
 }

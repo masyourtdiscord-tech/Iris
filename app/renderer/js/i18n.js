@@ -24,21 +24,41 @@ export function tr(s) {
 function translate(s) {
   const lead = s.match(/^\s*/)[0], trail = s.match(/\s*$/)[0], core = s.trim();
   if (!core) return s;
-  let r = exact.get(core);
-  if (r === undefined) for (const p of patterns) { if (!fits(core, p)) continue; const m = p.re.exec(core); if (m) { r = p.out.replace(/\{(\d+)\}/g, (_, i) => { const v = m[p.idx.indexOf(+i) + 1]; return exact.get(v) ?? v; }); break; } }
-  if (r === undefined) r = bySegments(core);
-  if (r === undefined) { const m = /^(.*\S)\s+(\d+)$/.exec(core); if (m && exact.has(m[1])) r = exact.get(m[1]) + ' ' + m[2]; }   // 'Fırçam ' + n, 'Katman ' + n
+  const r = trCore(core, 0);
   return r === undefined ? s : lead + r + trail;
+}
+// one trimmed string; undefined = nothing to translate. depth limits the recursion through pattern captures and pieces
+function trCore(core, depth) {
+  let r = exact.get(core); if (r !== undefined) return r;
+  for (const p of patterns) { if (!fits(core, p)) continue; const m = p.re.exec(core); if (m) { r = p.out.replace(/\{(\d+)\}/g, (_, i) => cap(m[p.idx.indexOf(+i) + 1], depth)); break; } }
+  if (r !== undefined) return r;
+  if (depth > 3) return undefined;
+  /* tips glued with " · " ("Fırça (B) · sağ tık: diğer araçlar"): every piece on its own */
+  if (core.includes(' · ')) { const ps = core.split(' · '); let any = false; const out = ps.map(p => { const t = trCore(p.trim(), depth + 1); if (t === undefined) return p; any = true; return t; }); if (any) return out.join(' · '); }
+  /* a trailing shortcut or note in brackets ("Soldurma (Aç) (O)"): the name is translated whole, the bracket kept */
+  { const m = /^(.*\S)\s+(\([^()]{1,24}\))$/.exec(core); if (m) { const t = trCore(m[1], depth + 1); if (t !== undefined) return t + ' ' + (trCore(m[2], depth + 1) ?? m[2]); } }
+  /* a numbered name ('Katman ' + n, 'Ağız ' + n, 'Fırçam ' + n) */
+  { const m = /^(.*\S)\s+(\d+)$/.exec(core); if (m) { const t = trCore(m[1], depth + 1); if (t !== undefined) return t + ' ' + m[2]; } }
+  return bySegments(core, depth);
+}
+// a pattern's captured piece: a dictionary word, a translatable name ("Katman 1 parça") or a list of names ("Ağız 1, Sap 1")
+function cap(v, depth) {
+  if (v === undefined) return '';
+  const e = exact.get(v); if (e !== undefined) return e; if (depth > 3) return v;
+  if (v.includes(', ')) return v.split(', ').map(x => trCore(x, depth + 1) ?? x).join(', ');
+  return trCore(v, depth + 1) ?? v;
 }
 // cheap prefilter: a pattern can only match a string that starts / ends with its literal ends (or holds its longest literal piece); skips the regex and its backtracking on long strings
 function fits(s, p) { return (!p.pre || s.startsWith(p.pre)) && (!p.suf || s.endsWith(p.suf)) && (!p.mid || s.includes(p.mid)); }
 // fallback for strings glued from pieces ("Fırça (B) · sağ tık: grup")
-function bySegments(core) {
+function bySegments(core, depth = 0) {
   const parts = core.split(/(\s*[()·:—|/]\s*|\s+[–-]\s+)/); if (parts.length < 2) return undefined;
   let any = false; const out = parts.slice();
   for (let i = 0; i < out.length; i += 2) { const t = out[i].trim(); if (!t) continue; let v = exact.get(t);
+    /* a piece that is a numbered or generated name ("Malzeme — Ağız 1", "(6 katman)") */
+    if (v === undefined && depth < 3 && !/[()·:—|/]/.test(t)) v = trCore(t, depth + 1);
     if (v !== undefined) { any = true; const w = v; out[i] = out[i].replace(t, () => w); continue; }
-    const sep = (out[i + 1] || '').trim(); if (sep && (v = exact.get(t + sep)) !== undefined) { any = true; const m = v.match(/^(.*?)(\s*\S)$/), w = m ? m[1] : v; out[i] = out[i].replace(t, () => w); out[i + 1] = out[i + 1].replace(sep, m ? m[2].trim() : ''); } }   // 'Kaydedildi: ' + name
+    const sep = (out[i + 1] || '').trim(); if (sep && ((v = exact.get(t + sep)) !== undefined || (v = exact.get(t + ' ' + sep)) !== undefined)) { any = true; const m = v.match(/^(.*?)(\s*\S)$/), w = m ? m[1] : v; out[i] = out[i].replace(t, () => w); out[i + 1] = out[i + 1].replace(sep, m ? m[2].trim() : ''); } }   // 'Kaydedildi: ' + name
   return any ? out.join('') : undefined;
 }
 

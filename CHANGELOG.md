@@ -34,6 +34,22 @@ Bellek turu ve hata düzeltmeleri. Dışa aktarılan dokular 0.4.0 ile bit bit a
 - Fırça seçiliyken Desenler panelinde bir desene tıklamak deseni fırçaya verir; panelde **Fırçayla boya** düğmesi var.
 - Seçim, parçaya kilitleme, simetri, opaklık ve karışım modu desenle de çalışır.
 
+### Arayüz
+
+- **Paneller boyutlandırılabilir:** sağ panel sütununun sol kenarı sürüklenerek genişletilir; Fırçalar / Desenler paneli alt kenarından uzatılır. Boyutlar hatırlanır, kenara çift tıklamak varsayılana döndürür.
+- **Pencereler boyutlandırılabilir:** her pencere sağ alt köşesinden büyütülüp küçültülebilir.
+
+### Çeviri
+
+- İngilizce (ve Rusça, Almanca) arayüzde Türkçe kalan yerler düzeltildi:
+  - otomatik katman adları ("Ağız 1", "Katman 1 parça (kesilen)", "kopya", "(aynalı)");
+  - malzeme ve parçalara ayırma pencerelerinin başlıkları;
+  - katman stilindeki "(kapalı — soldan işaretle)";
+  - araç ve renk örneği ipuçları ("sağ tık: diğer araçlar");
+  - menüdeki ikinci "Yinele";
+  - kaydetme penceresindeki dosya türü (artık "Iris project").
+- `--selftest=i18ntest`: arayüzü İngilizceye çevirip bütün menü komutlarını, araçları, panelleri ve pencereleri açar, Türkçe kalan metni listeler. Bu sürümde sonuç: 0.
+
 ### Düzeltmeler
 
 - Görev çubuğunda ve Görev Yöneticisi'nde uygulamanın adı yalnızca **Iris** olarak görünür (uzun açıklama kaldırıldı).

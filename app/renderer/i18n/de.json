@@ -945,5 +945,20 @@
  "Desen + renk": "Muster + Farbe",
  "Desen: {0} (Fırça → Desen)": "Muster: {0} (Pinsel → Muster)",
  "Fırça neyle boyar: ön plan rengi, Desenler panelinde seçili desen (kendi renkleriyle) ya da ön plan rengiyle boyanmış desen": "Womit der Pinsel malt: mit der Vordergrundfarbe, mit dem im Bedienfeld „Muster“ gewählten Muster (in seinen eigenen Farben) oder mit diesem Muster in der Vordergrundfarbe eingefärbt",
- "Fırçayla boya": "Mit Pinsel malen"
+ "Fırçayla boya": "Mit Pinsel malen",
+ "sağ tık: diğer araçlar": "Rechtsklick: weitere Werkzeuge",
+ "sağ tık: sil": "Rechtsklick: löschen",
+ "sağ tık: menü": "Rechtsklick: Menü",
+ "sağ tık: grup": "Rechtsklick: Gruppe",
+ "Ctrl+tık: çoklu seçim": "Strg+Klick: Mehrfachauswahl",
+ "çift tık: düzenle": "Doppelklick: bearbeiten",
+ "Çift tık: yeniden adlandır": "Doppelklick: umbenennen",
+ "{0} katman": "{0} Ebenen",
+ "{0} parça": "{0} Teil",
+ "{0} kopya": "{0} Kopie",
+ "{0} (kesilen)": "{0} (ausgeschnitten)",
+ "{0} (aynalı)": "{0} (gespiegelt)",
+ "Sürükle: panel genişliği · çift tık: varsayılan": "Ziehen: Bedienfeldbreite · Doppelklick: Standard",
+ "Sürükle: panel yüksekliği · çift tık: varsayılan": "Ziehen: Bedienfeldhöhe · Doppelklick: Standard",
+ "Iris projesi": "Iris-Projekt"
 }

@@ -55,7 +55,7 @@ function buildMenu() {
   const norm = (a) => String(a).toLowerCase().replace(/commandorcontrol|cmdorctrl|command|cmd|control/g, 'ctrl').split('+').sort().join('+');
   const own = {}, used = new Set(); for (const c of Object.keys(ACCEL)) if (ACCEL[c]) own[norm(ACCEL[c])] = c;
   const pick = (cmd, a) => { if (!a) return undefined; const n = norm(a); if (used.has(n) || (n in own && own[n] !== cmd)) return undefined; used.add(n); return a; };
-  const m = (label, cmd, accelerator, extra = {}) => ({ label: LABELS[label] || label, accelerator: pick(cmd, cmd in ACCEL ? ACCEL[cmd] : accelerator), click: () => send(cmd), ...extra });
+  const m = (label, cmd, accelerator, extra = {}) => ({ label: LABELS[label] || LABELS[label.trim()] || label, accelerator: pick(cmd, cmd in ACCEL ? ACCEL[cmd] : accelerator), click: () => send(cmd), ...extra });
   // performance radio items: the click also remembers the choice, so the check mark survives a menu rebuild even if the renderer never reports it
   const pm = (label, k) => m(label, 'perf:' + k, null, { type: 'radio', checked: PERF_SET === k, click: () => { send('perf:' + k); setImmediate(buildMenu); } });
   const sep = { type: 'separator' };
@@ -151,10 +151,13 @@ ipcMain.handle('guns:model', (_e, id) => { const b = zlib.gunzipSync(fs.readFile
 // native dialogs get their texts translated with the interface dictionary
 const L = (s) => (typeof s === 'string' && LABELS[s]) || s;
 const trOpts = (o0) => { const o = o0 || {}; return { ...o, title: L(o.title), message: L(o.message), detail: L(o.detail), buttons: o.buttons && o.buttons.map(L), filters: o.filters && o.filters.map(f => ({ ...f, name: L(f.name) })) }; };
-ipcMain.handle('dlg:open', async (_e, opts) => { const r = await dialog.showOpenDialog(win, trOpts(opts)); return r.canceled ? null : r.filePaths; });
-ipcMain.handle('dlg:save', async (_e, opts) => { const r = await dialog.showSaveDialog(win, trOpts(opts)); return r.canceled ? null : r.filePath; });
-ipcMain.handle('dlg:dir', async (_e, opts) => { const r = await dialog.showOpenDialog(win, { ...trOpts(opts), properties: ['openDirectory', 'createDirectory'] }); return r.canceled ? null : r.filePaths[0]; });
-ipcMain.handle('dlg:ask', async (_e, opts) => (await dialog.showMessageBox(win, trOpts(opts))).response);
+/* the language check (--selftest=i18ntest) opens every command: native dialogs are not shown there, their translated texts are logged and the dialog counts as cancelled */
+const NODLG = (kind, o, cancel) => { console.log('[i18n-dlg] ' + kind + ' ' + JSON.stringify({ title: o.title, message: o.message, detail: o.detail, buttons: o.buttons, filters: o.filters && o.filters.map(f => f.name) })); return cancel; };
+const DLG_OFF = ST_MODE === 'i18ntest';
+ipcMain.handle('dlg:open', async (_e, opts) => { if (DLG_OFF) return NODLG('open', trOpts(opts), null); const r = await dialog.showOpenDialog(win, trOpts(opts)); return r.canceled ? null : r.filePaths; });
+ipcMain.handle('dlg:save', async (_e, opts) => { if (DLG_OFF) return NODLG('save', trOpts(opts), null); const r = await dialog.showSaveDialog(win, trOpts(opts)); return r.canceled ? null : r.filePath; });
+ipcMain.handle('dlg:dir', async (_e, opts) => { if (DLG_OFF) return NODLG('dir', trOpts(opts), null); const r = await dialog.showOpenDialog(win, { ...trOpts(opts), properties: ['openDirectory', 'createDirectory'] }); return r.canceled ? null : r.filePaths[0]; });
+ipcMain.handle('dlg:ask', async (_e, opts) => { const o = trOpts(opts); if (DLG_OFF) return NODLG('ask', o, o.cancelId ?? Math.max(0, (o.buttons || []).length - 1)); return (await dialog.showMessageBox(win, o)).response; });
 
 ipcMain.handle('fs:read', (_e, p) => { const b = fs.readFileSync(p); return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength); });
 // files are written to a temp file next to the target and then renamed over it: writeFileSync empties the old file first, so a full
@@ -167,7 +170,9 @@ ipcMain.handle('fs:write', (_e, p, data) => { writeSafe(p, Buffer.from(data)); r
 ipcMain.handle('fs:writeText', (_e, p, s) => { writeSafe(p, s, 'utf8'); return true; });
 ipcMain.handle('fs:exists', (_e, p) => fs.existsSync(p));
 ipcMain.handle('fs:delete', (_e, p) => { try { fs.rmSync(p, { force: true }); return true; } catch { return false; } });
-ipcMain.handle('menu:set', (_e, accel, labels) => { ACCEL = accel || {}; LABELS = labels || {}; buildMenu(); return true; });
+ipcMain.handle('menu:set', (_e, accel, labels) => { ACCEL = accel || {}; LABELS = labels || {}; buildMenu();
+  if (DLG_OFF) { const out = [], walk = (items) => { for (const it of items || []) { if (it.label) out.push(it.label); if (it.submenu) walk(it.submenu.items); } }; const mm = Menu.getApplicationMenu(); if (mm) walk(mm.items); console.log('[i18n-menu] ' + JSON.stringify(out)); }
+  return true; });
 // the renderer reports the performance setting (auto / normal / hafif) so the Performans menu checks the right item
 ipcMain.handle('menu:perf', (_e, setting) => { const k = setting && typeof setting === 'object' ? setting.setting : setting; if (!['auto', 'normal', 'hafif'].includes(k)) return false; if (k !== PERF_SET) { PERF_SET = k; buildMenu(); } return true; });
 // ---- automatic updates (installed app only; releases on GitHub) ----

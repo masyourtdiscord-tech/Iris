@@ -40,9 +40,18 @@ S.tool = S.tools.brush;
 
 // ---------- settings ----------
 let settingsTimer = null;
-async function loadSettings() { if (SELFTEST) return; /* tests never depend on the user's own settings */ const st = await api.user.readJson('settings.json', null); if (!st) return; if (st.perf) S.perfSetting = st.perf; S.perfTold = !!st.perfTold; if (st.opts) for (const k of Object.keys(st.opts)) if (S.opts[k]) Object.assign(S.opts[k], st.opts[k]); if (st.fg) S.fg = st.fg; if (st.bg) S.bg = st.bg; if (st.swatches) S.swatches = st.swatches; S.recent = st.recent || []; S.view.opts = { ...S.view.opts, ...(st.view || {}) }; if (st.theme) S.theme = st.theme; if (st.gradients) S.gradients.push(...st.gradients); if (st.keymap) S.keymap = st.keymap; if (st.lang) S.lang = st.lang; }
+async function loadSettings() { if (SELFTEST) return; /* tests never depend on the user's own settings */ const st = await api.user.readJson('settings.json', null); if (!st) return; if (st.perf) S.perfSetting = st.perf; S.perfTold = !!st.perfTold; if (st.opts) for (const k of Object.keys(st.opts)) if (S.opts[k]) Object.assign(S.opts[k], st.opts[k]); if (st.fg) S.fg = st.fg; if (st.bg) S.bg = st.bg; if (st.swatches) S.swatches = st.swatches; S.recent = st.recent || []; S.view.opts = { ...S.view.opts, ...(st.view || {}) }; if (st.theme) S.theme = st.theme; if (st.gradients) S.gradients.push(...st.gradients); if (st.keymap) S.keymap = st.keymap; if (st.lang) S.lang = st.lang; if (st.ui) S.ui = { ...S.ui, ...st.ui }; }
 function setTheme(t) { S.theme = t; document.body.dataset.theme = t; S.view.themeChanged(); buildColor(S); saveSettings(); }
-const settingsData = () => ({ opts: S.opts, fg: S.fg, bg: S.bg, swatches: S.swatches, recent: S.recent || [], view: S.view.opts, theme: S.theme, gradients: S.gradients.filter(g => g.user), keymap: S.keymap || null, lang: S.lang || currentLang(), perf: S.perfSetting || 'auto', perfTold: !!S.perfTold });
+const settingsData = () => ({ opts: S.opts, fg: S.fg, bg: S.bg, swatches: S.swatches, recent: S.recent || [], view: S.view.opts, theme: S.theme, gradients: S.gradients.filter(g => g.user), keymap: S.keymap || null, lang: S.lang || currentLang(), perf: S.perfSetting || 'auto', perfTold: !!S.perfTold, ui: S.ui });
+/* panel sizes the user dragged (side panel width, brushes / patterns panel height); double-click on a splitter goes back to the default */
+const UI0 = { panelW: 300, brushH: 172 }; S.ui = { ...UI0 };
+function applyUi() { const r = document.documentElement.style, w = Math.round(clamp(S.ui.panelW || UI0.panelW, 220, Math.max(240, innerWidth * 0.6))), bh = Math.round(clamp(S.ui.brushH || UI0.brushH, 90, Math.max(120, innerHeight * 0.7)));
+  r.setProperty('--panelW', w + 'px'); r.setProperty('--brushH', bh + 'px'); }
+function splitter(el, axis, key) { let d = null;
+  el.onpointerdown = (e) => { e.preventDefault(); el.setPointerCapture(e.pointerId); d = { p: axis === 'x' ? e.clientX : e.clientY, v: S.ui[key] || UI0[key] }; el.classList.add('on'); };
+  el.onpointermove = (e) => { if (!d) return; const dv = (axis === 'x' ? e.clientX : e.clientY) - d.p; S.ui[key] = axis === 'x' ? d.v - dv : d.v + dv; applyUi(); };
+  el.onpointerup = el.onpointercancel = () => { if (!d) return; d = null; el.classList.remove('on'); applyUi(); saveSettings(); };
+  el.ondblclick = () => { S.ui[key] = UI0[key]; applyUi(); saveSettings(); }; }
 function saveSettings() { if (SELFTEST) return; clearTimeout(settingsTimer); settingsTimer = setTimeout(() => api.user.writeJson('settings.json', settingsData()), 600); }
 // before the window closes (or the app restarts to update): a change still waiting in the 600 ms debounce is written now
 async function flushSettings() { if (SELFTEST) return; clearTimeout(settingsTimer); try { await api.user.writeJson('settings.json', settingsData()); } catch (e) { api.log('settings', e && e.message); } }
@@ -727,7 +736,7 @@ async function saveProject(as, forcePath) { const d = S.doc; if (S.float) S.comm
       { type: 'info', label: 'Bu proje dosyası tam çözünürlükte kaydedilmişti; açık belge onun küçültülmüş hâli. Üstüne yazarsan dosyadaki ayrıntı kalıcı olarak azalır. Önerilen: farklı bir adla kaydet.' },
       { key: 'over', label: 'Yine de aynı dosyanın üstüne yaz', type: 'check', value: false }] }); if (!v) return false; if (!v.over) as = true; }
   // Save As starts at the current file (a scaled-down copy of a full-resolution file: at a new name beside it, old name + _hafif); a plain image is offered under its own name (not "custom_skin" for every image)
-  let p = forcePath || d.path; if (!forcePath && (as || !p)) { p = await api.dlg.save({ defaultPath: d.path && d.fullResSource ? d.path.replace(/(\.kskin)?$/i, '_hafif.kskin') : d.path || (d.meta.custom ? `${fileSafe(d.meta.name)}.kskin` : `${d.meta.id}_skin.kskin`), filters: [{ name: 'Kontra Skin projesi', extensions: ['kskin'] }] }); if (!p) return false;
+  let p = forcePath || d.path; if (!forcePath && (as || !p)) { p = await api.dlg.save({ defaultPath: d.path && d.fullResSource ? d.path.replace(/(\.kskin)?$/i, '_hafif.kskin') : d.path || (d.meta.custom ? `${fileSafe(d.meta.name)}.kskin` : `${d.meta.id}_skin.kskin`), filters: [{ name: 'Iris projesi', extensions: ['kskin'] }] }); if (!p) return false;
     /* Save As picked the full-resolution file itself: the same question as for Ctrl+S */
     const same = (a, b) => String(a).replace(/\//g, '\\').toLowerCase() === String(b).replace(/\//g, '\\').toLowerCase();
     if (d.path && d.fullResSource && same(p, d.path) && !(await confirmBox('Tam çözünürlüklü proje', 'Seçtiğin dosya tam çözünürlükte kaydedilmiş projenin kendisi; açık belge onun küçültülmüş hâli. Üstüne yazarsan dosyadaki ayrıntı kalıcı olarak azalır. Yine de üstüne yazılsın mı?', 'Üstüne yaz'))) return false; }
@@ -1089,7 +1098,10 @@ S.newDoc = newDoc; S.setDoc = setDoc; S.setSide = setSide; S.exportTo = (dir) =>
 
 // ---------- start ----------
 (async () => {
-  await loadSettings(); await initPerf(); document.body.dataset.theme = S.theme || 'medium'; S.view.themeChanged();
+  await loadSettings(); applyUi(); addEventListener('resize', applyUi);
+  { const sx = h('div', { class: 'split-x', title: 'Sürükle: panel genişliği · çift tık: varsayılan' }); $('#panels').prepend(sx); splitter(sx, 'x', 'panelW');
+    const sy = h('div', { class: 'split-y', title: 'Sürükle: panel yüksekliği · çift tık: varsayılan' }); $('#pBrushes').append(sy); splitter(sy, 'y', 'brushH'); }
+  await initPerf(); document.body.dataset.theme = S.theme || 'medium'; S.view.themeChanged();
   S.brushes = [...defaultBrushes(), ...(SELFTEST ? [] : await loadUserBrushes())]; S.patterns = [...defaultPatterns(), ...(SELFTEST ? [] : await loadUserPatterns())]; /* tests never see the user's own brushes */ S.pattern = S.patterns[0];
   buildToolbar(S); buildOptions(S); buildColor(S); buildBrushPanel(S); buildHistory(S); setCursorForTool();
   { const sel = $('#homeLang'); for (const [c, n] of LANGS) sel.append(h('option', { value: c }, n)); sel.onchange = () => changeLang(sel.value); S.menuLabels = await setLang(SELFTEST ? 'tr' : (S.lang || 'en'), api.app.text); /* first start: English */ sel.value = currentLang(); }

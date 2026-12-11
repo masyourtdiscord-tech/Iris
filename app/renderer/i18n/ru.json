@@ -945,5 +945,20 @@
  "Desen + renk": "Узор + цвет",
  "Desen: {0} (Fırça → Desen)": "Узор: {0} (Кисть → Узор)",
  "Fırça neyle boyar: ön plan rengi, Desenler panelinde seçili desen (kendi renkleriyle) ya da ön plan rengiyle boyanmış desen": "Чем рисует кисть: основным цветом, узором, выбранным на панели «Узоры» (в его собственных цветах), или этим узором, окрашенным в основной цвет",
- "Fırçayla boya": "Рисовать кистью"
+ "Fırçayla boya": "Рисовать кистью",
+ "sağ tık: diğer araçlar": "правый щелчок: другие инструменты",
+ "sağ tık: sil": "правый щелчок: удалить",
+ "sağ tık: menü": "правый щелчок: меню",
+ "sağ tık: grup": "правый щелчок: группа",
+ "Ctrl+tık: çoklu seçim": "Ctrl+щелчок: множественный выбор",
+ "çift tık: düzenle": "двойной щелчок: изменить",
+ "Çift tık: yeniden adlandır": "Двойной щелчок: переименовать",
+ "{0} katman": "слоёв: {0}",
+ "{0} parça": "{0} часть",
+ "{0} kopya": "{0} копия",
+ "{0} (kesilen)": "{0} (вырезано)",
+ "{0} (aynalı)": "{0} (зеркально)",
+ "Sürükle: panel genişliği · çift tık: varsayılan": "Перетащите: ширина панели · двойной щелчок: по умолчанию",
+ "Sürükle: panel yüksekliği · çift tık: varsayılan": "Перетащите: высота панели · двойной щелчок: по умолчанию",
+ "Iris projesi": "Проект Iris"
 }
