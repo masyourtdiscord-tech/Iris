@@ -84,13 +84,13 @@
       "installerHeader": "build/installerHeader.bmp"
     },
     "portable": {
-      "artifactName": "${productName}-${version}-Tasinabilir.${ext}"
+      "artifactName": "${productName}-${version}-Portable.${ext}"
     },
     "fileAssociations": [
       {
         "ext": "kskin",
-        "name": "Iris Skin Projesi",
-        "description": "Iris projesi"
+        "name": "Iris Skin Project",
+        "description": "Iris skin project"
       }
     ]
   },

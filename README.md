@@ -208,7 +208,7 @@ Bayraklar `npm start --` ya da `npx electron .` arkasına yazılır (örneğin `
 
 ## İndirme
 
-Kullanmak için GitHub'daki [Releases](https://github.com/masyourtdiscord-tech/Iris/releases) sayfasından `Iris-Setup-<sürüm>.exe` dosyasını indirip kur. Kurulum gerektirmeyen `Iris-<sürüm>-Tasinabilir.exe` de var. Kurulu uygulama yeni sürümleri kendisi indirir.
+Kullanmak için GitHub'daki [Releases](https://github.com/masyourtdiscord-tech/Iris/releases) sayfasından `Iris-Setup-<sürüm>.exe` dosyasını indirip kur. Kurulum gerektirmeyen `Iris-<sürüm>-Portable.exe` de var. Kurulu uygulama yeni sürümleri kendisi indirir.
 
 Kaynaktan çalıştırmak için Node.js 20 veya üstü gerekir. Electron ilk `npm start` ya da `npm test` sırasında kendini indirir:
 
@@ -224,7 +224,7 @@ npm start
 1. `package.json` içindeki `version` değerini artır (örneğin 0.3.0 → 0.3.1) ve `npm test` çalıştır.
 2. `npm run dist` komutunu çalıştır.
 3. GitHub'da Releases → Draft a new release sayfasını aç. Etiket `v<sürüm>` olsun (örneğin `v0.3.1`).
-4. `dist/` içindeki üç dosyayı sürüme ekle: `Iris-Setup-<sürüm>.exe`, `Iris-Setup-<sürüm>.exe.blockmap` ve `latest.yml`. İstersen taşınabilir `Iris-<sürüm>-Tasinabilir.exe` dosyasını da ekle.
+4. `dist/` içindeki üç dosyayı sürüme ekle: `Iris-Setup-<sürüm>.exe`, `Iris-Setup-<sürüm>.exe.blockmap` ve `latest.yml`. İstersen taşınabilir `Iris-<sürüm>-Portable.exe` dosyasını da ekle.
 5. Yayınla. Kurulu uygulamalar açılışta yeni sürümü bulur, indirir ve "Yeniden başlat ve güncelle" der.
 
 Not: Otomatik güncellemenin çalışması için repo herkese açık olmalı. Gizli repoda uygulama sürümleri göremez.
@@ -264,11 +264,11 @@ Ekran görüntüleri `selftest/` klasörüne yazılır.
 npm run dist
 ```
 
-`dist/` altına kurulum (`Iris-Setup-<sürüm>.exe`, NSIS) ve taşınabilir `Iris-<sürüm>-Tasinabilir.exe` çıkar.
+`dist/` altına kurulum (`Iris-Setup-<sürüm>.exe`, NSIS) ve taşınabilir `Iris-<sürüm>-Portable.exe` çıkar.
 
 - Derlemeden önce kaynak denetimi (`tools/check-src.mjs`) ve şablon denetimi (`tools/check-assets.mjs`) kendiliğinden çalışır; biri hata verirse derleme durur.
 - `npm run dist` **yayınlanabilir** sürümü derler: CB Models 2026 şablonları (`assets/guns/cb_*`) içinde yoktur. GitHub Releases'a yalnızca bu yüklenir.
-- `npm run dist:full` **özel** sürümü derler: bu makinedeki CB şablonları da içindedir. Dosya adları `-Tam` ile biter, `dist-full/` altına çıkar ve kendini güncellemez (güncellerse CB'siz sürüme dönerdi). Bu sürüm yayınlanmaz; o modeller başka bir oyuna aittir.
+- `npm run dist:full` **özel** sürümü derler: bu makinedeki CB şablonları da içindedir. Dosya adları `-Full` ile biter, `dist-full/` altına çıkar ve kendini güncellemez (güncellerse CB'siz sürüme dönerdi). Bu sürüm yayınlanmaz; o modeller başka bir oyuna aittir.
 - Uygulama açıkken derlemek için başka bir klasör seç: `node tools/dist.mjs --out=dist-yeni`.
 - Şablonları elle denetlemek için: `node tools/check-assets.mjs`. Yeni klonlanmış repoda CB şablonları "kurulu değil" olarak sayılır; bu hata değildir.
 

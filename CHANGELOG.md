@@ -37,6 +37,7 @@ Bellek turu ve hata düzeltmeleri. Dışa aktarılan dokular 0.4.0 ile bit bit a
 ### Düzeltmeler
 
 - Görev çubuğunda ve Görev Yöneticisi'nde uygulamanın adı yalnızca **Iris** olarak görünür (uzun açıklama kaldırıldı).
+- Dosya adları İngilizce: `Iris-<sürüm>-Portable.exe` (önceden `-Tasinabilir`), özel sürümde `-Full` (önceden `-Tam`). Explorer'da `.kskin` dosyalarının türü "Iris skin project".
 - **Kopyala / Kes / Yapıştır çalışıyor.** Electron 45 pano arabirimini değiştirdiği için kopyalama sistem panosuna hiç ulaşmıyor, yapıştırma da hata veriyordu. Artık çalışıyor: başka programdan kopyalanan görsel yapıştırılır, uygulama içinde kopyalanan parça aynı yere yapıştırılır. Pano yazılamazsa uygulama içi kopyala / yapıştır yine çalışır.
 - **Çökme yedeği:** "Yedeği sil" sorusuna hayır dendiğinde yedek artık ayrı bir proje dosyası olarak saklanır (Son projeler listesinde). Önceden bir sonraki kapanışta siliniyor ya da üzerine yazılıyordu.
 - Kurtarma başka bir nedenle başarısız olursa yedek korunur.
@@ -111,7 +112,7 @@ Tek bir dizüstünde, üç ayrı biçimde çalıştırılarak ölçüldü (5 kat
 ### Derleme ve denetim
 
 - `npm run dist` yayınlanabilir sürümü derler. **CB Models 2026 şablonları artık kurulum dosyasında yok**: o modeller başka bir oyuna ait.
-- `npm run dist:full` yalnızca kendi bilgisayarında kullanmak için CB şablonlu özel sürümü derler (`-Tam` adlı dosyalar, kendini güncellemez).
+- `npm run dist:full` yalnızca kendi bilgisayarında kullanmak için CB şablonlu özel sürümü derler (`-Full` adlı dosyalar, kendini güncellemez).
 - `tools/check-assets.mjs`: her şablonun dosyalarını, ölçülerini ve 3D modelini denetler. Derlemeden önce kendiliğinden çalışır.
 - `.github/workflows/ci.yml`: her gönderimde kaynak denetimi, şablon denetimi ve sözdizimi denetimi (uygulamayı başlatmaz).
 - `npm run gold` (`tools/gold-run.mjs` + `goldtest.js`): sabit bir belgenin bütün çıktılarının özetini alır; iki sürümün aynı pikselleri ürettiğini kanıtlamak için.
@@ -164,7 +165,7 @@ Tek bir dizüstünde, üç ayrı biçimde çalıştırılarak ölçüldü (5 kat
 - **Dil.** İlk açılışta arayüz İngilizce.
   Metin ayıklayıcı artık JavaScript'i ayrıştırarak çalışıyor (acorn). Kaçan 27 metin çevrildi.
 - **Döner tabla videosu.** Video boş çıkarsa WebM ile kendiliğinden yeniden dener.
-- **Kurulum dosyası adları tireli:** `Iris-Setup-<sürüm>.exe`, `Iris-<sürüm>-Tasinabilir.exe`. GitHub sürüm yüklemesi ve güncelleyici için.
+- **Kurulum dosyası adları tireli:** `Iris-Setup-<sürüm>.exe`, `Iris-<sürüm>-Portable.exe`. GitHub sürüm yüklemesi ve güncelleyici için.
 - **Yeni logo.**
 - **Odaklı test.** `electron . --selftest=<ad>` yalnızca `app/renderer/js/<ad>.js` dosyasındaki testi çalıştırır.
 

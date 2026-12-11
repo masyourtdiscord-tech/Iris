@@ -2,7 +2,7 @@
 //   node tools/dist.mjs            the PUBLIC build: no third-party template sets (assets/guns/cb_* is left out),
 //                                  safe to upload to GitHub Releases; output in dist/
 //   node tools/dist.mjs --full     a PRIVATE build that also packs the cb_ templates found on this machine. It must not be
-//                                  published (those models belong to another game). Its file names end in "-Tam", its
+//                                  published (those models belong to another game). Its file names end in "-Full", its
 //                                  updater is off (an update would replace it with the public build), output in dist-full/
 //   --out=DIR                      another output folder (for example while the app in dist/ is running)
 // The source check and the template check run first; a broken template or a swallowed line stops the build.
@@ -18,7 +18,7 @@ const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'))
 if (full) {
   cfg.files = cfg.files.filter(f => !f.includes('cb_'));
   cfg.extraMetadata = { irisFull: true };
-  cfg.nsis.artifactName = '${productName}-Setup-${version}-Tam.${ext}'; cfg.portable.artifactName = '${productName}-${version}-Tam-Tasinabilir.${ext}';
+  cfg.nsis.artifactName = '${productName}-Setup-${version}-Full.${ext}'; cfg.portable.artifactName = '${productName}-${version}-Full-Portable.${ext}';
   cfg.publish = null;
 }
 cfg.directories = { ...(cfg.directories || {}), output: outArg || (full ? 'dist-full' : 'dist') };
