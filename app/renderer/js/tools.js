@@ -49,13 +49,13 @@ export function makeTools(S) {
     const o = S.opts[id]; let st = null, st2 = null, sp = null, target = null, lastEnd = null, line = null; const addBoth = (x, y, p) => { st.add(x, y, p); if (st2) st2.add(doc().W - x, y, p); };
     return {
       id, name, key, icon: extra.icon || id, mode,
-      opts: [ { k: 'brush', type: 'brush' }, { k: 'size', label: 'Boyut', type: 'range', min: 1, max: 1500, unit: 'px', log: true },
+      /* 'Parçaya kilitle' right after the size: the most used option on a skin stays in view on a narrow window */
+      opts: [ { k: 'brush', type: 'brush' }, { k: 'size', label: 'Boyut', type: 'range', min: 1, max: 1500, unit: 'px', log: true }, { k: 'partLock', label: 'Parçaya kilitle', type: 'check', tip: 'Fırça sadece boyamaya başladığın silah parçasının içinde kalır' },
         ...(mode === 'brush' ? [{ k: 'source', type: 'seg', options: [['fg', 'Renk'], ['pattern', 'Desen'], ['tint', 'Desen + renk']], tip: 'Fırça neyle boyar: ön plan rengi, Desenler panelinde seçili desen (kendi renkleriyle) ya da ön plan rengiyle boyanmış desen' },
-          { k: 'patScale', label: 'Desen ölçeği', type: 'range', min: 10, max: 800, unit: '%' }] : []),
+          { k: 'patScale', label: 'Desen ölçeği', type: 'range', min: 10, max: 800, unit: '%' }, { k: 'patAngle', label: 'Desen açısı', type: 'range', min: -180, max: 180, unit: '°' }, { type: 'buttons', items: [['🎲 Rastgele yerleşim', 'patShuffle']] }] : []),
         ...(mode === 'brush' ? [{ k: 'blendMode', type: 'select', label: 'Mod', options: [['source-over', 'Normal'], ['multiply', 'Çoğalt'], ['screen', 'Ekran'], ['overlay', 'Bindirme'], ['soft-light', 'Yumuşak Işık'], ['hard-light', 'Sert Işık'], ['color-dodge', 'Renk Soldurma'], ['color-burn', 'Renk Yakma'], ['darken', 'Koyulaştır'], ['lighten', 'Açıklaştır'], ['difference', 'Fark'], ['hue', 'Ton'], ['saturation', 'Doygunluk'], ['color', 'Renk'], ['luminosity', 'Parlaklık']] }] : []),
         ...(mode === 'smudge' ? [{ k: 'strength', label: 'Güç', type: 'range', min: 1, max: 100, unit: '%' }] : [{ k: 'opacity', label: 'Opaklık', type: 'range', min: 1, max: 100, unit: '%' }, { k: 'flow', label: 'Akış', type: 'range', min: 1, max: 100, unit: '%' }]),
         { k: 'smoothing', label: 'Yumuşatma', type: 'range', min: 0, max: 100, unit: '%' },
-        { k: 'partLock', label: 'Parçaya kilitle', type: 'check', tip: 'Fırça sadece boyamaya başladığın silah parçasının içinde kalır' },
         ...(['brush', 'erase', 'dodge', 'burn'].includes(mode) ? [{ k: 'sym', type: 'select', label: 'Simetri', options: [['none', 'Yok'], ['x', 'Yatay (bu yüzde)'], ['face', 'Diğer yüze de'], ['both', 'İkisi']] }] : []),
         ...(extra.opts || []) ],
       cursorRadius: () => o.size / 2,
@@ -79,7 +79,7 @@ export function makeTools(S) {
         if (mt) { if (mode === 'brush') { smode = 'mask'; scol = '#ffffff'; maskLum = lum(S.fg); } else if (mode === 'erase') { smode = 'paint'; scol = '#ffffff'; } }
         const sopts = { doc: doc(), layer: mt || layer(), brush, size: o.size, opacity: (o.opacity ?? 100) / 100, flow: (o.flow ?? 100) / 100, color: scol, mode: smode, maskLum, mask: effectiveMask(x, y, o.partLock), cloneOffset, strength: (o.strength ?? 60) / 100, blendMode: !mt && mode === 'brush' ? (o.blendMode || 'source-over') : 'source-over', bg: S.bg, texTile: brush.texture ? (S.patterns.find(p => p.id === brush.texture) || {}).tile : null,
           /* pattern paint: not on a mask (masks take grey values), and the % is relative to the full-size texture like the bucket's */
-          patTile: !mt && mode === 'brush' && (o.source === 'pattern' || o.source === 'tint') && S.pattern ? S.pattern.tile : null, patTint: o.source === 'tint', patScale: (o.patScale ?? 100) / 100 * (doc().res || 1) };
+          patTile: !mt && mode === 'brush' && (o.source === 'pattern' || o.source === 'tint') && S.pattern ? S.pattern.tile : null, patTint: o.source === 'tint', patScale: (o.patScale ?? 100) / 100 * (doc().res || 1), patAngle: o.patAngle || 0, patOx: (o.patOx || 0) * (doc().res || 1), patOy: (o.patOy || 0) * (doc().res || 1) };
         st = new Stroke(sopts); st.__opts = sopts;
         st.mirrorX = (o.sym === 'x' || o.sym === 'both'); st2 = null;
         // live symmetry onto the other face: same physical spot, mirrored page (x -> W - x), on that face's active layer
@@ -227,7 +227,7 @@ export function makeTools(S) {
     overlay(g, v) { if (!this.a) return; const [ax, ay] = v.toScr(...this.a), [bx, by] = v.toScr(...this.b); g.strokeStyle = '#fff'; g.lineWidth = 2; g.beginPath(); g.moveTo(ax, ay); g.lineTo(bx, by); g.stroke(); g.fillStyle = S.fg; g.beginPath(); g.arc(ax, ay, 5, 0, 7); g.fill(); g.stroke(); g.fillStyle = S.bg; g.beginPath(); g.arc(bx, by, 5, 0, 7); g.fill(); g.stroke(); } };
 
   T.bucket = { id: 'bucket', name: 'Boya Kovası', key: 'G', icon: 'bucket',
-    opts: [{ k: 'target', type: 'seg', options: [['part', 'Tüm parça'], ['color', 'Benzer renk'], ['sel', 'Seçim / katman']] }, { k: 'source', type: 'seg', options: [['fg', 'Renk'], ['pattern', 'Desen'], ['tint', 'Desen + renk']] }, { k: 'patScale', label: 'Desen ölçeği', type: 'range', min: 10, max: 800, unit: '%' },
+    opts: [{ k: 'target', type: 'seg', options: [['part', 'Tüm parça'], ['color', 'Benzer renk'], ['sel', 'Seçim / katman']] }, { k: 'source', type: 'seg', options: [['fg', 'Renk'], ['pattern', 'Desen'], ['tint', 'Desen + renk']] }, { k: 'patScale', label: 'Desen ölçeği', type: 'range', min: 10, max: 800, unit: '%' }, { k: 'patAngle', label: 'Desen açısı', type: 'range', min: -180, max: 180, unit: '°' }, { type: 'buttons', items: [['🎲 Rastgele yerleşim', 'patShuffle']] },
       { k: 'tol', label: 'Tolerans', type: 'range', min: 0, max: 255 }, { k: 'contig', label: 'Bitişik', type: 'check' }, { k: 'all', label: 'Tüm katmanlar', type: 'check' }, { k: 'opacity', label: 'Opaklık', type: 'range', min: 1, max: 100, unit: '%' }],
     down(e, [x, y]) { if (!editable()) return; const D = doc(), o = S.opts.bucket, L = layer(); let m = null;
       const target = doc().meta.custom && o.target === 'part' ? 'color' : o.target;
@@ -242,7 +242,7 @@ export function makeTools(S) {
         if (k > 0) { mg.globalAlpha = o.opacity / 100 * k; mg.globalCompositeOperation = 'lighter'; if (m) { const t2 = canvas(D.W, D.H, 'tmp'), t2g = t2.getContext('2d'); t2g.fillStyle = '#fff'; t2g.fillRect(0, 0, D.W, D.H); t2g.globalCompositeOperation = 'destination-in'; t2g.drawImage(m, 0, 0); mg.drawImage(t2, 0, 0); release(t2); } else { mg.fillStyle = '#fff'; mg.fillRect(0, 0, D.W, D.H); } }
         mg.restore(); mt.touch(); release(ownM); S.commit(endPixels(tok, 'Maskeyi doldur')); return; }
       /* patScale % is relative to the full-size texture: a Hafif document (res 0.5) draws the tile at half size in its own pixels */
-      const tok = beginPixels(L); const usePat = o.source === 'pattern' || o.source === 'tint'; fillThrough(L, m, { color: S.fg, pattern: usePat ? S.pattern && S.pattern.tile : null, tint: o.source === 'tint' ? S.fg : null, patScale: o.patScale / 100 * (D.res || 1), opacity: o.opacity / 100, W: D.W, H: D.H }); release(ownM); S.commit({ ...endPixels(tok, 'Boya kovası'), usesColor: o.source !== 'pattern' }); } };
+      const tok = beginPixels(L); const usePat = o.source === 'pattern' || o.source === 'tint'; fillThrough(L, m, { color: S.fg, pattern: usePat ? S.pattern && S.pattern.tile : null, tint: o.source === 'tint' ? S.fg : null, patScale: o.patScale / 100 * (D.res || 1), patAngle: o.patAngle || 0, patOx: (o.patOx || 0) * (D.res || 1), patOy: (o.patOy || 0) * (D.res || 1), opacity: o.opacity / 100, W: D.W, H: D.H }); release(ownM); S.commit({ ...endPixels(tok, 'Boya kovası'), usesColor: o.source !== 'pattern' }); } };
 
   T.eyedropper = { id: 'eyedropper', name: 'Damlalık', key: 'I', icon: 'eyedropper', opts: [{ k: 'sample', type: 'seg', options: [['all', 'Tüm katmanlar'], ['layer', 'Bu katman']] }, { k: 'avg', type: 'select', label: 'Örnek', options: [['1', 'Tek nokta'], ['3', '3×3 ortalama'], ['5', '5×5 ortalama']] }],
     down(e, p) { this.pick(e, p); }, move(e, p) { if (e.buttons) this.pick(e, p); },

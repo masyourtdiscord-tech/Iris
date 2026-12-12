@@ -172,6 +172,8 @@ function drawLayerImage(g, layer, src, xf, W, H) {
 // ---------- layer styles (Photoshop "Layer Style") ----------
 // st.shadow, st.glow (outer), st.innerShadow, st.innerGlow, st.bevel, st.overlay (colour), st.gradOverlay, st.patOverlay, st.stroke
 let patternResolver = () => null; export function setPatternResolver(fn) { patternResolver = fn; }
+/* a layer style seen in a mirror (the other side of the gun): directions flip left / right (angle a -> 180 - a), a pattern overlay runs mirrored */
+export function mirrorStyle(st) { const o = JSON.parse(JSON.stringify(st || {})); for (const k of ['gradOverlay', 'shadow', 'innerShadow', 'bevel']) if (o[k]) o[k].angle = 180 - (o[k].angle ?? (k === 'gradOverlay' ? 90 : 120)); if (o.patOverlay) o.patOverlay.flip = !o.patOverlay.flip; return o; }
 export const hasStyle = (l) => !!(l.style && Object.values(l.style).some(s => s && s.on));
 function stampDilate(dst, srcShape, r, tw, th) { const g = dst.getContext('2d'); if (r < 0.5) { g.drawImage(srcShape, 0, 0); return; } const n = Math.max(8, Math.min(28, Math.ceil(r * 1.5))); g.drawImage(srcShape, 0, 0);
   for (let k = 0; k < n; k++) { const a = k / n * Math.PI * 2; g.drawImage(srcShape, Math.cos(a) * r, Math.sin(a) * r); } for (let k = 0; k < n; k++) { const a = (k + 0.5) / n * Math.PI * 2; g.drawImage(srcShape, Math.cos(a) * r * 0.5, Math.sin(a) * r * 0.5); } }
@@ -235,7 +237,9 @@ function drawStyled(g, layer, src, xf, W, H, tw, th, key, mk = null) {
   if (on('overlay')) overlayWith((og) => { og.fillStyle = st.overlay.color || '#c9a456'; og.fillRect(0, 0, tw, th); }, st.overlay);
   if (on('gradOverlay')) { const e = st.gradOverlay; overlayWith((og) => { const a = (e.angle ?? 90) * Math.PI / 180, cx = dr[0] + dr[2] / 2, cy = dr[1] + dr[3] / 2, L = Math.abs(dr[2] * Math.cos(a)) / 2 + Math.abs(dr[3] * Math.sin(a)) / 2;
     const gr = og.createLinearGradient(cx - Math.cos(a) * L, cy + Math.sin(a) * L, cx + Math.cos(a) * L, cy - Math.sin(a) * L); gr.addColorStop(0, e.c1 || '#000'); gr.addColorStop(1, e.c2 || '#fff'); og.fillStyle = gr; og.fillRect(0, 0, tw, th); }, e); }
-  if (on('patOverlay')) { const e = st.patOverlay, tile = patternResolver(e.patId); if (tile) overlayWith((og) => { const p = og.createPattern(tile, 'repeat'); p.setTransform(new DOMMatrix().translate(dr[0], dr[1]).scale((e.scale ?? 100) / 100 * sc)); og.fillStyle = p; const q = og.imageSmoothingQuality; if (xf && xf[3]) og.imageSmoothingQuality = 'high'; og.fillRect(0, 0, tw, th); og.imageSmoothingQuality = q; }, e); }
+  if (on('patOverlay')) { const e = st.patOverlay, tile = patternResolver(e.patId); if (tile) overlayWith((og) => { const p = og.createPattern(tile, 'repeat'); const ps = (e.scale ?? 100) / 100 * sc;
+    /* placement: offset (document px), then rotation; flip: the layer is the mirror of the other side's, so the whole placement is mirrored across the page */
+    const M = new DOMMatrix().translate(dr[0] + (e.ox || 0) * sc, dr[1] + (e.oy || 0) * sc).rotate(e.angle || 0).scale(ps); p.setTransform(e.flip ? new DOMMatrix().translate(2 * dr[0] + dr[2], 0).scale(-1, 1).multiply(M) : M); og.fillStyle = p; const q = og.imageSmoothingQuality; if (xf && xf[3]) og.imageSmoothingQuality = 'high'; og.fillRect(0, 0, tw, th); og.imageSmoothingQuality = q; }, e); }
   const inverse = (k) => { const t = tmp(key + k, tw, th), tg = t.getContext('2d'); tg.fillStyle = '#000'; tg.fillRect(0, 0, tw, th); tg.globalCompositeOperation = 'destination-out'; tg.drawImage(shape, 0, 0); tg.globalCompositeOperation = 'source-over'; return t; };
   const blurInto = (k, srcC, r, dx = 0, dy = 0) => { const t = tmp(key + k, tw, th), tg = t.getContext('2d'); tg.filter = `blur(${Math.max(0.5, r)}px)`; tg.drawImage(srcC, dx, dy); tg.filter = 'none'; return t; };
   const inner = (t, e, def) => { const tg = t.getContext('2d'); tg.globalCompositeOperation = 'destination-in'; tg.drawImage(shape, 0, 0); colorize(t, e.color || def.color); cg.save(); cg.globalAlpha = e.opacity ?? def.opacity; cg.globalCompositeOperation = e.blend || def.blend; cg.drawImage(t, 0, 0); cg.restore(); };
@@ -278,6 +282,10 @@ function applyAdjLayer(ctx, acc, ly, xf, W, H, tw, th, depth) {
   if (ly.mask && ly.maskOn) { const tg = t.getContext('2d'); tg.globalCompositeOperation = 'destination-in'; drawLayerImage(tg, ly, ly.mask, xf, W, H); tg.globalCompositeOperation = 'source-over'; }
   ctx.save(); ctx.globalAlpha = ly.opacity; ctx.globalCompositeOperation = 'source-atop'; ctx.drawImage(t, 0, 0); ctx.restore();
 }
+/* wear (wear.js): the face's wear mask while a face is composed; the bottom top-level layer (the base) and layers marked noWear keep all their paint */
+let WEAR = null;
+const wears = (ly) => !!WEAR && ly !== WEAR.base && !ly.noWear && !isAdj(ly);
+function wearIn(g, xf, W, H) { g.save(); g.globalCompositeOperation = 'destination-in'; g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; if (xf) g.drawImage(WEAR.m, xf[1], xf[2], W * xf[0], H * xf[0]); else g.drawImage(WEAR.m, 0, 0, W, H); g.restore(); }
 function composeNodes(ctx, acc, L, nodes, W, H, xf, live, tw, th, depth) {
   // draws one node (pixel layer with style + mask, or a whole group) onto g at the caller's alpha / blend
   const render = (g, ly, key) => {
@@ -296,14 +304,16 @@ function composeNodes(ctx, acc, L, nodes, W, H, xf, live, tw, th, depth) {
     const base = nodes[i]; let j = i + 1; while (j < nodes.length && nodes[j].clip && !isAdj(nodes[j])) j++;
     if (!base.visible) { i = j; continue; }
     if (isAdj(base)) { applyAdjLayer(ctx, acc, base, xf, W, H, tw, th, depth); i = j; continue; }
-    if (j === i + 1) { ctx.save(); ctx.globalAlpha = base.opacity; ctx.globalCompositeOperation = base.blend; render(ctx, base, 'a' + depth); ctx.restore(); }
+    const worn = depth === 0 && wears(base);
+    if (j === i + 1 && worn) { const t = tmp('wr0', tw, th), tg = t.getContext('2d'); render(tg, base, 'a' + depth); wearIn(tg, xf, W, H); ctx.save(); ctx.globalAlpha = base.opacity; ctx.globalCompositeOperation = base.blend; ctx.drawImage(t, 0, 0); ctx.restore(); }
+    else if (j === i + 1) { ctx.save(); ctx.globalAlpha = base.opacity; ctx.globalCompositeOperation = base.blend; render(ctx, base, 'a' + depth); ctx.restore(); }
     else { // clipping group: clipped layers only show where the base layer has pixels
       const grp = tmp('clip' + depth, tw, th), gg = grp.getContext('2d'); render(gg, base, 'b' + depth);
       for (let k = i + 1; k < j; k++) { const ly = nodes[k]; if (!ly.visible) continue;
         const one = tmp('one' + depth, tw, th), og = one.getContext('2d'); render(og, ly, 'c' + depth);
         og.globalCompositeOperation = 'destination-in'; og.drawImage(grp, 0, 0);
         gg.save(); gg.globalAlpha = ly.opacity; gg.globalCompositeOperation = ly.blend === 'source-over' ? 'source-atop' : ly.blend; gg.drawImage(one, 0, 0); gg.restore(); }
-      ctx.save(); ctx.globalAlpha = base.opacity; ctx.globalCompositeOperation = base.blend; ctx.drawImage(grp, 0, 0); ctx.restore();
+      if (worn) wearIn(gg, xf, W, H); ctx.save(); ctx.globalAlpha = base.opacity; ctx.globalCompositeOperation = base.blend; ctx.drawImage(grp, 0, 0); ctx.restore();
     }
     i = j;
   }
@@ -315,7 +325,10 @@ export function composeFace(g, face, W, H, xf, live, tw, th) {
   if (!tmpDepth) tmpTrim(); tmpDepth++; try { composeFaceBody(g, face, W, H, xf, live, tw, th); } finally { tmpDepth--; }
 }
 function composeFaceBody(g, face, W, H, xf, live, tw, th) {
-  const L = face.layers, simple = !(live && live.mask) && L.every(l => isPixel(l) && l.parent == null && !(l.mask && l.maskOn));
+  const prevWear = WEAR; WEAR = face.wearMask ? { m: face.wearMask, base: childrenOf(face.layers, null)[0] } : null;
+  try { composeFaceInner(g, face, W, H, xf, live, tw, th); } finally { WEAR = prevWear; } }
+function composeFaceInner(g, face, W, H, xf, live, tw, th) {
+  const L = face.layers, simple = !WEAR && !(live && live.mask) && L.every(l => isPixel(l) && l.parent == null && !(l.mask && l.maskOn));
   if (simple && !L.some(l => l.clip)) { // fast path: plain stack straight onto g
     for (const ly of L) { if (!ly.visible) continue; g.save(); g.globalAlpha = ly.opacity; g.globalCompositeOperation = ly.blend; drawStyled(g, ly, live && live.layer === ly ? live.canvas : ly.canvas, xf, W, H, tw, th, 'f'); g.restore(); }
     return; }
@@ -351,9 +364,11 @@ export function materialMap(doc, s, k, kind, out = null) {
   const t = canvas(W, H, 'tmp'), tg = t.getContext('2d'); if (k > 1) tg.imageSmoothingQuality = 'high';
   // every visible pixel layer in stacking order, with its group opacities and masks; clipped layers keep their base
   // (base false = the base layer is hidden: like composeNodes, the layers clipped to it are not drawn either)
+  /* worn top-level layers (wear.js) give up their material where the paint wore off, so the metal below shows in these maps too */
+  const wm = face.wearMask, wbase = childrenOf(face.layers, null)[0];
   const flat = []; const walk = (pid, op, masks) => { let base = null; for (const ly of childrenOf(face.layers, pid)) { if (!ly.visible) { if (!ly.clip) base = false; continue; }
     if (ly.clip && base === false) continue;
-    const m2 = ly.mask && ly.maskOn ? [...masks, ly.mask] : masks;
+    let m2 = ly.mask && ly.maskOn ? [...masks, ly.mask] : masks; if (wm && pid == null && ly !== wbase && !ly.noWear && !isAdj(ly) && !ly.clip) m2 = [...m2, wm];
     if (isGroup(ly)) { walk(ly.id, op * ly.opacity, m2); base = null; continue; } if (isAdj(ly)) continue;
     if (ly.clip && base) flat.push({ ly, op: op * ly.opacity, masks: m2, base }); else { flat.push({ ly, op: op * ly.opacity, masks: m2, base: null }); base = { ly, masks: m2 }; } } };
   walk(null, 1, []);
@@ -388,9 +403,9 @@ export async function serialize(doc, extra = {}) {
       // the base64 text exists only while this JSON is built; both Blobs were taken together above, so a cache change during
       // the conversion (another save, or the layer leaving the document) cannot mix two versions or drop the mask
       const png = pb ? await blobToB64(pb) : null, mask = mb ? await blobToB64(mb) : null;
-      layers.push({ id: ly.id, parent: ly.parent, kind: ly.kind || 'pixel', collapsed: ly.collapsed, name: ly.name, ownName: ly.ownName || undefined, visible: ly.visible, opacity: ly.opacity, blend: ly.blend, locked: ly.locked, lockAlpha: ly.lockAlpha, clip: ly.clip, material: ly.material, style: ly.style, text: ly.text, adj: ly.adj, mask, maskOn: ly.maskOn, png }); }
+      layers.push({ id: ly.id, parent: ly.parent, kind: ly.kind || 'pixel', collapsed: ly.collapsed, name: ly.name, ownName: ly.ownName || undefined, visible: ly.visible, opacity: ly.opacity, blend: ly.blend, locked: ly.locked, lockAlpha: ly.lockAlpha, clip: ly.clip, material: ly.material, style: ly.style, text: ly.text, adj: ly.adj, mask, maskOn: ly.maskOn, noWear: ly.noWear || undefined, png }); }
     faces[s] = { active: f.active, layers }; }
-  return JSON.stringify({ app: 'kontra-skin-studio', version: 1, gun: doc.meta.id, meta: doc.meta.custom ? doc.meta : undefined, res: doc.res, W: doc.W, H: doc.H, faces, ...extra });
+  return JSON.stringify({ app: 'kontra-skin-studio', version: 1, gun: doc.meta.id, meta: doc.meta.custom ? doc.meta : undefined, res: doc.res, W: doc.W, H: doc.H, wear: doc.wear || undefined, faces, ...extra });
 }
 export async function deserialize(json, meta, gunDir) {
   const o = JSON.parse(json); if (o.app !== 'kontra-skin-studio') throw new Error('Bu bir Iris projesi değil.');
@@ -410,11 +425,11 @@ export async function deserialize(json, meta, gunDir) {
   const scaleStyle = (st) => { if (!st || k === 1) return st; const out = {};
     for (const [n, e] of Object.entries(st)) { if (!e || typeof e !== 'object') { out[n] = e; continue; } const c = { ...e };
       if (!num(c.size) && SDEF[n] != null) c.size = SDEF[n]; if (n === 'innerShadow' && !num(c.dist)) c.dist = 6; if (n === 'patOverlay' && !num(c.scale)) c.scale = 100;
-      if (num(c.size)) c.size = c.size > 0 ? Math.max(0.5, c.size * k) : 0; if (num(c.dist)) c.dist = Math.max(0, c.dist * k); if (n === 'patOverlay' && num(c.scale)) c.scale = Math.max(0, c.scale * k); out[n] = c; }
+      if (num(c.size)) c.size = c.size > 0 ? Math.max(0.5, c.size * k) : 0; if (num(c.dist)) c.dist = Math.max(0, c.dist * k); if (n === 'patOverlay' && num(c.scale)) c.scale = Math.max(0, c.scale * k); if (num(c.ox)) c.ox *= k; if (num(c.oy)) c.oy *= k; out[n] = c; }
     return out; };
   for (const s of ['L', 'R']) { const f = doc.faces[s], src = o.faces[s]; f.layers = [];
     const idMap = new Map();
-    for (const l of src.layers) { const ly = new Layer(l.name, doc.W, doc.H, l.kind || 'pixel'); Object.assign(ly, { visible: l.visible, opacity: l.opacity, blend: l.blend, locked: l.locked, lockAlpha: l.lockAlpha, clip: l.clip, material: l.material || { type: 'paint', ...MATERIALS.paint }, style: scaleStyle(l.style) || {}, text: scaleText(l.text) || null, adj: l.adj || null, collapsed: !!l.collapsed, maskOn: l.maskOn !== false, ownName: !!l.ownName });
+    for (const l of src.layers) { const ly = new Layer(l.name, doc.W, doc.H, l.kind || 'pixel'); Object.assign(ly, { visible: l.visible, opacity: l.opacity, blend: l.blend, locked: l.locked, lockAlpha: l.lockAlpha, clip: l.clip, material: l.material || { type: 'paint', ...MATERIALS.paint }, style: scaleStyle(l.style) || {}, text: scaleText(l.text) || null, adj: l.adj || null, collapsed: !!l.collapsed, maskOn: l.maskOn !== false, ownName: !!l.ownName, noWear: !!l.noWear });
       if (l.id != null) idMap.set(l.id, ly.id); ly._oldParent = l.parent ?? null;
       // each base64 string is dropped as soon as it is turned into bytes, so the parsed file shrinks layer by layer
       if (l.png) { const bytes = b64ToBytes(l.png); l.png = null; const img = await decode(bytes); put(ly.ctx, img); done(img); }
@@ -422,6 +437,7 @@ export async function deserialize(json, meta, gunDir) {
       f.layers.push(ly); }
     for (const ly of f.layers) { ly.parent = ly._oldParent != null ? (idMap.get(ly._oldParent) ?? null) : null; delete ly._oldParent; }
     f.active = Math.min(src.active, f.layers.length - 1); }
+  doc.wear = typeof o.wear === 'number' && o.wear > 0 ? Math.min(1, o.wear) : 0;
   return { doc, extra: o };
 }
 export function bytesToB64(buf) { const u = new Uint8Array(buf); let s = ''; const CH = 0x8000; for (let i = 0; i < u.length; i += CH) s += String.fromCharCode.apply(null, u.subarray(i, i + CH)); return btoa(s); }

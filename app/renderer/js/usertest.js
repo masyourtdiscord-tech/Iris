@@ -69,7 +69,7 @@ export async function run(S) {
     await step('undo_redo', async () => { for (let i = 0; i < 4; i++) { await S.cmd('undo'); await wait(60); } for (let i = 0; i < 4; i++) { await S.cmd('redo'); await wait(60); } });
     await step('export', async () => { await api.fs.mkdir?.(tmp + '\\export').catch?.(() => {}); await S.exportTo(tmp + '\\export'); await wait(300); });
     await step('save', async () => { proj = tmp + '\\usertest.kskin'; await S.saveTo(proj); await wait(300); });
-    await step('back_home', async () => { const p = S.cmd('new'); await wait(400); if (modal()) await okModal(); await Promise.race([p, wait(3000)]); await wait(300); });
+    await step('back_home', async () => { const p = S.cmd('new'); await wait(400); /* unsaved work: 'Kaydetme' (a safety copy is kept) */ const dz = document.querySelector('#modalRoot .mf .discard'); if (dz) dz.click(); else if (modal()) await okModal(); await Promise.race([p, wait(3000)]); await wait(300); });
     await step('reopen_project', async () => { if (!proj) throw new Error('nothing saved'); await S.openProject(proj); await wait(800); });
     await step('help', async () => { await viaDialog('help', () => S.cmd('help'), { apply: false }); });
     await step('shortcuts', async () => { await viaDialog('shortcuts', () => S.cmd('shortcuts'), { apply: false }); });

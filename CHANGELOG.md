@@ -3,6 +3,36 @@
 Her sürümde gelenler. En yeni sürüm en üstte.
 Kaynak: README ve git geçmişi (`main` ve ayrıntılı geçmiş için `yerel-gecmis` dalı).
 
+## Yayınlanmamış
+
+### Yeni
+
+- **Aşınma seviyeleri (CS'teki gibi).** Belge çubuğundaki Aşınma kaydırıcısı Fabrikadan Yeni → Savaş Görmüş arasında boyayı aşındırır: önce kenarlarda, sonra yüzeylerde çentikler. Hiçbir pikseli silmez, istediğin an geri çekilir (tek geri alma adımı). En alttaki katman (zemin) aşınmaz; bir katmanın sağ tık menüsünden "Aşınmasın" seçilebilir. Önizleme, 3D ve bütün dışa aktarmalar aşınmayı içerir. Dosya → Tüm Aşınma Seviyelerini Dışa Aktar… beş seviyeyi ayrı klasörlere yazar.
+- **Substance Painter İçin Dışa Aktar (.spp).** Model, malzeme haritaları, her katman ayrı renk + maske ve Painter'da katmanlı projeyi kurup .spp olarak kaydeden bir betik.
+- **Desen yerleşimi:** fırça ve kovada desen açısı ve 🎲 Rastgele yerleşim; Desen Kaplama stilinde açı ve kaydırma.
+- **3D'de "🎮 Oyundaki gibi":** Roblox'a giden doku netliği ve malzemelerle önizleme. 3D önizleme serbest dönüştürmeyi de canlı izler.
+- **Açılış ekranında proje kartları:** kaydedilen projenin küçük resmi, silahı ve ne zaman kaydedildiği; ✕ listeden kaldırır.
+- **Kaydedilmemiş iş:** Yeni / Aç / kapatırken Kaydet · Kaydetme · İptal. "Kaydetme" denirse işin bir kopyası saklanır ve açılış ekranında "Kurtarılabilir çalışmalar" altında görünür (son 5).
+
+### Değişen
+
+- **Roblox dokuları:** renkler silahın kenarından dışarı taşırıldı (gri hale yok), cila pürüzlülüğe katıldı (parlak katmanlar oyunda da parlak), ışıyan katmanlar için EmissiveMap; kurulum notu "silah boyu" der.
+- **Blender dışa aktarımı** üst / alt yüzlerde önizlemedeki katlamayı kullanır.
+- **Dikişleri Eşitle** iki yarının buluştuğu orta çizgiyi eşitler.
+- Seçenek çubuğu sığmayınca ‹ › okları çıkar; "Parçaya kilitle" boyutun hemen yanında.
+- Hatalar kırmızı bir kutuda kalır, sonraki bildirim onları silmez; dışa aktarma ilerlemeyi gösterir.
+
+### Düzeltmeler
+
+- Aynalanan yüzde degrade, desen, gölge ve eğim yönleri artık gerçekten aynalanıyor.
+- Araçlar: Alt ile renk alma ön plan rengine gider; metin katmanı yeniden düzenlenir; döndürme ve çokgen kementte çift tık çalışır; Shift'li çizgi 45°'ye oturur; saydamlık kilidi karışım modlarını korur ve silgi arka plan rengiyle boyar; maskede gri kısmen gizler; büyük klon / yayma fırçası kare kesilmez; maske düzenlenirken filtreler maskeye uygulanır; hazır fırça ayarları kaydedilir; kısayol listesi özel kısayolları gösterir.
+- Katmanlar: en alta sürükleme, boşa bırakma geçmişe yazılmaz, gizli üst katman birleştirilmez, yüz değişince çoklu seçim temizlenir, katman adları ve kopyaları arayüz dilinde, yeni katman numarası tekrar etmez; opaklık / malzeme / ayar katmanı değişikliği 3D'de anında görünür.
+- Degrade düzenleyicide duraklar sürüklenir; kalem yolunu doldurma / kontur seçimi, maskeyi ve kilidi dikkate alır; Doldur ve Sil grup / ayar / metin katmanında boşa adım yazmaz; boş resim açmak değnek / kova "parça" modunu bozmaz; eksik şablon ve taşınmış proje anlaşılır mesaj verir; Roblox dışa aktarımı üzerine yazmadan sorar; 3D paneli ekran dışına kaçmaz, video kaydı sürerken düğmeler bekler; komut aramada Yinele bir kez görünür.
+
+### Test
+
+- Yeni: `sptest`, `fixtest`, `tooltest`, `robloxtest`, `weartest`, `uxtest`.
+
 ## 0.4.2 (2026-12-11)
 
 Kolaylıklar ve tek, kendini güncelleyen sürüm.

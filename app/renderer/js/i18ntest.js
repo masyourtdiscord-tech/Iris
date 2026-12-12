@@ -49,7 +49,7 @@ export async function run(S) {
     /* every menu command; a selection first so the selection commands open their dialogs */
     const SKIP = new Set(['new', 'openGuns', 'checkUpdate', 'hafif', 'normal', 'auto', 'theme:dark', 'theme:light', 'theme:medium']);
     /* the commands of the application menu (app/main.js) */
-    const cmds = ('adj:balance adj:bc adj:bw adj:hs adj:invert adj:levels adj:posterize adj:threshold adj:tint canvasSize copy cut defineBrush definePattern export exportRoblox exportSubstance exportSide fill flipH flipV ' +
+    const cmds = ('adj:balance adj:bc adj:bw adj:hs adj:invert adj:levels adj:posterize adj:threshold adj:tint canvasSize copy cut defineBrush definePattern export exportRoblox exportSubstance exportWear exportSide fill flipH flipV ' +
       'flt:blur flt:edges flt:emboss flt:glitch flt:grime flt:motion flt:noise flt:pixelate flt:sharpen flt:wave flt:wear gridSize groupNew guideClear guideNew help imageSize importBrush importPattern keymap ' +
       'layerClip layerDup layerFlatten layerGroup layerMaterial layerMerge layerNew layerStyle layerUngroup layerUp layerDown layerViaCopy layerViaCut maskAdd maskApply maskDelete maskEdit maskFromSel maskInvert maskToggle ' +
       'mirrorSide open paste perfInfo place redo save saveAs selAll selFeather selGrow selGun selInvert selLayer selNone selShrink shortcuts splitParts strokeSel toggleSide transform transformDistort transformWarp undo ' +

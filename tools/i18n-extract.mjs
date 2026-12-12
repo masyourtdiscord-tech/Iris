@@ -8,7 +8,7 @@ const SKIP = new Set(['selftest.js', 'perftest.js', 'diag.js', 'help.js', 'roblo
 // any *test.js module is test-only too (the --selftest=NAME runners)
 const files = [...fs.readdirSync(path.join(ROOT, 'app/renderer/js')).filter(f => f.endsWith('.js') && !SKIP.has(f) && !/test\.js$/.test(f)).map(f => 'app/renderer/js/' + f), 'app/renderer/index.html', 'app/main.js'];
 const TR = /[çğıöşüÇĞİÖŞÜ]/, out = new Set();
-const NO = new Set(['Backspace', 'Delete', 'Down', 'Up', 'ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'Left', 'Right', 'Enter', 'Escape', 'Space', 'Control', 'Meta', 'Tab', 'Consolas', 'Tahoma', 'Verdana', 'Trebuchet MS', 'ColorMap', 'MetalnessMap', 'RoughnessMap', 'NormalMap', 'WebP', 'Arial', 'Impact', 'Georgia', 'Segoe UI', 'Türkçe', 'English', 'Русский', 'Deutsch', 'Dil / Language', 'Iris', 'Iris Skin Studio', 'Kontra Skin Studio', 'Substance Painter export']);
+const NO = new Set(['Backspace', 'Delete', 'Down', 'Up', 'ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'Left', 'Right', 'Enter', 'Escape', 'Space', 'Control', 'Meta', 'Tab', 'Consolas', 'Tahoma', 'Verdana', 'Trebuchet MS', 'ColorMap', 'MetalnessMap', 'RoughnessMap', 'NormalMap', 'WebP', 'Arial', 'Impact', 'Georgia', 'Segoe UI', 'Türkçe', 'English', 'Русский', 'Deutsch', 'Dil / Language', 'Iris', 'Iris Skin Studio', 'Kontra Skin Studio', 'Substance Painter export', 'EmissiveMap', 'ob-arrow ob-', 'pc-img pc-none']);
 const keep = (s) => {
   s = s.trim(); if (s.length < 2 || !/[A-Za-zçğıöşüÇĞİÖŞÜ]/.test(s)) return false;
   if (/^(\\|\*\))/.test(s)) return false;                                                   // Windows performance-counter paths (main.js)

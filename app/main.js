@@ -64,7 +64,7 @@ function buildMenu() {
       m('Yeni Skin (silah seç)…', 'new', 'CmdOrCtrl+N'), m('Yeni Boş Resim…', 'newImage', 'CmdOrCtrl+Alt+N'), m('Aç… (proje ya da resim)', 'open', 'CmdOrCtrl+O'), sep,
       m('Kaydet', 'save', 'CmdOrCtrl+S'), m('Farklı Kaydet…', 'saveAs', 'CmdOrCtrl+Shift+S'), sep,
       m('Fotoğraf Yerleştir…', 'place', 'CmdOrCtrl+Shift+P'), sep,
-      m('Dışa Aktar (skin dokuları / resim)…', 'export', 'CmdOrCtrl+E'), m('Aynı Klasöre Yeniden Dışa Aktar', 'exportAgain', 'CmdOrCtrl+Alt+Shift+E'), m('Roblox İçin Dışa Aktar (mesh + SurfaceAppearance)…', 'exportRoblox', 'CmdOrCtrl+Shift+R'), m('Substance Painter İçin Dışa Aktar (.spp)…', 'exportSubstance', null), m('Resim Olarak Kaydet (PNG / JPG / WebP)…', 'exportSide', 'CmdOrCtrl+Alt+E'), sep,
+      m('Dışa Aktar (skin dokuları / resim)…', 'export', 'CmdOrCtrl+E'), m('Aynı Klasöre Yeniden Dışa Aktar', 'exportAgain', 'CmdOrCtrl+Alt+Shift+E'), m('Tüm Aşınma Seviyelerini Dışa Aktar…', 'exportWear', null), m('Roblox İçin Dışa Aktar (mesh + SurfaceAppearance)…', 'exportRoblox', 'CmdOrCtrl+Shift+R'), m('Substance Painter İçin Dışa Aktar (.spp)…', 'exportSubstance', null), m('Resim Olarak Kaydet (PNG / JPG / WebP)…', 'exportSide', 'CmdOrCtrl+Alt+E'), sep,
       { role: 'quit', label: 'Çıkış' } ] },
     { label: 'Düzen', submenu: [
       m('Geri Al', 'undo', 'CmdOrCtrl+Z'), m('Yinele', 'redo', 'CmdOrCtrl+Shift+Z'), m('Yinele ', 'redo', 'CmdOrCtrl+Y', { visible: false }), sep,

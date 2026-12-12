@@ -50,7 +50,15 @@ export function hsv2rgb(hh, s, v) { const c = v * s, x = c * (1 - Math.abs(((hh 
   return [(r + m) * 255, (g + m) * 255, (b + m) * 255]; }
 
 // toast
-let tt; export function toast(msg, ms = 2200) { const t = document.getElementById('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(tt); tt = setTimeout(() => t.classList.remove('show'), ms); }
+/* errors (o.kind 'error', or a message that starts like one) do not vanish and are not replaced by the next message: they stay in a red
+   box above the toast until closed (up to 3). #toast still gets their text (tests read it there). */
+const ERR_START = /^(Kaydedilemedi|Dışa aktarılamadı|Açılamadı|Render alınamadı|Video alınamadı|Kurtarılamadı|Şablon açılamadı|Yüklenemedi)/;
+let tt; export function toast(msg, ms = 2200, o = {}) { const t = document.getElementById('toast'); if (!t) return;
+  if (o.kind === 'error' || (o.kind == null && ERR_START.test(String(msg)))) { t.textContent = msg; errorBox(String(msg)); return; }
+  t.textContent = msg; t.classList.add('show'); clearTimeout(tt); tt = setTimeout(() => t.classList.remove('show'), ms); }
+function errorBox(msg) { let b = document.getElementById('toastErr'); if (!b) { b = h('div', { id: 'toastErr' }); document.body.append(b); }
+  const row = h('div', { class: 'te' }, h('span', { class: 'te-i' }, '⚠'), h('span', {}, msg), h('button', { class: 'te-x', title: 'Kapat', onclick: () => { row.remove(); if (!b.children.length) b.remove(); } }, '✕'));
+  b.append(row); while (b.children.length > 3) b.firstChild.remove(); }
 
 // modal dialog. fields: [{key, label, type: range|number|select|text|color|check|info, min, max, step, value, options}]
 // onChange(values) gives a live preview; resolves to values or null.

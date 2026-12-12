@@ -39,7 +39,7 @@ export class Stroke {
     // pattern paint (brush "Kaynak: Desen"): the dabs only shape the paint, its colour comes from the pattern tiled from the document origin;
     // patTint multiplies the pattern with the brush colour first ("Desen + renk"), so any pattern can be painted in any colour
     if (o.patTile && o.mode === 'paint') { let t = o.patTile; if (o.patTint) { const c = canvas(t.width, t.height, 'scratch'), g = c.getContext('2d'); g.drawImage(t, 0, 0); g.globalCompositeOperation = 'multiply'; g.fillStyle = o.color; g.fillRect(0, 0, c.width, c.height); g.globalCompositeOperation = 'destination-in'; g.drawImage(t, 0, 0); t = this.patOwn = c; }
-      this.patSrc = t; this.patK = o.patScale || 1; }
+      this.patSrc = t; this.patM = patMatrix(o.patScale || 1, o.patAngle || 0, o.patOx || 0, o.patOy || 0); }
   }
   // per-dab colour for colour dynamics (quantised so the tinted tips can be reused)
   dabTint() { if (!this.colorDyn) return this.tint; const b = this.brush; let [r, g, bl] = hex2rgb(this.color);
@@ -107,7 +107,7 @@ export class Stroke {
     let src = this.buf;
     // selection mask and brush texture share one scratch canvas: the texture is cut out of the masked copy in place (no second document-size canvas)
     if (this.mask || this.texAlpha || this.patSrc) { const t = Stroke.shared('mreg' + this.sl, this.W, this.H), tg = t.getContext('2d'); tg.save(); tg.beginPath(); tg.rect(r.x, r.y, r.w, r.h); tg.clip(); tg.clearRect(r.x, r.y, r.w, r.h); tg.drawImage(this.buf, 0, 0);
-      if (this.patSrc) { if (!this.patFill) { this.patFill = tg.createPattern(this.patSrc, 'repeat'); if (this.patK !== 1) this.patFill.setTransform(new DOMMatrix().scale(this.patK)); } tg.globalCompositeOperation = 'source-in'; tg.fillStyle = this.patFill; tg.fillRect(r.x, r.y, r.w, r.h); tg.globalCompositeOperation = 'source-over'; }
+      if (this.patSrc) { if (!this.patFill) { this.patFill = tg.createPattern(this.patSrc, 'repeat'); this.patFill.setTransform(this.patM); } tg.globalCompositeOperation = 'source-in'; tg.fillStyle = this.patFill; tg.fillRect(r.x, r.y, r.w, r.h); tg.globalCompositeOperation = 'source-over'; }
       if (this.mask) { tg.globalCompositeOperation = 'destination-in'; tg.drawImage(this.mask, 0, 0); }
       if (this.texAlpha) { if (!this.texPat) { this.texPat = tg.createPattern(this.texAlpha, 'repeat'); this.texPat.setTransform(new DOMMatrix().scale(this.texScale)); } tg.globalCompositeOperation = 'destination-out'; tg.fillStyle = this.texPat; tg.fillRect(r.x, r.y, r.w, r.h); }
       tg.restore(); src = t; }
@@ -223,10 +223,12 @@ export function floodMask(data, W, H, x, y, tol = 32, contiguous = true) {
     if (i + W < N && !out[i + W] && near(i + W)) push(i + W); }
   return out;
 }
+// where a pattern tile lies: offset (document px), rotation (degrees), scale; the same for the bucket, the brush and Edit > Fill
+export const patMatrix = (scale = 1, angle = 0, ox = 0, oy = 0) => new DOMMatrix().translate(ox, oy).rotate(angle).scale(scale);
 // fill a layer through a mask with a colour or a pattern tile
-export function fillThrough(layer, mask, { color = null, pattern = null, patScale = 1, opacity = 1, blend = 'source-over', tint = null, W, H }) {
+export function fillThrough(layer, mask, { color = null, pattern = null, patScale = 1, patAngle = 0, patOx = 0, patOy = 0, opacity = 1, blend = 'source-over', tint = null, W, H }) {
   const t = Stroke.shared('fill', W, H), g = t.getContext('2d'); g.clearRect(0, 0, W, H);
-  if (pattern) { const p = g.createPattern(pattern, 'repeat'); if (patScale !== 1) p.setTransform(new DOMMatrix().scale(patScale)); g.fillStyle = p; } else g.fillStyle = color;
+  if (pattern) { const p = g.createPattern(pattern, 'repeat'); if (patScale !== 1 || patAngle || patOx || patOy) p.setTransform(patMatrix(patScale, patAngle, patOx, patOy)); g.fillStyle = p; } else g.fillStyle = color;
   g.fillRect(0, 0, W, H);
   /* tinted pattern ('Desen + renk'): the pattern multiplied by the colour, its own transparency kept */
   if (pattern && tint) { const p = g.fillStyle; g.globalCompositeOperation = 'multiply'; g.fillStyle = tint; g.fillRect(0, 0, W, H); g.globalCompositeOperation = 'destination-in'; g.fillStyle = p; g.fillRect(0, 0, W, H); g.globalCompositeOperation = 'source-over'; } if (mask) { g.globalCompositeOperation = 'destination-in'; g.drawImage(mask, 0, 0); g.globalCompositeOperation = 'source-over'; }

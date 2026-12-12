@@ -43,6 +43,8 @@ export class Preview3D {
     if (this.mesh) q(() => { this.scene.remove(this.mesh); this.mesh.geometry.dispose(); }); if (this.mat) q(() => this.mat.dispose());
     for (const t of Object.values(this.tex)) q(() => t.dispose()); this.tex = {}; if (this.U) for (const u of Object.values(this.U)) if (u.value && u.value.isTexture) q(() => u.value.dispose());
     if (this.envRT) q(() => this.envRT.dispose()); if (this.renderer) { q(() => this.renderer.dispose()); q(() => this.renderer.forceContextLoss()); } }
+  /* 'Oyundaki gibi': materials as the Roblox export makes them (the caller also builds the maps at the export's size) */
+  setGame(on) { this.game = !!on; if (this.U && this.U.kGame) this.U.kGame.value = this.game ? 1 : 0; this.need = true; }
   setEnv(kind) {
     const k = { studio: [1.0, 1.6, '#ffffff', '#16171b'], dark: [0.35, 2.2, '#ffffff', '#08090b'], warm: [0.8, 1.8, '#ffd9a8', '#1d1712'] }[kind] || [1, 1.6, '#fff', '#16171b'];
     this.scene.environmentIntensity = k[0]; this.key.intensity = k[1]; this.key.color.set(k[2]); this.scene.background = new THREE.Color(k[3]); this.need = true;
@@ -59,18 +61,19 @@ export class Preview3D {
     this.mat = this.makeMaterial(meta); this.mesh = new THREE.Mesh(geo, this.mat); this.scene.add(this.mesh);
     this.box = geo.boundingBox; this.reset();
   }
+  // kGame (setGame): 1 shows the materials the way the Roblox export makes them
   makeMaterial(meta) {
     const blank = (c) => { const t = new THREE.DataTexture(new Uint8Array(c), 1, 1); t.needsUpdate = true; return t; };
     const U = { cL: { value: blank([128, 128, 128, 255]) }, cR: { value: blank([128, 128, 128, 255]) }, mL: { value: blank([0, 140, 51, 255]) }, mR: { value: blank([0, 140, 51, 255]) },
       hL: { value: blank([128, 128, 128, 255]) }, hR: { value: blank([128, 128, 128, 255]) }, eL: { value: blank([0, 0, 0, 255]) }, eR: { value: blank([0, 0, 0, 255]) },
-      win: { value: new THREE.Vector4(meta.z[0], meta.z[1], meta.y[0], meta.y[1]) }, bumpK: { value: 2.2 }, emitK: { value: 3.0 }, kcx: { value: this.cx || 0 }, kFold: { value: 1 } };  // kFold 0: the old stretched top (tests compare with it)
+      win: { value: new THREE.Vector4(meta.z[0], meta.z[1], meta.y[0], meta.y[1]) }, bumpK: { value: 2.2 }, emitK: { value: 3.0 }, kcx: { value: this.cx || 0 }, kFold: { value: 1 }, kGame: { value: this.game ? 1 : 0 } };  // kFold 0: the old stretched top (tests compare with it)
     this.U = U;
     const m = new THREE.MeshPhysicalMaterial({ metalness: 1, roughness: 1, clearcoat: 1, clearcoatRoughness: 0.08 });
     m.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, U);
       sh.vertexShader = 'attribute float aXs; varying vec3 vObjPos; varying vec3 vObjN; varying float vAX;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvObjPos = position; vObjN = normal; vAX = aXs;');
       sh.fragmentShader = `varying vec3 vObjPos; varying vec3 vObjN; varying float vAX;
-uniform sampler2D cL, cR, mL, mR, hL, hR, eL, eR; uniform vec4 win; uniform float bumpK, emitK, kcx, kFold;
+uniform sampler2D cL, cR, mL, mR, hL, hR, eL, eR; uniform vec4 win; uniform float bumpK, emitK, kcx, kFold, kGame;
 vec2 kUV(vec3 p) { return vec2((win.x - p.z) / (win.x - win.y), (win.w - p.y) / (win.w - win.z)); }
 float kH(vec2 uvl, float f) { return mix(texture2D(hR, vec2(1.0 - uvl.x, uvl.y)).r, texture2D(hL, uvl).r, f); }
 vec3 kPerturb(vec3 surf_pos, vec3 surf_norm, vec2 dHdxy, float faceDir) { vec3 vSigmaX = dFdx(surf_pos); vec3 vSigmaY = dFdy(surf_pos); vec3 vN = surf_norm; vec3 R1 = cross(vSigmaY, vN); vec3 R2 = cross(vN, vSigmaX); float fDet = dot(vSigmaX, R1) * faceDir; vec3 vGrad = sign(fDet) * (dHdxy.x * R1 + dHdxy.y * R2); return normalize(abs(fDet) * surf_norm - vGrad); }
@@ -86,12 +89,13 @@ vec4 kMtl = mix(texture2D(mR, uvR), texture2D(mL, uvL), kf);
 vec4 kEmi = mix(texture2D(eR, uvR), texture2D(eL, uvL), kf);
 diffuseColor.rgb *= kCol.rgb;`)
         .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = metalness * kMtl.r;')
-        .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = max(0.04, roughness * kMtl.g);')
+        /* as in game (kGame): no clear coat, lacquer folded into the roughness like the Roblox export (roblox.js splitMtl) */
+        .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = max(0.04, mix(roughness * kMtl.g, 0.12, kMtl.b * kGame));')
         .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance = kEmi.rgb * emitK;')
         .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
 { float h0 = kH(uvL, kf); vec2 dx = dFdx(uvL), dy = dFdy(uvL); vec2 dH = vec2(kH(uvL + dx, kf) - h0, kH(uvL + dy, kf) - h0) * bumpK * (1.0 - kTop);
   normal = kPerturb(-vViewPosition, normal, dH, faceDirection); }`)
-        .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n#ifdef USE_CLEARCOAT\nmaterial.clearcoat = clearcoat * kMtl.b;\n#endif');
+        .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n#ifdef USE_CLEARCOAT\nmaterial.clearcoat = clearcoat * kMtl.b * (1.0 - kGame);\n#endif');
     };
     return m;
   }

@@ -77,6 +77,11 @@ export function buildOptions(S) {
     bar.append(g);
   }
   if (['brush', 'eraser', 'clone', 'smudge', 'dodge', 'burn'].includes(t.id)) bar.append(h('button', { class: 'btn small', onclick: () => S.brushSettings(t.id) }, 'Fırça ayarları…'));
+  /* options wider than the window: ‹ › buttons at the ends (only while there is more to see that way); they stay put while the bar scrolls (sticky) */
+  const arrow = (dir) => h('button', { class: 'ob-arrow ob-' + (dir < 0 ? 'l' : 'r'), title: dir < 0 ? 'Sola kaydır' : 'Sağa kaydır', onclick: () => bar.scrollBy({ left: dir * bar.clientWidth * 0.6, behavior: 'smooth' }) }, dir < 0 ? '‹' : '›');
+  const aL = arrow(-1), aR = arrow(1); bar.prepend(aL); bar.append(aR);
+  const upd = () => { const over = bar.scrollWidth > bar.clientWidth + 2; aL.hidden = !over || bar.scrollLeft < 4; aR.hidden = !over || bar.scrollLeft > bar.scrollWidth - bar.clientWidth - 4; };
+  bar._upd = upd; bar.onscroll = upd; if (!bar._ro) { bar._ro = new ResizeObserver(() => bar._upd && bar._upd()); bar._ro.observe(bar); } requestAnimationFrame(upd);
 }
 export function drawTipPreview(c, b) { const g = c.getContext('2d'), W = c.width; g.clearRect(0, 0, W, W); g.fillStyle = '#fff'; g.fillRect(0, 0, W, W);
   const tip = b.kind === 'image' ? b.tip : null; const t = canvas(W, W), tg = t.getContext('2d');
@@ -223,6 +228,7 @@ export function buildLayers(S) {
       { label: ly.clip ? 'Kırpma maskesini kaldır' : 'Kırpma maskesi oluştur (alttakine kırp)', fn: () => S.cmd('layerClip') }, { label: kind === 'group' ? 'Grubu tek katmana birleştir' : 'Aşağı birleştir', fn: () => S.cmd('layerMerge') },
       { label: 'Katman stili (eğim, kontur, parıltı, gölge, kaplama)…', fn: () => S.cmd('layerStyle'), disabled: kind !== 'pixel' }, { label: 'Malzeme…', fn: () => S.materialDialog() }, '-',
       { label: '✂ Silah parçalarına ayır (dipçik, gövde…)', fn: () => S.cmd('splitParts'), disabled: S.doc.meta.custom || kind !== 'pixel' }, { label: 'Seçimi yeni katmana kes (Ctrl+Shift+J)', fn: () => S.cmd('layerViaCut') }, '-',
+      ...(!S.doc.meta.custom && ly.parent == null && kind !== 'adj' ? [{ label: ly.noWear ? 'Aşınmaya katılsın' : 'Aşınmasın (aşınma kaydırıcısı bu katmana dokunmaz)', fn: () => { S.setLayerProp(ly, 'noWear', !ly.noWear, 'Aşınma ayarı'); S.faceRev[S.doc.side]++; S.view.redraw(); S.schedule3d(); } }] : []),
       { label: 'Saydamlığı seç', fn: () => S.cmd('selLayer'), disabled: kind !== 'pixel' }, { label: 'Rasterleştir (metni piksele çevir)', fn: () => S.rasterize(ly), disabled: !ly.text }, { label: 'Diğer yüze kopyala (aynalı)', fn: () => S.copyLayerToOtherSide(ly), disabled: S.doc.meta.custom || kind !== 'pixel' } ]); };
     row.ondragstart = (e) => { dragFrom = i; e.dataTransfer.effectAllowed = 'move'; };
     /* upper half: above the row; lower half: inside a group, below any other row (so the bottom of the stack can be reached) */

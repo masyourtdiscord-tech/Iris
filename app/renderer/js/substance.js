@@ -53,7 +53,7 @@ export async function exportSubstanceFolder(doc, { size = 2048, objText, script,
   const A = buildAtlas(doc, size, true);
   const mat = { name: names.material, color: `${id}_BaseColor.png`, metal: `${id}_Metallic.png`, rough: `${id}_Roughness.png`, normal: `${id}_Normal.png`, emissive: null };
   try { for (const [f, c] of [[mat.color, A.col], [mat.metal, A.met], [mat.rough, A.rou], [mat.normal, A.nor]]) await write(f, await canvasToPngBytes(c)); }
-  finally { release(A.col, A.met, A.rou, A.nor); }
+  finally { release(A.col, A.met, A.rou, A.nor, A.emi); }
   // glow only when some layer glows
   const glows = ['L', 'R'].some(s => doc.faces[s].layers.some(l => l.material && l.material.glow > 0));
   if (glows) { const e = canvas(lay.W, lay.H, 'export'), eg = e.getContext('2d'); eg.fillStyle = '#000'; eg.fillRect(0, 0, lay.W, lay.H);
