@@ -813,7 +813,7 @@ function sideNoAsk(s) { if (!S.doc || S.doc.side === s) return; syncMirror(); S.
 // a point on the model -> side page and pixel; faces that look up / down use the fold of the preview (fold.js): page by the half of the gun, v into the page
 function hitToDoc(hit) { const d = S.doc, m = d.meta, hy = m.y[1] - m.y[0], k = foldWeight(hit.n.x), top = k >= 0.5 && Math.abs(hit.n.y) >= 0.05 && hit.ax != null;
   const side = top ? (hit.p.x >= hit.cx ? 'L' : 'R') : (hit.n.x >= 0 ? 'L' : 'R'), u = (m.z[0] - hit.p.z) / (m.z[0] - m.z[1]);
-  const v = (m.y[1] - hit.p.y) / hy + (hit.ax != null ? foldDv(hit.ax, hit.p.x, hit.cx, hit.n.y, k, hy) : 0); return { side, p: [(side === 'L' ? u : 1 - u) * d.W, v * d.H] }; }
+  const v = (m.y[1] - hit.p.y) / hy + (hit.ax != null ? foldDv(hit.ax, hit.p.x, hit.cx, hit.n.y, k, hy, ...(hit.rb ? [hit.p.y, hit.rb[0], hit.rb[1]] : [])) : 0); return { side, p: [(side === 'L' ? u : 1 - u) * d.W, v * d.H] }; }
 S.hitToDoc = hitToDoc;
 const fakeEv = (dp, e) => { const [sx, sy] = S.view.toScr(dp[0], dp[1]); return { offsetX: sx, offsetY: sy, pointerType: e.pointerType || 'mouse', pressure: e.pressure || 0.5, buttons: 1, detail: 1, shiftKey: false, altKey: false, ctrlKey: false, getCoalescedEvents: () => [] }; };
 let p3s = null, p3live = 0;

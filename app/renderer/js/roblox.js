@@ -3,7 +3,7 @@
 // looks towards (object normal.x >= 0 -> left); faces that look up / down are cut at the centre and folded like the preview (fold.js). Meshes are split into parts of at most 19 000 triangles (Roblox: 20 000).
 import { canvas, release } from './util.js';
 import { flattenFace, materialMap } from './doc.js';
-import { foldDv, foldWeight, halfWidths } from './fold.js';
+import { foldDv, foldWeight, foldData } from './fold.js';
 
 const MAX_TRIS = 19000, PAD = 8;
 
@@ -65,13 +65,13 @@ export function robloxObj(buf, meta, lay, lengthStuds, maxTris = MAX_TRIS, title
   const P = new Float32Array(buf, o, nv * 3); o += nv * 12; const N = new Int8Array(buf, o, nv * 3); o += nv * 3; o += (4 - (nv * 3) % 4) % 4; const I = new Uint32Array(buf.slice(o, o + ni * 4));
   let zmin = Infinity, zmax = -Infinity, xmin = Infinity, xmax = -Infinity, cx = 0, cy = 0, cz = 0; for (let i = 0; i < nv; i++) { const x = P[i * 3], z = P[i * 3 + 2]; if (z < zmin) zmin = z; if (z > zmax) zmax = z; if (x < xmin) xmin = x; if (x > xmax) xmax = x; cx += x; cy += P[i * 3 + 1]; cz += z; } cx /= nv; cy /= nv; cz /= nv;
   const sc = lengthStuds / (zmax - zmin), [z0, z1] = meta.z, [y0, y1] = meta.y, hy = y1 - y0, f = (n) => n.toFixed(5), bcx = (xmin + xmax) / 2;
-  const body = [], XS = halfWidths(P, I, bcx);
+  const body = [], { XS, RB } = foldData(P, I, bcx);
   let vi = 1, part = 0, tris = 0;
-  const vert = (q, side) => { let u = (z0 - q.z) / (z0 - z1); if (side === 'R') u = 1 - u; const v = (y1 - q.y) / hy + foldDv(q.ax, q.x, bcx, q.ny, q.k, hy);
+  const vert = (q, side) => { let u = (z0 - q.z) / (z0 - z1); if (side === 'R') u = 1 - u; const v = (y1 - q.y) / hy + foldDv(q.ax, q.x, bcx, q.ny, q.k, hy, q.y, q.ra, q.rb);
     const au = (Math.min(1, Math.max(0, u)) * lay.w) / lay.W, av = (lay.top[side] + Math.min(1, Math.max(0, v)) * lay.h) / lay.H;
     body.push(`v ${f((q.x - cx) * sc)} ${f((q.y - cy) * sc)} ${f((q.z - cz) * sc)}`, `vt ${f(au)} ${f(1 - av)}`, `vn ${q.nx.toFixed(4)} ${q.ny.toFixed(4)} ${q.nz.toFixed(4)}`); };
   const tri = (A, B, C, side) => { if (tris % maxTris === 0) { part++; body.push(`o ${meta.id}_part${part}`); } tris++; vert(A, side); vert(B, side); vert(C, side); body.push(`f ${vi}/${vi}/${vi} ${vi + 1}/${vi + 1}/${vi + 1} ${vi + 2}/${vi + 2}/${vi + 2}`); vi += 3; };
-  const rec = (k) => { const nx = N[k * 3] / 127, ny = N[k * 3 + 1] / 127, x = P[k * 3]; return { x, y: P[k * 3 + 1], z: P[k * 3 + 2], nx, ny, nz: N[k * 3 + 2] / 127, ax: XS[k], k: foldWeight(nx) }; };
+  const rec = (k) => { const nx = N[k * 3] / 127, ny = N[k * 3 + 1] / 127, x = P[k * 3]; return { x, y: P[k * 3 + 1], z: P[k * 3 + 2], nx, ny, nz: N[k * 3 + 2] / 127, ax: XS[k], k: foldWeight(nx), ra: RB[k * 2], rb: RB[k * 2 + 1] }; };
   const lerp = (p, q, t) => { const o = {}; for (const key in p) o[key] = p[key] + (q[key] - p[key]) * t; return o; };
   /* the part of a polygon on one side of the plane x = bcx (s = 1: x >= bcx) */
   const clip = (poly, s) => { const out = []; for (let i = 0; i < poly.length; i++) { const p = poly[i], q = poly[(i + 1) % poly.length], dp = (p.x - bcx) * s, dq = (q.x - bcx) * s;

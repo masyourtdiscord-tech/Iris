@@ -5,7 +5,7 @@
 // original vertices first in their own order); the points where a top / bottom face is cut are appended after them, shared by the faces
 // on both sides of a cut edge. u from z: (z0 - z) / (z0 - z1) (page R: 1 - u); v from y: (y1 - y) / (y1 - y0), OBJ v = 1 - v.
 // Pure (no DOM): the self-test and the Node test load it directly.
-import { foldDv, foldWeight, halfWidths } from './fold.js';
+import { foldDv, foldWeight, foldData } from './fold.js';
 
 // Blender's OBJ import makes a material for every usemtl name without an .mtl file; blender_uygula.py replaces both by name.
 // buf: the model binary (nv, ni, pad, positions Float32, normals Int8, indices Uint32); meta: the gun's meta.json
@@ -13,13 +13,13 @@ export function foldedObj(buf, meta) {
   const dv = new DataView(buf), nv = dv.getUint32(0, true), ni = dv.getUint32(4, true); let o = 12;
   const P = new Float32Array(buf, o, nv * 3); o += nv * 12; const N = new Int8Array(buf, o, nv * 3); o += nv * 3; o += (4 - (nv * 3) % 4) % 4; const I = new Uint32Array(buf.slice(o, o + ni * 4));
   let xmin = Infinity, xmax = -Infinity; for (let i = 0; i < nv; i++) { const x = P[i * 3]; if (x < xmin) xmin = x; if (x > xmax) xmax = x; }
-  const [z0, z1] = meta.z, [y0, y1] = meta.y, hy = y1 - y0, bcx = (xmin + xmax) / 2, XS = halfWidths(P, I, bcx);
+  const [z0, z1] = meta.z, [y0, y1] = meta.y, hy = y1 - y0, bcx = (xmin + xmax) / 2, { XS, RB } = foldData(P, I, bcx);
   const vLines = [], nLines = [], tLines = [], faces = { L: [], R: [] }, tIndex = new Map(), cuts = new Map();
   // the original vertices and normals, exactly as the plain export wrote them (v index == vn index throughout)
   for (let i = 0; i < nv; i++) vLines.push(`v ${P[i * 3].toFixed(5)} ${P[i * 3 + 1].toFixed(5)} ${P[i * 3 + 2].toFixed(5)}`);
   for (let i = 0; i < nv; i++) nLines.push(`vn ${(N[i * 3] / 127).toFixed(4)} ${(N[i * 3 + 1] / 127).toFixed(4)} ${(N[i * 3 + 2] / 127).toFixed(4)}`);
-  const rec = (k) => { const nx = N[k * 3] / 127; return { id: k, x: P[k * 3], y: P[k * 3 + 1], z: P[k * 3 + 2], nx, ny: N[k * 3 + 1] / 127, nz: N[k * 3 + 2] / 127, ax: XS[k], k: foldWeight(nx) }; };
-  const KEYS = ['x', 'y', 'z', 'nx', 'ny', 'nz', 'ax', 'k'];
+  const rec = (k) => { const nx = N[k * 3] / 127; return { id: k, x: P[k * 3], y: P[k * 3 + 1], z: P[k * 3 + 2], nx, ny: N[k * 3 + 1] / 127, nz: N[k * 3 + 2] / 127, ax: XS[k], k: foldWeight(nx), ra: RB[k * 2], rb: RB[k * 2 + 1] }; };
+  const KEYS = ['x', 'y', 'z', 'nx', 'ny', 'nz', 'ax', 'k', 'ra', 'rb'];
   // the point where the edge p-q crosses x = bcx; computed from the lower vertex index so both faces of the edge get the very same point
   const cut = (p, q) => { const [a, b] = p.id < q.id ? [p, q] : [q, p], da = a.x - bcx, db = b.x - bcx, t = da / (da - db);
     if (!(t > 0)) return a; if (t >= 1) return b;
@@ -31,7 +31,7 @@ export function foldedObj(buf, meta) {
   // the part of a triangle on one side of the plane x = bcx (s = 1: x >= bcx)
   const clip = (V, s) => { const out = []; for (let i = 0; i < V.length; i++) { const p = V[i], q = V[(i + 1) % V.length], dp = (p.x - bcx) * s, dq = (q.x - bcx) * s;
     if (dp >= 0) out.push(p); if ((dp >= 0) !== (dq >= 0)) out.push(cut(p, q)); } return out; };
-  const vt = (q, side) => { let u = (z0 - q.z) / (z0 - z1); if (side === 'R') u = 1 - u; const v = (y1 - q.y) / hy + foldDv(q.ax, q.x, bcx, q.ny, q.k, hy);
+  const vt = (q, side) => { let u = (z0 - q.z) / (z0 - z1); if (side === 'R') u = 1 - u; const v = (y1 - q.y) / hy + foldDv(q.ax, q.x, bcx, q.ny, q.k, hy, q.y, q.ra, q.rb);
     const key = `vt ${Math.min(1, Math.max(0, u)).toFixed(6)} ${(1 - Math.min(1, Math.max(0, v))).toFixed(6)}`; let i = tIndex.get(key);
     if (i === undefined) { i = tLines.length + 1; tIndex.set(key, i); tLines.push(key); } return i; };
   const corner = (q, side) => `${q.id + 1}/${vt(q, side)}/${q.id + 1}`;

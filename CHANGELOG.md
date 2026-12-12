@@ -24,6 +24,7 @@ Kaynak: README ve git geçmişi (`main` ve ayrıntılı geçmiş için `yerel-ge
 
 ### Düzeltmeler
 
+- **AWP dürbünü:** dürbünün içini boyamak namluyu boyuyordu, namlunun boyası dürbünün içinde görünüyordu. Yukarı bakan iç yüzeyler (tüpün tabanı, ön halka, cam) üst yüz gibi aşağı katlanıp sayfada altlarındaki parçayı okuyordu. Katlama artık parçanın yan görünüşteki bandından çıkmaz, kenarında geri katlanır; 3D önizleme, 3D'de boyama, Roblox ve Blender dışa aktarımı aynı kuralı kullanır. Bütün silahlarda başka parçayı okuyan yüzeyler azaldı.
 - Aynalanan yüzde degrade, desen, gölge ve eğim yönleri artık gerçekten aynalanıyor.
 - Araçlar: Alt ile renk alma ön plan rengine gider; metin katmanı yeniden düzenlenir; döndürme ve çokgen kementte çift tık çalışır; Shift'li çizgi 45°'ye oturur; saydamlık kilidi karışım modlarını korur ve silgi arka plan rengiyle boyar; maskede gri kısmen gizler; büyük klon / yayma fırçası kare kesilmez; maske düzenlenirken filtreler maskeye uygulanır; hazır fırça ayarları kaydedilir; kısayol listesi özel kısayolları gösterir.
 - Katmanlar: en alta sürükleme, boşa bırakma geçmişe yazılmaz, gizli üst katman birleştirilmez, yüz değişince çoklu seçim temizlenir, katman adları ve kopyaları arayüz dilinde, yeni katman numarası tekrar etmez; opaklık / malzeme / ayar katmanı değişikliği 3D'de anında görünür.

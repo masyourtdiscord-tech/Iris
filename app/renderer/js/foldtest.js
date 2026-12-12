@@ -3,6 +3,7 @@
 // Roblox OBJ gives flat top faces a real UV area (before, all their corners sat on one row) and stays a valid OBJ.
 //   [fold] CASE <name> ok|FAIL ...     [fold] RESULT {json}
 // The texts here are for developers (log), never shown in the interface.
+import { foldData, foldDv, foldWeight } from './fold.js';
 export async function run(S) {
   const api = window.api, log = (...a) => api.log('[fold]', ...a), wait = (ms) => new Promise(r => setTimeout(r, ms));
   const OUT = (await api.user.path()) + '\\foldtest\\'; const res = []; let n = 0;
@@ -46,6 +47,31 @@ export async function run(S) {
         return `${rob.parts} parts, ${rob.tris} triangles; ${spread}/${flat} flat top faces have a UV area`; });
       await S.toggle3d(false); await wait(300);
     }
+    /* AWP: the inner floor of the scope's front bell looks up but sits low in the scope; folded down it read the barrel below it on
+       the page (painting the scope's inside painted the barrel). It must fold up into the scope now. Barrel top y 5.0, bell floor y 5.9..6.2. */
+    await kase('awp_scope_inside', async () => {
+      await S.newDoc('awp'); await wait(500); const d = S.doc, W = d.W, H = d.H, meta = d.meta; must(meta.id === 'awp', 'no AWP template');
+      const buf = await api.guns.model('awp'), dv = new DataView(buf), nv = dv.getUint32(0, true), ni = dv.getUint32(4, true); let o = 12;
+      const P = new Float32Array(buf, o, nv * 3); o += nv * 12; const N = new Int8Array(buf, o, nv * 3); o += nv * 3; o += (4 - (nv * 3) % 4) % 4; const I = new Uint32Array(buf.slice(o, o + ni * 4));
+      let xmin = Infinity, xmax = -Infinity; for (let i = 0; i < nv; i++) { const x = P[i * 3]; if (x < xmin) xmin = x; if (x > xmax) xmax = x; }
+      const cx = (xmin + xmax) / 2, { XS, RB } = foldData(P, I, cx), hy = meta.y[1] - meta.y[0];
+      let floor = 0, low = 0, lowOld = 0;
+      for (let i = 0; i < nv; i++) { const x = P[i * 3], y = P[i * 3 + 1], z = P[i * 3 + 2], ny = N[i * 3 + 1] / 127; if (ny < 0.3 || z < 12 || z > 14.5 || y < 5.6 || y > 6.6 || Math.abs(x - cx) > 0.6) continue; floor++;
+        const k = foldWeight(N[i * 3] / 127), yNew = y - foldDv(XS[i], x, cx, ny, k, hy, y, RB[i * 2], RB[i * 2 + 1]) * hy, yOld = y - foldDv(XS[i], x, cx, ny, k, hy) * hy; if (yNew < 5.3) low++; if (yOld < 5.3) lowOld++; }
+      must(floor >= 10, 'bell floor vertices ' + floor); must(low === 0, `${low}/${floor} still read the barrel`);
+      /* picture: barrel band red on both pages, the rest grey; looking into the scope from the muzzle side, before (all folds down) and after */
+      const px = (z, y) => [(meta.z[0] - z) / (meta.z[0] - meta.z[1]) * W, (meta.y[1] - y) / hy * H];
+      for (const s of ['L', 'R']) { const f = d.faces[s], Lt = f.layers[f.layers.length - 1], g = Lt.ctx; g.fillStyle = '#8a8f96'; g.fillRect(0, 0, W, H); const [ax0, ay0] = px(11, 5.05), [ax1, ay1] = px(41, 4.15); g.fillStyle = '#e0201a';
+        if (s === 'L') g.fillRect(ax0, ay0, ax1 - ax0, ay1 - ay0); else g.fillRect(W - ax1, ay0, ax1 - ax0, ay1 - ay0); Lt.touch(); d.edits[s]++; S.faceRev[s]++; }
+      await S.toggle3d(true); await wait(2500); const P3 = S.p3(); P3.camera.position.set(cx + 2.2, 8.4, 24); P3.controls.target.set(cx, 6.3, 13); P3.controls.update();
+      const cap = async (name) => { P3.need = true; await wait(600); const url = P3.capture(), bin = atob(url.split(',')[1]), u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i); await api.fs.write(OUT + 'awp_scope_' + name + '.png', u8); };
+      /* before: no bands (the fold runs out of the part as it used to) */
+      const at = P3.mesh.geometry.attributes.aRb, keep = at.array.slice(); for (let i = 0; i < at.array.length; i += 2) { at.array[i] = -1e9; at.array[i + 1] = 1e9; } at.needsUpdate = true; await cap('before'); at.array.set(keep); at.needsUpdate = true; await cap('after');
+      /* painting on the model goes to the same place: a pick on the bell floor lands on the scope, not the barrel */
+      const lowHits = [], rc = P3.renderer.domElement.getBoundingClientRect(); for (let i = 0; i < 30; i++) for (let j = 0; j < 30; j++) { const h = P3.pick(rc.left + rc.width * (0.3 + 0.4 * i / 29), rc.top + rc.height * (0.15 + 0.5 * j / 29)); if (!h || h.n.y < 0.3 || h.p.z < 12 || h.p.z > 14.5 || h.p.y < 5.6) continue; const a = S.hitToDoc(h); lowHits.push(meta.y[1] - a.p[1] / H * hy); }
+      must(lowHits.length >= 3, 'picks on the bell floor ' + lowHits.length); must(lowHits.every(y => y > 5.3), 'a pick on the bell floor painted at y ' + Math.min(...lowHits).toFixed(2));
+      await S.toggle3d(false); await wait(300);
+      return `${floor} bell floor vertices, ${lowOld} read the barrel before, ${low} now; ${lowHits.length} picks on the floor all paint the scope`; });
   } catch (e) { log('ERROR', e && (e.stack || e.message)); res.push(['run', String(e && e.message)]); }
   const bad = res.filter(r => r[1] !== 'ok'); log('RESULT', JSON.stringify({ cases: res.length, failed: bad.length, bad }));
   api.test.done(bad.length ? 1 : 0);

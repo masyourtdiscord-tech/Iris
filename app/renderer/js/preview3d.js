@@ -2,7 +2,7 @@
 // the L and R maps mixed by the object-space normal.x; top / bottom faces read the side page folded over the edge (fold.js),
 // faces that look along the barrel a blurred (mip-biased) colour.
 import { PERF } from './perf.js';
-import { halfWidths } from './fold.js';
+import { foldData } from './fold.js';
 import * as THREE from 'three';
 // vendored from three/examples/jsm (electron-builder drops "examples" folders from node_modules)
 import { OrbitControls } from '../vendor/OrbitControls.js';
@@ -57,7 +57,8 @@ export class Preview3D {
     const pos = new Float32Array(buf, o, nv * 3); o += nv * 12; const nor = new Int8Array(buf, o, nv * 3); o += nv * 3; o += (4 - (nv * 3) % 4) % 4; const idx = new Uint32Array(buf.slice(o, o + ni * 4));
     const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3)); geo.setAttribute('normal', new THREE.BufferAttribute(new Int8Array(nor), 3, true)); geo.setIndex(new THREE.BufferAttribute(idx, 1));
     geo.computeBoundingBox(); this.meta = meta; this.cx = (geo.boundingBox.min.x + geo.boundingBox.max.x) / 2;
-    geo.setAttribute('aXs', new THREE.BufferAttribute(halfWidths(pos, idx, this.cx), 1));  // half width at each vertex, for the fold
+    /* half width and the part's band in y at each vertex, for the fold (fold.js) */
+    const fd = foldData(pos, idx, this.cx); geo.setAttribute('aXs', new THREE.BufferAttribute(fd.XS, 1)); geo.setAttribute('aRb', new THREE.BufferAttribute(fd.RB, 2));
     this.mat = this.makeMaterial(meta); this.mesh = new THREE.Mesh(geo, this.mat); this.scene.add(this.mesh);
     this.box = geo.boundingBox; this.reset();
   }
@@ -71,18 +72,20 @@ export class Preview3D {
     const m = new THREE.MeshPhysicalMaterial({ metalness: 1, roughness: 1, clearcoat: 1, clearcoatRoughness: 0.08 });
     m.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, U);
-      sh.vertexShader = 'attribute float aXs; varying vec3 vObjPos; varying vec3 vObjN; varying float vAX;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvObjPos = position; vObjN = normal; vAX = aXs;');
-      sh.fragmentShader = `varying vec3 vObjPos; varying vec3 vObjN; varying float vAX;
+      sh.vertexShader = 'attribute float aXs; attribute vec2 aRb; varying vec3 vObjPos; varying vec3 vObjN; varying float vAX; varying vec2 vRb;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvObjPos = position; vObjN = normal; vAX = aXs; vRb = aRb;');
+      sh.fragmentShader = `varying vec3 vObjPos; varying vec3 vObjN; varying float vAX; varying vec2 vRb;
 uniform sampler2D cL, cR, mL, mR, hL, hR, eL, eR; uniform vec4 win; uniform float bumpK, emitK, kcx, kFold, kGame;
+float kRefl(float t, vec2 r) { float h = r.y - r.x; if (h <= 0.0 || (t >= r.x && t <= r.y)) return t; float q = mod(t - r.x, 2.0 * h); return r.x + (q <= h ? q : 2.0 * h - q); }
 vec2 kUV(vec3 p) { return vec2((win.x - p.z) / (win.x - win.y), (win.w - p.y) / (win.w - win.z)); }
 float kH(vec2 uvl, float f) { return mix(texture2D(hR, vec2(1.0 - uvl.x, uvl.y)).r, texture2D(hL, uvl).r, f); }
 vec3 kPerturb(vec3 surf_pos, vec3 surf_norm, vec2 dHdxy, float faceDir) { vec3 vSigmaX = dFdx(surf_pos); vec3 vSigmaY = dFdy(surf_pos); vec3 vN = surf_norm; vec3 R1 = cross(vSigmaY, vN); vec3 R2 = cross(vN, vSigmaX); float fDet = dot(vSigmaX, R1) * faceDir; vec3 vGrad = sign(fDet) * (dHdxy.x * R1 + dHdxy.y * R2); return normalize(abs(fDet) * surf_norm - vGrad); }
 ` + sh.fragmentShader
         .replace('#include <map_fragment>', `vec3 kn = normalize(vObjN); vec2 uvL = kUV(vObjPos);
 float kTop = 1.0 - smoothstep(0.22, 0.55, abs(kn.x));
-/* fold (fold.js): faces that look up / down read the band inside the edge, mirrored, and the half of the gun picks the page */
+/* fold (fold.js): faces that look up / down read the band inside the edge, mirrored, and the half of the gun picks the page; a fold that
+   would leave the part's band (vRb) is folded back at its edge */
 float kUp = kFold * step(0.05, abs(kn.y));
-uvL.y += kFold * sign(kn.y) * kTop * max(0.0, vAX - abs(vObjPos.x - kcx)) / (win.w - win.z); vec2 uvR = vec2(1.0 - uvL.x, uvL.y);
+if (kFold > 0.5) { float ky = vObjPos.y - sign(kn.y) * kTop * max(0.0, vAX - abs(vObjPos.x - kcx)); uvL.y = (win.w - kRefl(ky, vRb)) / (win.w - win.z); } vec2 uvR = vec2(1.0 - uvL.x, uvL.y);
 float kf = mix(smoothstep(-0.04, 0.04, kn.x), smoothstep(-0.01, 0.01, vObjPos.x - kcx), kTop * kUp); float kBias = kTop * mix(4.5, 1.2, kUp);
 vec4 kCol = mix(texture2D(cR, uvR, kBias), texture2D(cL, uvL, kBias), kf);
 vec4 kMtl = mix(texture2D(mR, uvR), texture2D(mL, uvL), kf);
@@ -124,9 +127,10 @@ diffuseColor.rgb *= kCol.rgb;`)
   pick(clientX, clientY) { if (!this.mesh) return null; const r = this.renderer.domElement.getBoundingClientRect(); const ndc = new THREE.Vector2(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1);
     this.ray.setFromCamera(ndc, this.camera); const hit = this.ray.intersectObject(this.mesh, false)[0]; if (!hit) return null;
     /* ax: |x - cx| interpolated from the triangle's corners, for the fold of top / bottom faces (fold.js) */
-    let ax = null; if (hit.face) { const ga = this.mesh.geometry.attributes, pa = ga.position, xs = ga.aXs, f = hit.face, A = new THREE.Vector3().fromBufferAttribute(pa, f.a), B = new THREE.Vector3().fromBufferAttribute(pa, f.b), C = new THREE.Vector3().fromBufferAttribute(pa, f.c), w = new THREE.Vector3();
-      if (THREE.Triangle.getBarycoord(hit.point, A, B, C, w)) ax = w.x * xs.getX(f.a) + w.y * xs.getX(f.b) + w.z * xs.getX(f.c); }
-    return { p: hit.point.clone(), n: hit.face ? hit.face.normal.clone() : new THREE.Vector3(1, 0, 0), ax, cx: this.cx }; }
+    /* rb: the part's band in y there (fold.js foldRuns), interpolated like the shader's vRb */
+    let ax = null, rb = null; if (hit.face) { const ga = this.mesh.geometry.attributes, pa = ga.position, xs = ga.aXs, ra = ga.aRb, f = hit.face, A = new THREE.Vector3().fromBufferAttribute(pa, f.a), B = new THREE.Vector3().fromBufferAttribute(pa, f.b), C = new THREE.Vector3().fromBufferAttribute(pa, f.c), w = new THREE.Vector3();
+      if (THREE.Triangle.getBarycoord(hit.point, A, B, C, w)) { const ip = (at, get) => w.x * get(at, f.a) + w.y * get(at, f.b) + w.z * get(at, f.c); ax = ip(xs, (a, i) => a.getX(i)); rb = [ip(ra, (a, i) => a.getX(i)), ip(ra, (a, i) => a.getY(i))]; } }
+    return { p: hit.point.clone(), n: hit.face ? hit.face.normal.clone() : new THREE.Vector3(1, 0, 0), ax, rb, cx: this.cx }; }
   setPaintMode(on) { this.paintMode = on; this.controls.mouseButtons = on ? { LEFT: null, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE } : { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN }; this.renderer.domElement.style.cursor = on ? 'crosshair' : ''; }
   // ---- presentation output ----
   // size, pixel ratio, background and clear colour always come back (finally), also when fn throws or its promise rejects;
