@@ -64,7 +64,7 @@ function buildMenu() {
       m('Yeni Skin (silah seç)…', 'new', 'CmdOrCtrl+N'), m('Yeni Boş Resim…', 'newImage', 'CmdOrCtrl+Alt+N'), m('Aç… (proje ya da resim)', 'open', 'CmdOrCtrl+O'), sep,
       m('Kaydet', 'save', 'CmdOrCtrl+S'), m('Farklı Kaydet…', 'saveAs', 'CmdOrCtrl+Shift+S'), sep,
       m('Fotoğraf Yerleştir…', 'place', 'CmdOrCtrl+Shift+P'), sep,
-      m('Dışa Aktar (skin dokuları / resim)…', 'export', 'CmdOrCtrl+E'), m('Aynı Klasöre Yeniden Dışa Aktar', 'exportAgain', 'CmdOrCtrl+Alt+Shift+E'), m('Roblox İçin Dışa Aktar (mesh + SurfaceAppearance)…', 'exportRoblox', 'CmdOrCtrl+Shift+R'), m('Resim Olarak Kaydet (PNG / JPG / WebP)…', 'exportSide', 'CmdOrCtrl+Alt+E'), sep,
+      m('Dışa Aktar (skin dokuları / resim)…', 'export', 'CmdOrCtrl+E'), m('Aynı Klasöre Yeniden Dışa Aktar', 'exportAgain', 'CmdOrCtrl+Alt+Shift+E'), m('Roblox İçin Dışa Aktar (mesh + SurfaceAppearance)…', 'exportRoblox', 'CmdOrCtrl+Shift+R'), m('Substance Painter İçin Dışa Aktar (.spp)…', 'exportSubstance', null), m('Resim Olarak Kaydet (PNG / JPG / WebP)…', 'exportSide', 'CmdOrCtrl+Alt+E'), sep,
       { role: 'quit', label: 'Çıkış' } ] },
     { label: 'Düzen', submenu: [
       m('Geri Al', 'undo', 'CmdOrCtrl+Z'), m('Yinele', 'redo', 'CmdOrCtrl+Shift+Z'), m('Yinele ', 'redo', 'CmdOrCtrl+Y', { visible: false }), sep,
@@ -114,7 +114,7 @@ function buildMenu() {
   const tr = (items) => items.map(it => { if (it.submenu) it.submenu = tr(it.submenu); if (it.role && it.label) it.label = LABELS[it.label] || it.label; else if (it.label && !it.click && LABELS[it.label]) it.label = LABELS[it.label]; return it; });
   // a broken custom shortcut must not leave the app with an old or empty menu: build once more with the default shortcuts
   /* the command palette (Komut Ara, Ctrl+K) lists every menu command with its translated label, its menu path and its shortcut */
-  const items = tr(tpl), cmds = []; const walk = (list, trail) => { for (const it of list) { if (it.submenu) walk(it.submenu, [...trail, it.label]); else if (it._cmd && it.label) cmds.push({ cmd: it._cmd, label: it.label, path: trail.join(' › '), accel: it.accelerator || '' }); delete it._cmd; } }; walk(items, []); MENU_CMDS = cmds;
+  const items = tr(tpl), cmds = []; const walk = (list, trail) => { for (const it of list) { if (it.submenu) walk(it.submenu, [...trail, it.label]); else if (it._cmd && it.label && it.visible !== false) cmds.push({ cmd: it._cmd, label: it.label, path: trail.join(' › '), accel: it.accelerator || '' }); delete it._cmd; } }; walk(items, []); MENU_CMDS = cmds;
   try { Menu.setApplicationMenu(Menu.buildFromTemplate(items)); } catch (e) { console.warn('menu', e.message); if (Object.keys(ACCEL).length) { const keep = ACCEL; ACCEL = {}; try { buildMenu(); } finally { ACCEL = keep; } } }
 }
 
@@ -151,10 +151,12 @@ function kskinArg(argv, cwd) { const a = (argv || []).slice(1).find(s => typeof 
    <userData>\templates\<id> (Şablon Paketi Ekle…). Packs survive updates, so extra sets (models of other games, the
    user's own) never have to be part of a published build. A shipped template wins over a pack with the same id. */
 const PACKS = () => path.join(app.getPath('userData'), 'templates');
+/* the files a template needs to open (a pack missing one is not listed, instead of failing when its card is clicked) */
+const TPL_FILES = ['meta.json', 'id_L.png', 'id_R.png', 'lines_L.png', 'lines_R.png', 'model.bin.gz'];
 const SAFE_ID = (id) => typeof id === 'string' && /^[\w.-]{1,80}$/.test(id) && id !== '.' && id !== '..';
 function packEntries() { const out = [], root = PACKS(); let names = []; try { names = fs.readdirSync(root); } catch { return out; }
   for (const id of names) { if (!SAFE_ID(id)) continue; try { const m = JSON.parse(fs.readFileSync(path.join(root, id, 'meta.json'), 'utf8'));
-    if (!fs.existsSync(path.join(root, id, 'id_L.png'))) continue; out.push({ id, name: m.name || id, category: m.category || '', ...(m.set ? { set: m.set, setName: m.setName || m.set } : { set: 'pack', setName: 'Şablon paketleri' }), W: m.W, H: m.H, pack: true }); } catch { /* not a template folder */ } }
+    if (!TPL_FILES.every(f => fs.existsSync(path.join(root, id, f)))) continue; out.push({ id, name: m.name || id, category: m.category || '', ...(m.set ? { set: m.set, setName: m.setName || m.set } : { set: 'pack', setName: 'Şablon paketleri' }), W: m.W, H: m.H, pack: true }); } catch { /* not a template folder */ } }
   return out; }
 function builtinEntries() { try { return JSON.parse(fs.readFileSync(path.join(GUNS, 'index.json'), 'utf8')).filter(g => fs.existsSync(path.join(GUNS, g.id, 'meta.json'))); } catch { return []; } }
 /* the folder that holds template <id>: shipped first, then the packs */
@@ -167,7 +169,7 @@ ipcMain.handle('guns:model', (_e, id) => { const b = zlib.gunzipSync(fs.readFile
 /* adds every template folder found in `src` (the folder itself, or its subfolders) that is not installed yet */
 function importPack(src) { const res = { added: [], skipped: [], bad: 0 }; if (!src || !fs.existsSync(src)) return res;
   const have = new Set([...builtinEntries().map(g => g.id), ...packEntries().map(g => g.id)]), dst = PACKS(); fs.mkdirSync(dst, { recursive: true });
-  const isTpl = (d) => fs.existsSync(path.join(d, 'meta.json')) && fs.existsSync(path.join(d, 'id_L.png')) && fs.existsSync(path.join(d, 'model.bin.gz'));
+  const isTpl = (d) => TPL_FILES.every(f => fs.existsSync(path.join(d, f)));
   const dirs = isTpl(src) ? [src] : fs.readdirSync(src, { withFileTypes: true }).filter(e => e.isDirectory()).map(e => path.join(src, e.name)).filter(isTpl);
   for (const d of dirs) { let id; try { id = JSON.parse(fs.readFileSync(path.join(d, 'meta.json'), 'utf8')).id || path.basename(d); } catch { res.bad++; continue; }
     if (!SAFE_ID(id)) { res.bad++; continue; } if (have.has(id)) { res.skipped.push(id); continue; }

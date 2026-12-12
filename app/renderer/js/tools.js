@@ -1,6 +1,6 @@
 // All tools. Each tool: { id, name, key, icon, opts: [...], down(e,p), move(e,p), up(e,p), overlay(g,view), cursorRadius() }
 import { canvas, release, clamp, toast, dialog, hex2rgb, readPixels } from './util.js';
-import { Stroke, combineSel, maskFromPath, partMask, floodMask, maskFromAlphaArray, fillThrough, maskBBox, rectClip } from './paint.js';
+import { Stroke, combineSel, maskFromPath, partMask, floodMask, maskFromAlphaArray, fillThrough, maskBBox, rectClip, drawLocked } from './paint.js';
 import { beginPixels, endPixels } from './history.js';
 import { Layer, composeFace } from './doc.js';
 
@@ -28,6 +28,8 @@ const ICON = {
 export const iconSvg = (id) => `<svg viewBox="0 0 24 24" fill="currentColor">${ICON[id] || ''}</svg>`;
 const selOp = (e, def) => (e.shiftKey && e.altKey) ? 'int' : e.shiftKey ? 'add' : e.altKey ? 'sub' : def;
 const pressureOf = (e) => (e.pointerType === 'pen' ? (e.pressure || 0.5) : 1);
+/* click counter for double-clicks: Electron's pointerdown always reports e.detail = 0, so a down within 400 ms and 5 screen px of the last one counts as the next click */
+const clickCounter = () => { let t = -1e9, x = 0, y = 0, n = 0; return (e) => { const now = e.timeStamp || performance.now(), ex = e.offsetX || 0, ey = e.offsetY || 0; n = now - t < 400 && Math.hypot(ex - x, ey - y) < 5 ? n + 1 : 1; t = now; x = ex; y = ey; return Math.max(n, e.detail || 0); }; };
 
 export function makeTools(S) {
   const T = {};
@@ -72,9 +74,10 @@ export function makeTools(S) {
         if (!editable()) return; if (mode === 'clone' && !S.cloneSrc) { toast('Önce Alt + tık ile kaynak noktası seç.'); return; }
         const brush = S.brushOf(id); const p = pressureOf(e);
         let cloneOffset = null; if (mode === 'clone') { if (!S.cloneOff || !o.aligned) S.cloneOff = [S.cloneSrc[0] - x, S.cloneSrc[1] - y]; cloneOffset = S.cloneOff; }
-        const mt = S.maskTarget(); let smode = mode === 'brush' ? 'paint' : mode, scol = S.fg;
-        if (mt) { if (mode === 'brush') { smode = lum(S.fg) < 0.5 ? 'erase' : 'paint'; scol = '#ffffff'; } else if (mode === 'erase') { smode = 'paint'; scol = '#ffffff'; } }
-        const sopts = { doc: doc(), layer: mt || layer(), brush, size: o.size, opacity: (o.opacity ?? 100) / 100, flow: (o.flow ?? 100) / 100, color: scol, mode: smode, mask: effectiveMask(x, y, o.partLock), cloneOffset, strength: (o.strength ?? 60) / 100, blendMode: !mt && mode === 'brush' ? (o.blendMode || 'source-over') : 'source-over', bg: S.bg, texTile: brush.texture ? (S.patterns.find(p => p.id === brush.texture) || {}).tile : null,
+        /* on a mask the brush moves the mask towards the colour's grey (mode 'mask': 50 % grey half-hides); the eraser reveals (white) */
+        const mt = S.maskTarget(); let smode = mode === 'brush' ? 'paint' : mode, scol = S.fg, maskLum = 1;
+        if (mt) { if (mode === 'brush') { smode = 'mask'; scol = '#ffffff'; maskLum = lum(S.fg); } else if (mode === 'erase') { smode = 'paint'; scol = '#ffffff'; } }
+        const sopts = { doc: doc(), layer: mt || layer(), brush, size: o.size, opacity: (o.opacity ?? 100) / 100, flow: (o.flow ?? 100) / 100, color: scol, mode: smode, maskLum, mask: effectiveMask(x, y, o.partLock), cloneOffset, strength: (o.strength ?? 60) / 100, blendMode: !mt && mode === 'brush' ? (o.blendMode || 'source-over') : 'source-over', bg: S.bg, texTile: brush.texture ? (S.patterns.find(p => p.id === brush.texture) || {}).tile : null,
           /* pattern paint: not on a mask (masks take grey values), and the % is relative to the full-size texture like the bucket's */
           patTile: !mt && mode === 'brush' && (o.source === 'pattern' || o.source === 'tint') && S.pattern ? S.pattern.tile : null, patTint: o.source === 'tint', patScale: (o.patScale ?? 100) / 100 * (doc().res || 1) };
         st = new Stroke(sopts); st.__opts = sopts;
@@ -122,9 +125,10 @@ export function makeTools(S) {
 
   T.lasso = { id: 'lasso', name: 'Kement', key: 'L', icon: 'lasso', snaps: true,
     opts: [{ k: 'kind', type: 'seg', options: [['free', 'Serbest'], ['poly', 'Çokgen']] }, { k: 'op', type: 'seg', options: [['new', 'Yeni'], ['add', 'Ekle'], ['sub', 'Çıkar'], ['int', 'Kesiştir']] }, { k: 'feather', label: 'Yumuşatma', type: 'number', min: 0, max: 200, unit: 'px' }],
-    pts: null,
-    down(e, p) { if (S.opts.lasso.kind === 'poly') { if (!this.pts) { /* the first click is the first corner only (pushing it twice let two clicks pass as a closable triangle) */ this.pts = [p]; this.op = selOp(e, S.opts.lasso.op); S.view.redrawOver(); return; } const f = this.pts[0], [sx, sy] = S.view.toScr(...f), [mx, my] = S.view.toScr(...p);
-        if (this.pts.length > 2 && Math.hypot(sx - mx, sy - my) < 10) { this.close(); return; } this.pts.push(p); if (e.detail >= 2) this.close(); S.view.redrawOver(); return; }
+    pts: null, clicks: clickCounter(),
+    /* double-click closes: its first click already added the corner, so the second one only closes */
+    down(e, p) { const nc = this.clicks(e); if (S.opts.lasso.kind === 'poly') { if (!this.pts) { /* the first click is the first corner only (pushing it twice let two clicks pass as a closable triangle) */ this.pts = [p]; this.op = selOp(e, S.opts.lasso.op); S.view.redrawOver(); return; } const f = this.pts[0], [sx, sy] = S.view.toScr(...f), [mx, my] = S.view.toScr(...p);
+        if (nc >= 2 || (this.pts.length > 2 && Math.hypot(sx - mx, sy - my) < 10)) { this.close(); return; } this.pts.push(p); S.view.redrawOver(); return; }
       this.pts = [p]; this.op = selOp(e, S.opts.lasso.op); },
     move(e, p) { this.hover = p; if (this.pts && S.opts.lasso.kind === 'free' && e.buttons) this.pts.push(p); S.view.redrawOver(); },
     up() { if (S.opts.lasso.kind === 'free' && this.pts) this.close(); },
@@ -218,7 +222,8 @@ export function makeTools(S) {
       const ownM = m && m !== face().sel ? m : null, mt = S.maskTarget();
       if (mt) { const id = g.getImageData(0, 0, D.W, D.H), p = id.data; for (let i = 0; i < p.length; i += 4) { const a = (p[i] * 0.3 + p[i + 1] * 0.59 + p[i + 2] * 0.11) / 255 * p[i + 3]; p[i] = p[i + 1] = p[i + 2] = 255; p[i + 3] = a; } g.putImageData(id, 0, 0);
         const tok = beginPixels(mt), mg = mt.ctx; mg.save(); mg.globalAlpha = o.opacity / 100; mg.globalCompositeOperation = 'destination-out'; if (m) mg.drawImage(m, 0, 0); else mg.fillRect(0, 0, D.W, D.H); mg.globalCompositeOperation = 'lighter'; mg.drawImage(t, 0, 0); mg.restore(); mt.touch(); release(t, ownM); S.commit(endPixels(tok, 'Maske degradesi')); return; }
-      const tok = beginPixels(L); const lg = L.ctx; lg.save(); lg.globalAlpha = o.opacity / 100; lg.globalCompositeOperation = L.lockAlpha ? 'source-atop' : (o.blendMode || 'source-over'); lg.drawImage(t, 0, 0); lg.restore(); L.touch(); release(t, ownM); S.commit({ ...endPixels(tok, 'Degrade'), usesColor: true }); },
+      /* transparency lock keeps the blend mode (drawLocked); source-atop alone painted every mode as Normal */
+      const tok = beginPixels(L); const lg = L.ctx; if (L.lockAlpha) drawLocked(lg, L.canvas, t, o.blendMode || 'source-over', o.opacity / 100, { x: 0, y: 0, w: D.W, h: D.H }); else { lg.save(); lg.globalAlpha = o.opacity / 100; lg.globalCompositeOperation = o.blendMode || 'source-over'; lg.drawImage(t, 0, 0); lg.restore(); } L.touch(); release(t, ownM); S.commit({ ...endPixels(tok, 'Degrade'), usesColor: true }); },
     overlay(g, v) { if (!this.a) return; const [ax, ay] = v.toScr(...this.a), [bx, by] = v.toScr(...this.b); g.strokeStyle = '#fff'; g.lineWidth = 2; g.beginPath(); g.moveTo(ax, ay); g.lineTo(bx, by); g.stroke(); g.fillStyle = S.fg; g.beginPath(); g.arc(ax, ay, 5, 0, 7); g.fill(); g.stroke(); g.fillStyle = S.bg; g.beginPath(); g.arc(bx, by, 5, 0, 7); g.fill(); g.stroke(); } };
 
   T.bucket = { id: 'bucket', name: 'Boya Kovası', key: 'G', icon: 'bucket',
@@ -231,26 +236,33 @@ export function makeTools(S) {
       else m = face().sel || null;
       /* the part and colour masks are fresh locals of this call; the selection (target 'sel', or any other saved value that falls through to it) must live on */
       const ownM = m && m !== face().sel ? m : null;
-      const mt = S.maskTarget(); if (mt) { const tok = beginPixels(mt), mg = mt.ctx; mg.save(); mg.globalAlpha = o.opacity / 100;
-        if (lum(S.fg) < 0.5) { mg.globalCompositeOperation = 'destination-out'; if (m) mg.drawImage(m, 0, 0); else mg.fillRect(0, 0, D.W, D.H); } else { if (m) { const t2 = canvas(D.W, D.H, 'tmp'), t2g = t2.getContext('2d'); t2g.fillStyle = '#fff'; t2g.fillRect(0, 0, D.W, D.H); t2g.globalCompositeOperation = 'destination-in'; t2g.drawImage(m, 0, 0); mg.drawImage(t2, 0, 0); release(t2); } else { mg.fillStyle = '#fff'; mg.fillRect(0, 0, D.W, D.H); } }
+      /* on a mask the fill moves it towards the colour's grey like the brush (alpha = old * (1 - a) + a * lum): erase at the opacity, then add white at opacity x lum */
+      const mt = S.maskTarget(); if (mt) { const tok = beginPixels(mt), mg = mt.ctx, k = lum(S.fg); mg.save(); mg.globalAlpha = o.opacity / 100;
+        mg.globalCompositeOperation = 'destination-out'; if (m) mg.drawImage(m, 0, 0); else mg.fillRect(0, 0, D.W, D.H);
+        if (k > 0) { mg.globalAlpha = o.opacity / 100 * k; mg.globalCompositeOperation = 'lighter'; if (m) { const t2 = canvas(D.W, D.H, 'tmp'), t2g = t2.getContext('2d'); t2g.fillStyle = '#fff'; t2g.fillRect(0, 0, D.W, D.H); t2g.globalCompositeOperation = 'destination-in'; t2g.drawImage(m, 0, 0); mg.drawImage(t2, 0, 0); release(t2); } else { mg.fillStyle = '#fff'; mg.fillRect(0, 0, D.W, D.H); } }
         mg.restore(); mt.touch(); release(ownM); S.commit(endPixels(tok, 'Maskeyi doldur')); return; }
       /* patScale % is relative to the full-size texture: a Hafif document (res 0.5) draws the tile at half size in its own pixels */
       const tok = beginPixels(L); const usePat = o.source === 'pattern' || o.source === 'tint'; fillThrough(L, m, { color: S.fg, pattern: usePat ? S.pattern && S.pattern.tile : null, tint: o.source === 'tint' ? S.fg : null, patScale: o.patScale / 100 * (D.res || 1), opacity: o.opacity / 100, W: D.W, H: D.H }); release(ownM); S.commit({ ...endPixels(tok, 'Boya kovası'), usesColor: o.source !== 'pattern' }); } };
 
   T.eyedropper = { id: 'eyedropper', name: 'Damlalık', key: 'I', icon: 'eyedropper', opts: [{ k: 'sample', type: 'seg', options: [['all', 'Tüm katmanlar'], ['layer', 'Bu katman']] }, { k: 'avg', type: 'select', label: 'Örnek', options: [['1', 'Tek nokta'], ['3', '3×3 ortalama'], ['5', '5×5 ortalama']] }],
     down(e, p) { this.pick(e, p); }, move(e, p) { if (e.buttons) this.pick(e, p); },
-    pick(e, [x, y]) { const c = S.sampleColor(x, y, S.opts.eyedropper.sample === 'layer', +S.opts.eyedropper.avg); if (!c) return; if (e.altKey) S.setBg(c); else S.setFg(c); } };
+    /* Alt sends the pick to the background only with the eyedropper itself: from a paint tool the app calls this while Alt is held (Alt = temporary eyedropper), and that pick is the foreground */
+    pick(e, [x, y]) { const c = S.sampleColor(x, y, S.opts.eyedropper.sample === 'layer', +S.opts.eyedropper.avg); if (!c) return; if (e.altKey && (!S.tool || S.tool.id === 'eyedropper')) S.setBg(c); else S.setFg(c); } };
 
   // ---------- text & shapes ----------
   T.text = { id: 'text', name: 'Metin', key: 'T', icon: 'text', snaps: true,
     opts: [{ k: 'font', type: 'select', label: 'Yazı tipi', options: ['Segoe UI', 'Bahnschrift', 'Impact', 'Arial Black', 'Arial', 'Georgia', 'Times New Roman', 'Consolas', 'Courier New', 'Trebuchet MS', 'Verdana', 'Tahoma', 'Comic Sans MS', 'Segoe Script', 'Gabriola', 'Stencil'].map(f => [f, f]) },
       { k: 'size', label: 'Boyut', type: 'number', min: 4, max: 2000, unit: 'px' }, { k: 'bold', label: 'Kalın', type: 'check' }, { k: 'italic', label: 'İtalik', type: 'check' }],
-    async down(e, [x, y]) { const L = layer(); if (L && L.text && e.detail >= 1 && S.hitText(L, x, y)) { S.editText(L); return; } await S.newText(x, y); } };
+    /* a click on the active text layer's letters edits that text (the old e.detail >= 1 check never passed: Electron's pointerdown reports detail 0) */
+    async down(e, [x, y]) { const L = layer(); if (L && L.text && S.hitText(L, x, y)) { await S.editText(L); return; } await S.newText(x, y); } };
 
   T.shape = { id: 'shape', name: 'Şekil', key: 'U', icon: 'shape', snaps: true,
     opts: [{ k: 'kind', type: 'seg', options: [['rect', '▭'], ['round', '▢'], ['ellipse', '◯'], ['line', '╱'], ['tri', '△'], ['star', '★'], ['hex', '⬡']] }, { k: 'fill', label: 'Dolgu', type: 'check' }, { k: 'stroke', label: 'Kontur', type: 'check' },
       { k: 'width', label: 'Kontur kalınlığı', type: 'number', min: 1, max: 400, unit: 'px' }, { k: 'radius', label: 'Köşe', type: 'number', min: 0, max: 1000, unit: 'px' }, { k: 'newLayer', label: 'Yeni katmanda', type: 'check' }],
-    down(e, p) { if (!S.opts.shape.newLayer && !editable()) return; this.a = p; this.b = p; }, move(e, p) { if (!this.a) return; let [x, y] = p; if (e.shiftKey) { const d = Math.max(Math.abs(x - this.a[0]), Math.abs(y - this.a[1])); x = this.a[0] + Math.sign(x - this.a[0] || 1) * d; y = this.a[1] + Math.sign(y - this.a[1] || 1) * d; } this.b = [x, y]; S.view.redrawOver(); },
+    /* Shift: a line snaps its angle to 45° steps (like the gradient); the other shapes keep width = height */
+    down(e, p) { if (!S.opts.shape.newLayer && !editable()) return; this.a = p; this.b = p; }, move(e, p) { if (!this.a) return; let [x, y] = p;
+      if (e.shiftKey && S.opts.shape.kind === 'line') { const a = Math.atan2(y - this.a[1], x - this.a[0]), r = Math.hypot(x - this.a[0], y - this.a[1]), s = Math.round(a / (Math.PI / 4)) * (Math.PI / 4); x = this.a[0] + Math.cos(s) * r; y = this.a[1] + Math.sin(s) * r; }
+      else if (e.shiftKey) { const d = Math.max(Math.abs(x - this.a[0]), Math.abs(y - this.a[1])); x = this.a[0] + Math.sign(x - this.a[0] || 1) * d; y = this.a[1] + Math.sign(y - this.a[1] || 1) * d; } this.b = [x, y]; S.view.redrawOver(); },
     path(g, a, b) { const o = S.opts.shape, x = Math.min(a[0], b[0]), y = Math.min(a[1], b[1]), w = Math.abs(b[0] - a[0]), h = Math.abs(b[1] - a[1]), cx = x + w / 2, cy = y + h / 2;
       g.beginPath(); if (o.kind === 'rect') g.rect(x, y, w, h); else if (o.kind === 'round') g.roundRect(x, y, w, h, Math.min(o.radius, w / 2, h / 2)); else if (o.kind === 'ellipse') g.ellipse(cx, cy, w / 2, h / 2, 0, 0, Math.PI * 2);
       else if (o.kind === 'line') { g.moveTo(...a); g.lineTo(...b); } else if (o.kind === 'tri') { g.moveTo(cx, y); g.lineTo(x + w, y + h); g.lineTo(x, y + h); g.closePath(); }
@@ -290,7 +302,8 @@ export function makeTools(S) {
   T.hand = { id: 'hand', name: 'El (Kaydır)', key: 'H', icon: 'hand', opts: [{ k: 'info', type: 'info', label: 'Sürükle: kaydır · Boşluk tuşunu basılı tut: her araçta el' }],
     down(e) { this.last = [e.offsetX, e.offsetY]; }, move(e) { if (!this.last || !e.buttons) return; S.view.pan(e.offsetX - this.last[0], e.offsetY - this.last[1]); this.last = [e.offsetX, e.offsetY]; }, up() { this.last = null; } };
   T.rotate = { id: 'rotate', name: 'Görünümü Döndür', key: 'R', icon: 'rotate', opts: [{ k: 'info', type: 'info', label: 'Sürükle: döndür (Shift: 15° adım) · Çift tık ya da Esc: sıfırla' }, { k: 'rb', type: 'buttons', items: [['Sıfırla (0°)', 'viewRotReset'], ['-90°', 'viewRotL'], ['+90°', 'viewRotR']] }],
-    down(e) { if (e.detail >= 2) { S.view.setRotation(0); return; } const v = S.view; this.st = { a: Math.atan2(e.offsetY - v.ch / 2, e.offsetX - v.cw / 2), r: v.rot }; },
+    clicks: clickCounter(),
+    down(e) { if (this.clicks(e) >= 2) { S.view.setRotation(0); return; } const v = S.view; this.st = { a: Math.atan2(e.offsetY - v.ch / 2, e.offsetX - v.cw / 2), r: v.rot }; },
     move(e) { if (!this.st || !e.buttons) return; const v = S.view; let r = this.st.r + Math.atan2(e.offsetY - v.ch / 2, e.offsetX - v.cw / 2) - this.st.a; if (e.shiftKey) r = Math.round(r / (Math.PI / 12)) * (Math.PI / 12); v.setRotation(r); },
     up() { this.st = null; }, onKey(e) { if (e.key === 'Escape') { S.view.setRotation(0); return true; } },
     overlay(g, v) { const cx = v.cw / 2, cy = v.ch / 2; g.strokeStyle = 'rgba(255,80,80,.9)'; g.lineWidth = 2; g.beginPath(); g.moveTo(cx, cy); g.lineTo(cx + Math.sin(v.rot) * 60, cy - Math.cos(v.rot) * 60); g.stroke(); g.beginPath(); g.arc(cx, cy, 5, 0, 7); g.stroke(); } };

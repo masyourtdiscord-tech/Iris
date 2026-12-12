@@ -1,5 +1,5 @@
 // Panels: toolbar, options bar, colour, brushes / patterns / swatches, layers, history.
-import { tr } from './i18n.js';
+import { tr, trPattern } from './i18n.js';
 import { $, $$, h, canvas, clamp, hex2rgb, rgb2hex, rgb2hsv, hsv2rgb, toast } from './util.js';
 import { iconSvg, TOOL_ORDER } from './tools.js';
 import { BLENDS, MATERIALS, hasStyle } from './doc.js';
@@ -178,6 +178,9 @@ export function buildBrushPanel(S) {
 
 // ---------- layers (tree: groups, masks, adjustment layers, multi-select) ----------
 const thumbs = new WeakMap(), mthumbs = new WeakMap();
+/* a user-named layer's copies ("logo kopya", "logo (aynalı)") keep the user's part as typed; only the app's suffix is translated */
+const OWN_SFX = [' kopya', ' (aynalı)', ' (kesilen)', ' parça'];
+function ownLabel(n) { for (const s of OWN_SFX) if (n.length > s.length && n.endsWith(s)) { const t = trPattern('{0}' + s); return t.includes('{0}') ? t.replace('{0}', () => ownLabel(n.slice(0, -s.length))) : n; } return n; }
 function thumbOf(map, ly, src, d, rev) { let th = map.get(ly); if (!th) { th = canvas(96, 48); map.set(ly, th); th._rev = -1; }
   if (th._rev !== rev) { const g = th.getContext('2d'); g.clearRect(0, 0, 96, 48); const s = Math.min(96 / d.W, 48 / d.H); if (map === mthumbs) { g.fillStyle = '#000'; g.fillRect(0, 0, 96, 48); } g.drawImage(src, (96 - d.W * s) / 2, (48 - d.H * s) / 2, d.W * s, d.H * s); th._rev = rev; } return th; }
 export function buildLayers(S) {
@@ -186,7 +189,7 @@ export function buildLayers(S) {
   blend.onchange = () => S.setLayerProp(L, 'blend', blend.value, 'Karışım modu');
   const op = h('input', { type: 'range', min: 0, max: 100, value: L ? Math.round(L.opacity * 100) : 100, title: 'Opaklık' }), opn = h('span', { style: 'width:34px;text-align:right' }, (L ? Math.round(L.opacity * 100) : 100) + '%');
   /* the start value is also taken on the first input, so arrow-key changes get an undo step like mouse drags do */
-  let opStart = null; op.onpointerdown = () => { opStart = L.opacity; }; op.oninput = () => { if (opStart == null) opStart = L.opacity; L.opacity = op.value / 100; L.touch(); opn.textContent = op.value + '%'; S.view.redraw(); S.schedule3d(); };
+  let opStart = null; op.onpointerdown = () => { opStart = L.opacity; }; op.oninput = () => { if (opStart == null) opStart = L.opacity; L.opacity = op.value / 100; L.touch(); opn.textContent = op.value + '%'; S.view.redraw(); S.faceRev[d.side]++; S.schedule3d(); };
   op.onchange = () => { if (opStart != null && opStart !== L.opacity) S.pushProp(L, 'opacity', opStart, L.opacity, 'Opaklık'); opStart = null; };
   const lockA = h('button', { class: 'btn small', title: 'Saydam pikselleri kilitle (sadece boyalı yerlere boya)', style: L && L.lockAlpha ? 'background:var(--acc2);color:#fff' : '', onclick: () => S.setLayerProp(L, 'lockAlpha', !L.lockAlpha, 'Saydamlık kilidi') }, '▦');
   const lock = h('button', { class: 'btn small', title: 'Katmanı kilitle', style: L && L.locked ? 'background:var(--acc2);color:#fff' : '', onclick: () => S.setLayerProp(L, 'locked', !L.locked, 'Kilit') }, '🔒');
@@ -208,7 +211,7 @@ export function buildLayers(S) {
     /* layer names: app defaults ("Katman 1", "Zemin") are translated; a text layer's name is the user's text and a name with ly.ownName set was typed by the user (rename, file name), so those two are never translated */
     const row = h('div', { class: 'lyr' + (i === f.active ? ' on' : '') + (inMulti && i !== f.active ? ' multi' : '') + (ly.clip ? ' clip' : '') + (kind === 'group' ? ' group' : ''), draggable: 'true', style: `padding-left:${6 + dp * 16 + (ly.clip ? 16 : 0)}px`, title: 'Çift tık: ' + (kind === 'adj' ? 'ayarı düzenle' : 'yeniden adlandır') + ' · Ctrl+tık: çoklu seçim · sağ tık: menü' },
       h('span', { class: 'eye' + (ly.visible ? '' : ' off'), title: 'Göster / gizle', onclick: (e) => { e.stopPropagation(); S.setLayerProp(ly, 'visible', !ly.visible, ly.visible ? 'Katmanı gizle' : 'Katmanı göster'); } }, '👁'),
-      thumb, maskT, h('span', { class: 'nm', 'data-noi18n': ly.text || ly.ownName ? '' : null }, (ly.text ? 'T  ' : '') + ly.name),
+      thumb, maskT, h('span', { class: 'nm', 'data-noi18n': ly.text || ly.ownName ? '' : null }, (ly.text ? 'T  ' + ly.name : ly.ownName ? ownLabel(ly.name) : ly.name)),
       h('span', { class: 'badges' }, ly.locked ? h('span', {}, '🔒') : null, fx ? h('span', {}, 'fx') : null, kind === 'pixel' ? h('span', { class: 'mat', title: 'Malzeme: ' + mat.label, onclick: (e) => { e.stopPropagation(); S.select(i); S.materialDialog(); } }, tr(mat.label).split(' ')[0]) : null));
     row.onclick = (e) => { if (e.ctrlKey || e.metaKey) { S.multi = S.multi || new Set([f.layer.id]); if (S.multi.has(ly.id) && S.multi.size > 1) S.multi.delete(ly.id); else S.multi.add(ly.id); buildLayers(S); return; } S.select(i); };
     row.ondblclick = (e) => { if (e.target.closest('.eye,.mat,.gicon,.mthumb')) return; if (kind === 'adj') S.editAdj(ly); else S.renameLayer(ly); };
@@ -222,9 +225,10 @@ export function buildLayers(S) {
       { label: '✂ Silah parçalarına ayır (dipçik, gövde…)', fn: () => S.cmd('splitParts'), disabled: S.doc.meta.custom || kind !== 'pixel' }, { label: 'Seçimi yeni katmana kes (Ctrl+Shift+J)', fn: () => S.cmd('layerViaCut') }, '-',
       { label: 'Saydamlığı seç', fn: () => S.cmd('selLayer'), disabled: kind !== 'pixel' }, { label: 'Rasterleştir (metni piksele çevir)', fn: () => S.rasterize(ly), disabled: !ly.text }, { label: 'Diğer yüze kopyala (aynalı)', fn: () => S.copyLayerToOtherSide(ly), disabled: S.doc.meta.custom || kind !== 'pixel' } ]); };
     row.ondragstart = (e) => { dragFrom = i; e.dataTransfer.effectAllowed = 'move'; };
-    row.ondragover = (e) => { e.preventDefault(); const r = row.getBoundingClientRect(), inside = kind === 'group' && e.clientY > r.top + r.height / 2; row.classList.toggle('drag-in', inside); row.classList.toggle('drag-over', !inside); };
-    row.ondragleave = () => { row.classList.remove('drag-over', 'drag-in'); };
-    row.ondrop = (e) => { e.preventDefault(); const inside = row.classList.contains('drag-in'); row.classList.remove('drag-over', 'drag-in'); if (dragFrom != null && dragFrom !== i) S.moveLayer(dragFrom, i, inside); dragFrom = null; };
+    /* upper half: above the row; lower half: inside a group, below any other row (so the bottom of the stack can be reached) */
+    row.ondragover = (e) => { e.preventDefault(); const r = row.getBoundingClientRect(), low = e.clientY > r.top + r.height / 2, inside = kind === 'group' && low; row.classList.toggle('drag-in', inside); row.classList.toggle('drag-under', low && !inside); row.classList.toggle('drag-over', !low); };
+    row.ondragleave = () => { row.classList.remove('drag-over', 'drag-in', 'drag-under'); };
+    row.ondrop = (e) => { e.preventDefault(); const inside = row.classList.contains('drag-in'), below = row.classList.contains('drag-under'); row.classList.remove('drag-over', 'drag-in', 'drag-under'); if (dragFrom != null && dragFrom !== i) S.moveLayer(dragFrom, i, inside, null, below); dragFrom = null; };
     list.append(row);
   }
   const btn = (t, title, fn) => h('button', { title, onclick: fn }, t);

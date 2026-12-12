@@ -39,10 +39,14 @@ ONIZLEME_KAYDET = True            # onizleme/ klasörüne sol, sag, 3/4 ve FPS g
 ONIZLEME_GENISLIK = 1920
 # =================================================================
 
-# Model ile doku arasındaki eşleme (değiştirme): nesne uzayında Z namlu ekseni, Y yukarı.
+# Model ile doku arasındaki eşleme modelin kendi UV'lerinde (Iris yazar, Iris'in 3B önizlemesiyle aynı):
+# "SOL" malzemeli yüzler skin_SOL.png'yi, "SAG" malzemeli yüzler skin_SAG.png'yi okur; üst / alt yüzler ortadan
+# ikiye bölünüp yan sayfalar katlanmış gibi kaplanır. Aşağıdaki iki aralık yalnızca bilgi içindir.
 U_Z = __U_Z__   # Z bu aralıkta -> doku x 0..1 (namlu ucu solda)
 V_Y = __V_Y__   # Y bu aralıkta -> doku y 0..1 (alttan üste)
 YAN_ORAN = __ASPECT__   # yan görünüş önizlemesinin yükseklik / genişlik oranı
+TARAFLAR = ("SOL", "SAG")   # OBJ'deki malzeme adları (usemtl)
+YUKLEME_MALZEMELERI = []    # OBJ yüklenirken yaratılan malzemeler (bizimkilerle değişince silinir)
 
 
 def klasor():
@@ -81,17 +85,47 @@ def resim(ad, renkli=True):
     return img
 
 
+def taraf_adi(mat):
+    # "SOL" / "SAG" / "SOL.001" / "..._Skin_Mat_SAG" -> "SOL" ya da "SAG" (bilinmiyorsa None)
+    if mat is None:
+        return None
+    ad = mat.name
+    if "." in ad and ad.rsplit(".", 1)[1].isdigit():
+        ad = ad.rsplit(".", 1)[0]
+    ad = ad.upper()
+    for t in TARAFLAR:
+        if ad == t or ad.endswith("_" + t):
+            return t
+    return None
+
+
+def uygun(ob):
+    # bu sürümün modeli mi: UV'leri ve SOL / SAG malzeme yuvaları var mı (eski dışa aktarımın modelinde ikisi de yok)
+    if ob is None or ob.type != "MESH" or not ob.data.uv_layers:
+        return False
+    return set(taraf_adi(m) for m in ob.data.materials) >= set(TARAFLAR)
+
+
 def model():
     ob = bpy.data.objects.get(NESNE_ADI)
-    if ob:
+    if uygun(ob):
         return ob
+    if ob is not None:
+        # eski Iris dışa aktarımından kalan model (UV'siz, tek malzeme): yenisi yüklenir
+        me = ob.data
+        bpy.data.objects.remove(ob)
+        if me is not None and me.users == 0 and isinstance(me, bpy.types.Mesh):
+            bpy.data.meshes.remove(me)
     p = yol(MODEL_OBJ)
     if not os.path.exists(p):
         raise FileNotFoundError("Model bulunamadı: " + p)
     once = set(bpy.data.objects)
-    # eksen çevirmeden yükle (mesh dosyadaki gibi kalsın, eşleme buna göre), sonra nesneyi dik çevir
+    eski_mat = set(bpy.data.materials)
+    # eksen çevirmeden yükle (mesh dosyadaki gibi kalsın), sonra nesneyi dik çevir; UV'ler ve SOL / SAG malzemeleri dosyadan gelir
     bpy.ops.wm.obj_import(filepath=p, forward_axis="Y", up_axis="Z")
     yeni = [o for o in bpy.data.objects if o not in once and o.type == "MESH"]
+    if not yeni:
+        raise RuntimeError("Model yüklenemedi: " + p)
     ob = max(yeni, key=lambda o: len(o.data.vertices))
     ob.name = NESNE_ADI
     ob.location = (0, 0, 0)
@@ -99,12 +133,18 @@ def model():
     for o in yeni:
         if o is not ob:
             bpy.data.objects.remove(o)
+    if not uygun(ob):
+        raise RuntimeError("Modelde UV ya da SOL / SAG malzemeleri yok: Iris'ten yeniden dışa aktar (" + p + ")")
+    # yüklemenin yarattığı boş SOL / SAG malzemeleri materyal()'de bizimkilerle değişir ve silinir
+    YUKLEME_MALZEMELERI[:] = [m.name for m in bpy.data.materials if m not in eski_mat]
     return ob
 
 
-def materyal(ob):
-    mat = bpy.data.materials.get(MATERYAL_ADI) or bpy.data.materials.new(MATERYAL_ADI)
-    mat.use_nodes = True
+def materyal_kur(ad, taraf):
+    # taraf "SOL": sol sayfanın dokuları; "SAG": sağ sayfanınki (sağ dosya adı boşsa sol doku aynalanır: u -> 1 - u)
+    mat = bpy.data.materials.get(ad) or bpy.data.materials.new(ad)
+    if bpy.app.version < (5, 0, 0):
+        mat.use_nodes = True   # Blender 5'te her zaman açık (ayarlamak uyarı verir)
     nt = mat.node_tree
     nt.nodes.clear()
     N, L = nt.nodes, nt.links
@@ -116,51 +156,29 @@ def materyal(ob):
             setattr(n, k, v)
         return n
 
-    tc = node("ShaderNodeTexCoord", -1600, 0)
-    sp = node("ShaderNodeSeparateXYZ", -1400, 100)
-    L.new(tc.outputs["Object"], sp.inputs[0])
-    mu = node("ShaderNodeMapRange", -1200, 250, clamp=False)
-    mu.inputs[1].default_value, mu.inputs[2].default_value = U_Z
-    L.new(sp.outputs["Z"], mu.inputs[0])
-    mv = node("ShaderNodeMapRange", -1200, -50, clamp=False)
-    mv.inputs[1].default_value, mv.inputs[2].default_value = V_Y
-    L.new(sp.outputs["Y"], mv.inputs[0])
-    # sağ taraf: şablon sağdan görünüş çizildiği için x ters çevrilir
-    ters = node("ShaderNodeMath", -1000, 350, operation="SUBTRACT")
+    # modelin UV'leri (Iris'in yazdığı, sayfa uzayında); aynalı hali tek dokulu kullanım için
+    tc = node("ShaderNodeTexCoord", -1400, 0)
+    sp = node("ShaderNodeSeparateXYZ", -1200, -200)
+    L.new(tc.outputs["UV"], sp.inputs[0])
+    ters = node("ShaderNodeMath", -1000, -150, operation="SUBTRACT")
     ters.inputs[0].default_value = 1.0
-    L.new(mu.outputs[0], ters.inputs[1])
-    uvL = node("ShaderNodeCombineXYZ", -800, 200)
-    L.new(mu.outputs[0], uvL.inputs[0]); L.new(mv.outputs[0], uvL.inputs[1])
-    uvR = node("ShaderNodeCombineXYZ", -800, -200)
-    L.new(ters.outputs[0], uvR.inputs[0]); L.new(mv.outputs[0], uvR.inputs[1])
-    # hangi taraf: nesne uzayında normal.x > 0 ise sol
-    sn = node("ShaderNodeSeparateXYZ", -1400, -400)
-    L.new(tc.outputs["Normal"], sn.inputs[0])
-    taraf = node("ShaderNodeMapRange", -1200, -400)
-    taraf.inputs[1].default_value, taraf.inputs[2].default_value = -0.04, 0.04
-    L.new(sn.outputs["X"], taraf.inputs[0])
+    L.new(sp.outputs["X"], ters.inputs[1])
+    ayna = node("ShaderNodeCombineXYZ", -800, -200)
+    L.new(ters.outputs[0], ayna.inputs[0]); L.new(sp.outputs["Y"], ayna.inputs[1])
 
-    def doku(img, uv, x, y, renkli=True):
+    def doku(sol_ad, sag_ad, x, y, renkli=True):
+        if taraf == "SOL" or sag_ad:
+            img, uv = resim(sol_ad if taraf == "SOL" else sag_ad, renkli), tc.outputs["UV"]
+        else:
+            img, uv = resim(sol_ad, renkli), ayna.outputs[0]   # tek doku: sağda da aynı (aynalı) görünür
         t = node("ShaderNodeTexImage", x, y, image=img, extension="EXTEND", interpolation="Cubic")
-        L.new(uv.outputs[0], t.inputs[0])
-        return t
-
-    def karistir(a, b, x, y):  # taraf = 1 -> a (sol), 0 -> b (sağ)
-        m = node("ShaderNodeMix", x, y, data_type="RGBA")
-        L.new(taraf.outputs[0], m.inputs["Factor"])
-        L.new(b, m.inputs[6]); L.new(a, m.inputs[7])
-        return m.outputs[2]
-
-    imL = resim(SKIN_SOL)
-    imR = resim(SKIN_SAG) if SKIN_SAG else imL
-    tL = doku(imL, uvL, -500, 500)
-    tR = doku(imR, uvR if SKIN_SAG else uvL, -500, 200)  # tek doku: sağda da aynı (aynalı) görünür
-    renk = karistir(tL.outputs["Color"], tR.outputs["Color"], -150, 400)
+        L.new(uv, t.inputs[0])
+        return t.outputs["Color"]
 
     bsdf = node("ShaderNodeBsdfPrincipled", 200, 200)
     outn = node("ShaderNodeOutputMaterial", 550, 200)
     L.new(bsdf.outputs[0], outn.inputs[0])
-    L.new(renk, bsdf.inputs["Base Color"])
+    L.new(doku(SKIN_SOL, SKIN_SAG, -500, 500), bsdf.inputs["Base Color"])
     bsdf.inputs["Roughness"].default_value = PURUZLULUK
     bsdf.inputs["Metallic"].default_value = METALIKLIK
     if "Coat Weight" in bsdf.inputs:
@@ -168,33 +186,38 @@ def materyal(ob):
         bsdf.inputs["Coat Roughness"].default_value = 0.08
 
     if MTL_SOL:
-        mL = doku(resim(MTL_SOL, False), uvL, -500, -150)
-        mR = doku(resim(MTL_SAG or MTL_SOL, False), uvR if MTL_SAG else uvL, -500, -450)
-        mm = karistir(mL.outputs["Color"], mR.outputs["Color"], -150, -250)
-        rgb = node("ShaderNodeSeparateColor", 0, -250)
-        L.new(mm, rgb.inputs[0])
+        rgb = node("ShaderNodeSeparateColor", -150, -150)
+        L.new(doku(MTL_SOL, MTL_SAG, -500, -150, False), rgb.inputs[0])
         L.new(rgb.outputs[0], bsdf.inputs["Metallic"])
         L.new(rgb.outputs[1], bsdf.inputs["Roughness"])
         if "Coat Weight" in bsdf.inputs:
             L.new(rgb.outputs[2], bsdf.inputs["Coat Weight"])
     if YUKSEKLIK_SOL:
-        hL = doku(resim(YUKSEKLIK_SOL, False), uvL, -500, -750)
-        hR = doku(resim(YUKSEKLIK_SAG or YUKSEKLIK_SOL, False), uvR if YUKSEKLIK_SAG else uvL, -500, -1050)
-        hm = karistir(hL.outputs["Color"], hR.outputs["Color"], -150, -850)
-        bump = node("ShaderNodeBump", 0, -850)
+        bump = node("ShaderNodeBump", -150, -500)
         bump.inputs["Strength"].default_value = KABARTMA
         bump.inputs["Distance"].default_value = 0.012
-        L.new(hm, bump.inputs["Height"])
+        L.new(doku(YUKSEKLIK_SOL, YUKSEKLIK_SAG, -500, -500, False), bump.inputs["Height"])
         L.new(bump.outputs[0], bsdf.inputs["Normal"])
     if EMISYON_SOL:
-        eL = doku(resim(EMISYON_SOL), uvL, -500, -1350)
-        eR = doku(resim(EMISYON_SAG or EMISYON_SOL), uvR if EMISYON_SAG else uvL, -500, -1650)
-        L.new(karistir(eL.outputs["Color"], eR.outputs["Color"], -150, -1450), bsdf.inputs["Emission Color"])
+        L.new(doku(EMISYON_SOL, EMISYON_SAG, -500, -850), bsdf.inputs["Emission Color"])
         bsdf.inputs["Emission Strength"].default_value = EMISYON_GUCU
-
-    ob.data.materials.clear()
-    ob.data.materials.append(mat)
     return mat
+
+
+def materyal(ob):
+    # her malzeme yuvası adına göre (SOL / SAG) kendi tarafının malzemesini alır
+    mats = {t: materyal_kur(MATERYAL_ADI + "_" + t, t) for t in TARAFLAR}
+    for i, m in enumerate(list(ob.data.materials)):
+        t = taraf_adi(m)
+        if t:
+            ob.data.materials[i] = mats[t]
+    # yüklemenin yarattığı, artık kullanılmayan boş SOL / SAG malzemeleri silinir
+    for ad in YUKLEME_MALZEMELERI:
+        m = bpy.data.materials.get(ad)
+        if m is not None and m.users == 0 and m not in mats.values():
+            bpy.data.materials.remove(m)
+    YUKLEME_MALZEMELERI.clear()
+    return mats
 
 
 def kameralar(ob):

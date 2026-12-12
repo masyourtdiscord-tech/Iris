@@ -1,6 +1,6 @@
 // Image adjustments and filters with live preview, plus the layer style / material / brush / fill dialogs and the help.
 import { HELP } from './help.js';
-import { currentLang } from './i18n.js';
+import { currentLang, tr } from './i18n.js';
 import { canvas, release, dialog, h, clamp, hex2rgb, toast } from './util.js';
 import { beginPixels, endPixels } from './history.js';
 import { MATERIALS, descendantIds } from './doc.js';
@@ -73,17 +73,23 @@ Object.assign(ADJ, {
     fn: (v, S) => { const Lb = S.doc.meta.custom ? null : memoize('lines', S.doc.side + ':grime', () => linesBlur(S, 10 * docRes(S))); const [cr, cg, cb] = hex2rgb(v.col); return viaPixels((d, W, H) => { const n1 = memoize('n1', `${W}x${H}:${v.scale}:${v.seed}`, () => valueNoise(W, H, v.scale, v.seed * 13)), n2 = memoize('n2', `${W}x${H}:${v.scale}:${v.seed}`, () => valueNoise(W, H, v.scale / 5 + 1, v.seed * 71)), k = v.a / 100;
       for (let i = 0, p = 0; i < d.length; i += 4, p++) { if (!d[i + 3]) continue; const cav = Lb ? Lb[i + 3] / 255 : 0, m = Math.min(1, Math.max(0, (n1[p] - 0.45) * 1.8 + (n2[p] - 0.5) * 0.5 + cav * 1.3) * k); d[i] += (cr - d[i]) * m; d[i + 1] += (cg - d[i + 1]) * m; d[i + 2] += (cb - d[i + 2]) * m; } }); } },
 });
+// a layer mask (white, alpha = how much shows) filtered as the grey picture the user edits: black where hidden, white where shown; the result's grey becomes the alpha again
+const onMask = (fn) => (src) => { const W = src.width, H = src.height, gr = canvas(W, H, 'tmp'), gg = gr.getContext('2d'); gg.fillStyle = '#000'; gg.fillRect(0, 0, W, H); gg.drawImage(src, 0, 0);
+  const out = fn(gr), c = canvas(W, H, 'tmp'), g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(out, 0, 0); const id = g.getImageData(0, 0, W, H), d = id.data;
+  for (let i = 0; i < d.length; i += 4) { const a = (d[i] * 0.3 + d[i + 1] * 0.59 + d[i + 2] * 0.11) * d[i + 3] / 255; d[i] = d[i + 1] = d[i + 2] = 255; d[i + 3] = a; } g.putImageData(id, 0, 0); if (out !== gr) release(out); release(gr); return c; };
 export async function runAdjust(S, key) {
-  const A = ADJ[key], L = S.doc.layer; if (!L) return; if ((L.kind || 'pixel') !== 'pixel') { toast('Ayarlamalar boya katmanlarında çalışır; tüm görüntü için Katman → Yeni Ayarlama Katmanı kullan.'); return; } if (A.gunOnly && S.doc.meta.custom) { toast('Bu efekt silah şablonu gerektirir.'); return; } if (L.locked) { toast('Katman kilitli.'); return; } if (L.text) { toast('Metin katmanı: önce sağ tık → Rasterleştir.'); return; }
-  const sel = S.doc.face.sel; memo.clear();
-  if (A.instant) { const tok = beginPixels(L); const out = processed(L, sel, A.fn({}, S)); L.ctx.clearRect(0, 0, out.width, out.height); L.ctx.drawImage(out, 0, 0); release(out); L.touch(); S.commit(endPixels(tok, A.title)); return; }
-  /* each preview is a new canvas that only `last` and S.live hold: the one it replaces is released once S.live points at the new one */
-  let timer = null, last = null, lastKey = null; const preview = (v) => { clearTimeout(timer); timer = setTimeout(() => { const key = JSON.stringify(v), prev = last; last = processed(L, sel, A.fn(v, S)); lastKey = key; S.live = { layer: L, canvas: last }; if (prev !== last) release(prev); S.view.redraw(); }, 90); };
+  /* while the layer mask is edited (S.maskTarget) the filter changes that mask, for the preview, the commit and its undo step; the layer's own kind / text do not matter then */
+  const A = ADJ[key], L = S.doc.layer; if (!L) return; const mt = S.maskTarget ? S.maskTarget() : null;
+  if (!mt && (L.kind || 'pixel') !== 'pixel') { toast('Ayarlamalar boya katmanlarında çalışır; tüm görüntü için Katman → Yeni Ayarlama Katmanı kullan.'); return; } if (A.gunOnly && S.doc.meta.custom) { toast('Bu efekt silah şablonu gerektirir.'); return; } if (L.locked) { toast('Katman kilitli.'); return; } if (!mt && L.text) { toast('Metin katmanı: önce sağ tık → Rasterleştir.'); return; }
+  const sel = S.doc.face.sel, T = mt || L, fx = (v) => mt ? onMask(A.fn(v, S)) : A.fn(v, S); memo.clear();
+  if (A.instant) { const tok = beginPixels(T); const out = processed(T, sel, fx({})); T.ctx.clearRect(0, 0, out.width, out.height); T.ctx.drawImage(out, 0, 0); release(out); T.touch(); S.commit(endPixels(tok, A.title)); return; }
+  /* each preview is a new canvas that only `last` and S.live hold: the one it replaces is released once S.live points at the new one (a mask preview goes in S.live.mask, as the brush's does) */
+  let timer = null, last = null, lastKey = null; const preview = (v) => { clearTimeout(timer); timer = setTimeout(() => { const key = JSON.stringify(v), prev = last; last = processed(T, sel, fx(v)); lastKey = key; S.live = mt ? { layer: L, canvas: L.canvas, mask: last } : { layer: L, canvas: last }; if (prev !== last) release(prev); S.view.redraw(); }, 90); };
   const v = await dialog({ title: A.title, fields: A.fields.map(f => ({ ...f, value: f.px ? pxDef(f.value, S, f.step || 1, f.min) : f.value })), onChange: preview });
   clearTimeout(timer); S.live = null;
   if (!v) { memo.clear(); release(last); S.view.redraw(); return; }
   // the filters are deterministic: when the preview was computed with exactly these values, OK reuses it instead of filtering the whole layer again
-  const out = last && lastKey === JSON.stringify(v) ? last : processed(L, sel, A.fn(v, S)); memo.clear(); const tok = beginPixels(L); L.ctx.clearRect(0, 0, out.width, out.height); L.ctx.drawImage(out, 0, 0); release(out, last); L.touch(); S.commit(endPixels(tok, A.title));
+  const out = last && lastKey === JSON.stringify(v) ? last : processed(T, sel, fx(v)); memo.clear(); const tok = beginPixels(T); T.ctx.clearRect(0, 0, out.width, out.height); T.ctx.drawImage(out, 0, 0); release(out, last); T.touch(); S.commit(endPixels(tok, A.title));
 }
 
 // ---------- layer style (Photoshop-like: effect list on the left, settings on the right, live) ----------
@@ -162,8 +168,8 @@ export async function materialDialog(S) {
     { key: 'height', label: 'Kabartma (− oyma, + kabarık)', type: 'range', min: -100, max: 100, value: Math.round(old.height * 100) },
   ], onChange: (vv) => { if (vv.type !== (L.material || old).type && MATERIALS[vv.type] && vv.type !== 'custom') { const m = MATERIALS[vv.type]; L.material = { type: vv.type, ...m }; const root = document.querySelector('.modal'); const set = (i, x) => { const r = root.querySelectorAll('.row')[i]; if (!r) return; r.querySelector('input[type=range]').value = x; r.querySelector('input[type=number]').value = x; vv[['metal', 'rough', 'coat', 'glow', 'height'][i - 1]] = x; };
       set(1, Math.round(m.metal * 100)); set(2, Math.round(m.rough * 100)); set(3, Math.round(m.coat * 100)); set(4, Math.round(m.glow * 100)); set(5, Math.round(m.height * 100)); }
-    L.material = { type: vv.type, label: undefined, metal: vv.metal / 100, rough: vv.rough / 100, coat: vv.coat / 100, glow: vv.glow / 100, height: vv.height / 100 }; S.schedule3d(); } });
-  if (!v) { targets.forEach((t, k) => { t.material = olds[k]; }); S.schedule3d(); return; }
+    L.material = { type: vv.type, label: undefined, metal: vv.metal / 100, rough: vv.rough / 100, coat: vv.coat / 100, glow: vv.glow / 100, height: vv.height / 100 }; S.faceRev[S.doc.side]++; S.schedule3d(); } });  /* faceRev: the 3D maps are rebuilt, so the material shows live */
+  if (!v) { targets.forEach((t, k) => { t.material = olds[k]; }); S.faceRev[S.doc.side]++; S.schedule3d(); return; }
   const neu = { type: v.type, metal: v.metal / 100, rough: v.rough / 100, coat: v.coat / 100, glow: v.glow / 100, height: v.height / 100 };
   const preset = MATERIALS[v.type]; if (preset && v.type !== 'custom' && ['metal', 'rough', 'coat', 'glow', 'height'].some(k => Math.abs(preset[k] - neu[k]) > 0.005)) neu.type = 'custom';
   L.material = neu; S.commit({ label: 'Malzeme', bytes: 0, undo() { targets.forEach((t, k) => { t.material = olds[k]; }); }, redo() { for (const t of targets) t.material = { ...neu }; } }); S.refreshLayers();
@@ -209,12 +215,20 @@ export async function fillDialog(S) {
 }
 
 // ---------- help ----------
-export function helpDialog(kind) {
+// default menu accelerators of the commands listed in the shortcut help (the same defaults as app.js CMD_KEYS); S.keymap.cmds overrides them
+const HELP_CMD_DEF = { undo: 'CmdOrCtrl+Z', redo: 'CmdOrCtrl+Shift+Z', transform: 'CmdOrCtrl+T', layerDup: 'CmdOrCtrl+J', layerNew: 'CmdOrCtrl+Shift+N', layerMerge: 'CmdOrCtrl+Shift+E', layerClip: 'CmdOrCtrl+Alt+G', selAll: 'CmdOrCtrl+A', selNone: 'CmdOrCtrl+D', selInvert: 'CmdOrCtrl+Shift+I',
+  'adj:hs': 'CmdOrCtrl+U', 'adj:levels': 'CmdOrCtrl+L', 'adj:invert': 'CmdOrCtrl+I', zoomFit: 'CmdOrCtrl+0', zoom100: 'CmdOrCtrl+1', view3d: 'F3', save: 'CmdOrCtrl+S', export: 'CmdOrCtrl+E' };
+/* S defaults to the app state (window.S): the rows show the keys in use after Customize Shortcuts (tool .key, S.keymap.cmds), not the defaults */
+export function helpDialog(kind, S = window.S) {
   if (kind === 'shortcuts') {
-    const rows = [['B', 'Fırça'], ['E', 'Silgi'], ['S', 'Klonlama (Alt+tık kaynak)'], ['G', 'Degrade / Boya kovası (Shift+G değiştirir)'], ['I', 'Damlalık (fırçadayken Alt basılı tut)'], ['V', 'Taşı'], ['M', 'Seçim çerçevesi'], ['L', 'Kement'], ['W', 'Parça seç / Sihirli değnek'], ['T', 'Metin'], ['U', 'Şekil'], ['P', 'Kalem (yol)'], ['R', 'Görünümü Döndür'], ['O', 'Soldurma / Yakma'], ['H / Boşluk', 'El (kaydır)'], ['Z', 'Yakınlaştır'],
+    const tools = (S && S.tools) || {}, cmds = (S && S.keymap && S.keymap.cmds) || {};
+    const tk = (...ids) => [...new Set(ids.map(id => tools[id] && tools[id].key).filter(Boolean))].join(' / ') || '—';
+    const ck = (...ids) => ids.map(id => ((id in cmds ? cmds[id] : HELP_CMD_DEF[id]) || '—').replace('CmdOrCtrl', 'Ctrl')).join(' / ');
+    const rows = [[tk('brush'), 'Fırça'], [tk('eraser'), 'Silgi'], [tk('clone'), 'Klonlama (Alt+tık kaynak)'], [tk('gradient', 'bucket'), 'Degrade / Boya kovası (Shift+G değiştirir)'], [tk('eyedropper'), 'Damlalık (fırçadayken Alt basılı tut)'], [tk('move'), 'Taşı'], [tk('marquee'), 'Seçim çerçevesi'], [tk('lasso'), 'Kement'], [tk('wand'), 'Parça seç / Sihirli değnek'], [tk('text'), 'Metin'], [tk('shape'), 'Şekil'], [tk('pen'), 'Kalem (yol)'], [tk('rotate'), 'Görünümü Döndür'], [tk('dodge', 'burn'), 'Soldurma / Yakma'], [tk('hand') + ' / ' + tr('Boşluk'), 'El (kaydır)'], [tk('zoom'), 'Yakınlaştır'],
+      ...(tools.smudge && tools.smudge.key ? [[tk('smudge'), tools.smudge.name]] : []),
       ['[ ]', 'Fırça boyutu küçült / büyüt'], ['Shift + [ ]', 'Sertlik azalt / artır'], ['1…0', 'Opaklık %10…%100'], ['X', 'Ön plan / arka plan değiştir'], ['D', 'Siyah / beyaz'], ['Tab', 'Sol yüz ↔ Sağ yüz'],
-      ['Ctrl+Z / Ctrl+Shift+Z', 'Geri al / yinele'], ['Ctrl+T', 'Serbest dönüştür'], ['Ctrl+J', 'Katmanı çoğalt'], ['Ctrl+Shift+N', 'Yeni katman'], ['Ctrl+Shift+E', 'Aşağı birleştir'], ['Ctrl+Alt+G', 'Kırpma maskesi'],
-      ['Ctrl+A / Ctrl+D / Ctrl+Shift+I', 'Tümünü seç / seçimi kaldır / ters çevir'], ['Shift / Alt (seçimde)', 'Seçime ekle / çıkar'], ['Ctrl+U', 'Ton / doygunluk'], ['Ctrl+L', 'Düzeyler'], ['Ctrl+I', 'Negatif'], ['Ctrl+0 / Ctrl+1', 'Sığdır / %100'], ['Tekerlek', 'Yakınlaştır'], ['F3', '3D önizleme'], ['Ctrl+S', 'Kaydet'], ['Ctrl+E', 'Dokuları dışa aktar']];
+      [ck('undo', 'redo'), 'Geri al / yinele'], [ck('transform'), 'Serbest dönüştür'], [ck('layerDup'), 'Katmanı çoğalt'], [ck('layerNew'), 'Yeni katman'], [ck('layerMerge'), 'Aşağı birleştir'], [ck('layerClip'), 'Kırpma maskesi'],
+      [ck('selAll', 'selNone', 'selInvert'), 'Tümünü seç / seçimi kaldır / ters çevir'], ['Shift / Alt (seçimde)', 'Seçime ekle / çıkar'], [ck('adj:hs'), 'Ton / doygunluk'], [ck('adj:levels'), 'Düzeyler'], [ck('adj:invert'), 'Negatif'], [ck('zoomFit', 'zoom100'), 'Sığdır / %100'], ['Tekerlek', 'Yakınlaştır'], [ck('view3d'), '3D önizleme'], [ck('save'), 'Kaydet'], [ck('export'), 'Dokuları dışa aktar']];
     return dialog({ title: 'Klavye Kısayolları', cancel: null, ok: 'Kapat', width: 620, body: h('table', {}, rows.map(([k, d]) => h('tr', {}, h('td', {}, h('kbd', {}, k)), h('td', {}, d)))) });
   }
   const body = h('div', { class: 'help', 'data-noi18n': '' }); body.innerHTML = HELP[currentLang()] || HELP.tr;

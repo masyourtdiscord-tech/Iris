@@ -52,7 +52,7 @@ export async function run(S) {
     await step('filter_blur', async () => { await viaDialog('filter_blur', () => S.cmd('flt:blur')); });
     await step('filter_wear', async () => { await viaDialog('filter_wear', () => S.cmd('flt:wear')); });
     await step('adjustment_layer', async () => { await viaDialog('adj_hs', () => S.cmd('adjLayer:hs')); });
-    await step('fill_dialog', async () => { await S.cmd('selAll'); await viaDialog('fill', () => S.cmd('fill'), { apply: false }); await S.cmd('selNone'); });
+    await step('fill_dialog', async () => { /* Fill works on paint layers (the adjustment layer above is still selected) */ S.select(S.doc.face.layers.findIndex(l => (l.kind || 'pixel') === 'pixel' && !l.text)); await S.cmd('selAll'); await viaDialog('fill', () => S.cmd('fill'), { apply: false }); await S.cmd('selNone'); });
     await step('free_transform', async () => { S.select(S.doc.face.layers.findIndex(l => (l.kind || 'pixel') === 'pixel' && !l.text)); await S.cmd('transform'); await wait(300); });
     await step('free_transform_commit', async () => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); await wait(250); if (S.float) S.commitFloat && S.commitFloat('Taşı'); });
     await step('mirror_other_side', async () => { const p = S.cmd('mirrorSide'); await wait(500); if (modal()) await okModal(); await Promise.race([p, wait(5000)]); });

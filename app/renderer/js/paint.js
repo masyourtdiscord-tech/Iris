@@ -16,9 +16,11 @@ let lastTint = null;
 function tintedCached(tip, color) { if (!lastTint || lastTint.tip !== tip || lastTint.color !== color) lastTint = { tip, color, c: tinted(tip, color) }; return lastTint.c; }
 
 export class Stroke {
-  // o: { doc, layer, brush, size, opacity, flow, color, mode: paint|erase|clone|smudge|dodge|burn, mask (canvas|null), cloneOffset:[dx,dy], strength }
+  // o: { doc, layer, brush, size, opacity, flow, color, mode: paint|erase|clone|smudge|dodge|burn|mask, mask (canvas|null), cloneOffset:[dx,dy], strength, maskLum (mode mask: the grey 0..1 the dabs move a layer mask towards) }
   constructor(o) {
     Object.assign(this, o); const W = o.doc.W, H = o.doc.H; this.W = W; this.H = H;
+    /* transparency lock (Photoshop): the eraser cannot take alpha away, so it paints the background colour instead (decided per layer, so a symmetry stroke on an unlocked face still erases) */
+    if (this.mode === 'erase' && o.layer.lockAlpha) { this.mode = 'paint'; this.color = o.bg || '#ffffff'; this.blendMode = 'source-over'; }
     const sl = o.slot || ''; this.sl = sl; this.buf = Stroke.shared('buf' + sl, W, H); this.live = Stroke.shared('live' + sl, W, H);
     // the layer itself is the "before" image: it is written only in end(), so a third document-size copy (backup) is not needed
     this.backup = o.layer.canvas;
@@ -26,7 +28,7 @@ export class Stroke {
     { const bg0 = this.buf.getContext('2d'), u0 = this.buf._used; if (u0 === undefined) bg0.clearRect(0, 0, W, H); else if (u0) { const u = rectClip(u0, W, H); if (u) bg0.clearRect(u.x, u.y, u.w, u.h); } this.buf._used = null; }
     // 'copy' replaces the whole live canvas in one pass (same result as clearRect + drawImage)
     { const lg0 = this.live.getContext('2d'); lg0.save(); lg0.globalCompositeOperation = 'copy'; lg0.drawImage(o.layer.canvas, 0, 0); lg0.restore(); }
-    this.tip = tipFor(o.brush); this.tint = tintedCached(this.tip, o.mode === 'dodge' ? '#ffffff' : o.mode === 'burn' ? '#000000' : o.color);
+    this.tip = tipFor(o.brush); this.tint = tintedCached(this.tip, this.mode === 'dodge' ? '#ffffff' : this.mode === 'burn' ? '#000000' : this.color);
     this.last = null; this.acc = 0; this.dirty = null; this.total = null; this.pending = null; this.seed = (Math.random() * 1e9) | 0; this.dabs = 0;
     this.lastDir = 0; this.tints = new Map();
     const b = o.brush; this.colorDyn = !!(b.hueJitter || b.satJitter || b.briJitter || b.fgbgJitter) && (o.mode === 'paint');
@@ -46,6 +48,8 @@ export class Stroke {
     const q = (x, n) => Math.round(x * n) / n; const key = q(hh / 360, 48) + '|' + q(ss, 16) + '|' + q(vv, 16); let t = this.tints.get(key);
     if (!t) { if (this.tints.size > Math.max(8, Math.min(160, (32e6 / (this.tip.width * this.tip.height * 4)) | 0))) this.tints.clear(); t = tinted(this.tip, rgb2hex(...hsv2rgb(q(hh / 360, 48) * 360 % 360, q(ss, 16), q(vv, 16)))); this.tints.set(key, t); } return t; }
   static shared(k, W, H) { Stroke._c = Stroke._c || {}; let c = Stroke._c[k]; if (!c || c.width !== W || c.height !== H) { c = canvas(W, H, 'scratch'); Stroke._c[k] = c; } return c; }
+  // a square scratch of at least n x n (clone / smudge dabs): reused while big enough; a new one is sized for the stroke's largest dab (size + 2), so pressure growing the dabs does not reallocate per dab
+  scratch(k, n) { Stroke._c = Stroke._c || {}; let c = Stroke._c[k]; if (!c || c.width < n || c.height < n) { release(c); const m = Math.max(n, Math.ceil(this.size) + 2); c = Stroke._c[k] = canvas(m, m, 'scratch'); } return c; }
   // frees every shared scratch canvas (width 0 releases the pixel memory at once); only call it when no stroke, float or fill is in progress
   static release() { for (const c of Object.values(Stroke._c || {})) { c.width = 0; c.height = 0; } Stroke._c = {}; }
   // frees and forgets only the named shared canvases (keys as given to Stroke.shared); unknown keys are ignored. The caller must know nothing still draws from them
@@ -78,15 +82,16 @@ export class Stroke {
     }
   }
   cloneDab(px, py, rw, rh, a, op) {
-    const [ox, oy] = this.cloneOffset, s = Math.ceil(Math.max(rw, rh)) + 2, t = Stroke.shared('clone', 1024, 1024); const tg = t.getContext('2d'); const S = Math.min(1024, s);
+    /* the scratch is at least as big as the dab (a fixed 1024 scratch clipped dabs above ~1022 px to a square; the size slider goes to 1500) */
+    const [ox, oy] = this.cloneOffset, S = Math.ceil(Math.max(rw, rh)) + 2, t = this.scratch('clone', S); const tg = t.getContext('2d');
     tg.clearRect(0, 0, S, S); tg.drawImage(this.backup, px + ox - S / 2, py + oy - S / 2, S, S, 0, 0, S, S);
-    // clipped to the S x S corner that is used: destination-in is unbounded and would otherwise sweep the whole 1024 x 1024 scratch on every dab
+    // clipped to the S x S corner that is used: destination-in is unbounded and would otherwise sweep the whole scratch on every dab
     tg.save(); tg.beginPath(); tg.rect(0, 0, S, S); tg.clip(); tg.globalCompositeOperation = 'destination-in'; tg.translate(S / 2, S / 2); tg.rotate(a); tg.drawImage(this.tip, -rw / 2, -rh / 2, rw, rh); tg.restore();
     const g = this.buf.getContext('2d'); g.save(); g.globalAlpha = op; g.drawImage(t, 0, 0, S, S, px - S / 2, py - S / 2, S, S); g.restore();
   }
   smudgeDab(px, py, s, a, rect) {
     if (!this.prevSm) { this.prevSm = { x: px, y: py }; return; }
-    const S = Math.min(1024, Math.ceil(s) + 2), t = Stroke.shared('smudge', 1024, 1024), tg = t.getContext('2d');
+    const S = Math.ceil(s) + 2, t = this.scratch('smudge', S), tg = t.getContext('2d');
     tg.clearRect(0, 0, S, S); tg.drawImage(this.live, this.prevSm.x - S / 2, this.prevSm.y - S / 2, S, S, 0, 0, S, S);
     tg.save(); tg.beginPath(); tg.rect(0, 0, S, S); tg.clip(); tg.globalCompositeOperation = 'destination-in'; tg.drawImage(this.tip, (S - s) / 2, (S - s) / 2, s, s); tg.restore();
     const lg = this.live.getContext('2d'); lg.save(); if (this.mask) { lg.beginPath(); lg.rect(rect.x, rect.y, rect.w, rect.h); lg.clip(); }
@@ -108,9 +113,13 @@ export class Stroke {
       tg.restore(); src = t; }
     lg.globalAlpha = this.opacity;
     const special = this.mode === 'dodge' || this.mode === 'burn';
-    lg.globalCompositeOperation = this.mode === 'erase' ? 'destination-out' : this.mode === 'dodge' ? 'soft-light' : this.mode === 'burn' ? 'soft-light' : (this.layer.lockAlpha ? 'source-atop' : (this.blendMode || 'source-over'));
-    lg.drawImage(src, 0, 0);
-    if (special) { lg.globalAlpha = 1; lg.globalCompositeOperation = 'destination-in'; lg.drawImage(this.backup, 0, 0); }
+    /* layer mask: every dab moves the mask towards the brush grey (alpha = old * (1 - a) + a * lum), so 50 % grey half-hides instead of all-or-nothing */
+    if (this.mode === 'mask') { lg.globalCompositeOperation = 'destination-out'; lg.drawImage(src, 0, 0); lg.globalAlpha = this.opacity * clamp(this.maskLum ?? 1); lg.globalCompositeOperation = 'lighter'; lg.drawImage(src, 0, 0); }
+    /* transparency lock keeps the chosen blend mode (source-atop alone painted Multiply / Overlay... as Normal) */
+    else if (this.layer.lockAlpha && !special && this.mode !== 'erase') drawLocked(lg, this.backup, src, this.blendMode, this.opacity, r);
+    else { lg.globalCompositeOperation = this.mode === 'erase' ? 'destination-out' : special ? 'soft-light' : (this.blendMode || 'source-over');
+      lg.drawImage(src, 0, 0);
+      if (special) { lg.globalAlpha = 1; lg.globalCompositeOperation = 'destination-in'; lg.drawImage(this.backup, 0, 0); } }
     lg.restore();
   }
   applyMaskRegion(r) { // smudge respects the selection: outside it, restore the backup
@@ -134,6 +143,16 @@ export class Stroke {
   }
 }
 const lerpN = (a, b, t) => a + (b - a) * t;
+/* draws src (document-sized) into g inside rect r with blend mode `blend` and opacity, keeping the alpha of `before` (the pixels g held before) exactly: transparency lock.
+   Normal is source-atop. Another mode cannot be combined with source-atop in one draw, and destination-in afterwards would thin half-transparent pixels on every stroke,
+   so the blend is drawn over an opaque copy of the old pixels (their own colours, alpha 255) and the old alpha is put back with destination-in. g may draw into `before` itself */
+export function drawLocked(g, before, src, blend, opacity, r) {
+  if (!blend || blend === 'source-over') { g.save(); g.globalAlpha = opacity; g.globalCompositeOperation = 'source-atop'; g.drawImage(src, 0, 0); g.restore(); return; }
+  const d = readPixels(before, r.x, r.y, r.w, r.h); for (let i = 3; i < d.length; i += 4) d[i] = 255;
+  const o = canvas(r.w, r.h, 'tmp'), og = o.getContext('2d'); og.putImageData(new ImageData(d, r.w, r.h), 0, 0);
+  og.globalAlpha = opacity; og.globalCompositeOperation = blend; og.drawImage(src, -r.x, -r.y); og.globalAlpha = 1; og.globalCompositeOperation = 'destination-in'; og.drawImage(before, -r.x, -r.y);
+  g.save(); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'; g.clearRect(r.x, r.y, r.w, r.h); g.drawImage(o, r.x, r.y); g.restore(); release(o);
+}
 
 // ---------- selection masks ----------
 export function newMask(W, H) { return canvas(W, H, 'sel'); }
@@ -211,7 +230,7 @@ export function fillThrough(layer, mask, { color = null, pattern = null, patScal
   g.fillRect(0, 0, W, H);
   /* tinted pattern ('Desen + renk'): the pattern multiplied by the colour, its own transparency kept */
   if (pattern && tint) { const p = g.fillStyle; g.globalCompositeOperation = 'multiply'; g.fillStyle = tint; g.fillRect(0, 0, W, H); g.globalCompositeOperation = 'destination-in'; g.fillStyle = p; g.fillRect(0, 0, W, H); g.globalCompositeOperation = 'source-over'; } if (mask) { g.globalCompositeOperation = 'destination-in'; g.drawImage(mask, 0, 0); g.globalCompositeOperation = 'source-over'; }
-  const lg = layer.ctx; lg.save(); lg.globalAlpha = opacity; lg.globalCompositeOperation = layer.lockAlpha ? 'source-atop' : blend; lg.drawImage(t, 0, 0); lg.restore(); layer.touch();
+  const lg = layer.ctx; if (layer.lockAlpha) drawLocked(lg, layer.canvas, t, blend, opacity, { x: 0, y: 0, w: W, h: H }); else { lg.save(); lg.globalAlpha = opacity; lg.globalCompositeOperation = blend; lg.drawImage(t, 0, 0); lg.restore(); } layer.touch();
   /* the fill scratch is read only by the drawImage above */
   Stroke.releaseKeys('fill');
 }

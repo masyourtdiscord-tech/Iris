@@ -7,9 +7,13 @@ import { foldDv, foldWeight, halfWidths } from './fold.js';
 
 const MAX_TRIS = 19000, PAD = 8;
 
-export function buildAtlas(doc, size = 1024) {
+// where the two faces sit in the atlas; square: the atlas is size x size (Substance Painter texture sets are square), the rest stays empty
+export function atlasLayout(doc, size = 1024, square = false) {
   const k = Math.min(size / doc.W, (size - PAD) / 2 / doc.H), w = Math.round(doc.W * k), h = Math.round(doc.H * k), H = h * 2 + PAD;
-  const lay = { k, w, h, W: size, H: Math.max(H, 4), top: { L: 0, R: h + PAD } };
+  return { k, w, h, W: size, H: square ? size : Math.max(H, 4), top: { L: 0, R: h + PAD } };
+}
+export function buildAtlas(doc, size = 1024, square = false) {
+  const lay = atlasLayout(doc, size, square), { w, h } = lay;
   const mk = () => { const c = canvas(lay.W, lay.H, 'export'), g = c.getContext('2d'); return [c, g]; };
   const [col, cg] = mk(), [met, mg] = mk(), [rou, rg] = mk(), [hei, hg] = mk();
   cg.fillStyle = '#5b606a'; cg.fillRect(0, 0, lay.W, lay.H); mg.fillStyle = '#000'; mg.fillRect(0, 0, lay.W, lay.H); rg.fillStyle = '#8c8c8c'; rg.fillRect(0, 0, lay.W, lay.H); hg.fillStyle = '#808080'; hg.fillRect(0, 0, lay.W, lay.H);
@@ -36,8 +40,8 @@ function normalFromHeight(hc, strength) {
     let nx = -dx, ny = dy, nz = 1; const l = Math.hypot(nx, ny, nz); nx /= l; ny /= l; nz /= l; const q = (y * W + x) * 4; d[q] = (nx * 0.5 + 0.5) * 255; d[q + 1] = (ny * 0.5 + 0.5) * 255; d[q + 2] = (nz * 0.5 + 0.5) * 255; d[q + 3] = 255; }
   og.putImageData(id, 0, 0); return out;
 }
-// OBJ with atlas UVs, split into groups of at most MAX_TRIS triangles, scaled to `lengthStuds` along the barrel
-export function robloxObj(buf, meta, lay, lengthStuds) {
+// OBJ with atlas UVs, split into groups of at most maxTris triangles, scaled so the whole weapon is `lengthStuds` long (muzzle to butt)
+export function robloxObj(buf, meta, lay, lengthStuds, maxTris = MAX_TRIS, title = 'Roblox export') {
   const dv = new DataView(buf), nv = dv.getUint32(0, true), ni = dv.getUint32(4, true); let o = 12;
   const P = new Float32Array(buf, o, nv * 3); o += nv * 12; const N = new Int8Array(buf, o, nv * 3); o += nv * 3; o += (4 - (nv * 3) % 4) % 4; const I = new Uint32Array(buf.slice(o, o + ni * 4));
   let zmin = Infinity, zmax = -Infinity, xmin = Infinity, xmax = -Infinity, cx = 0, cy = 0, cz = 0; for (let i = 0; i < nv; i++) { const x = P[i * 3], z = P[i * 3 + 2]; if (z < zmin) zmin = z; if (z > zmax) zmax = z; if (x < xmin) xmin = x; if (x > xmax) xmax = x; cx += x; cy += P[i * 3 + 1]; cz += z; } cx /= nv; cy /= nv; cz /= nv;
@@ -47,7 +51,7 @@ export function robloxObj(buf, meta, lay, lengthStuds) {
   const vert = (q, side) => { let u = (z0 - q.z) / (z0 - z1); if (side === 'R') u = 1 - u; const v = (y1 - q.y) / hy + foldDv(q.ax, q.x, bcx, q.ny, q.k, hy);
     const au = (Math.min(1, Math.max(0, u)) * lay.w) / lay.W, av = (lay.top[side] + Math.min(1, Math.max(0, v)) * lay.h) / lay.H;
     body.push(`v ${f((q.x - cx) * sc)} ${f((q.y - cy) * sc)} ${f((q.z - cz) * sc)}`, `vt ${f(au)} ${f(1 - av)}`, `vn ${q.nx.toFixed(4)} ${q.ny.toFixed(4)} ${q.nz.toFixed(4)}`); };
-  const tri = (A, B, C, side) => { if (tris % MAX_TRIS === 0) { part++; body.push(`o ${meta.id}_part${part}`); } tris++; vert(A, side); vert(B, side); vert(C, side); body.push(`f ${vi}/${vi}/${vi} ${vi + 1}/${vi + 1}/${vi + 1} ${vi + 2}/${vi + 2}/${vi + 2}`); vi += 3; };
+  const tri = (A, B, C, side) => { if (tris % maxTris === 0) { part++; body.push(`o ${meta.id}_part${part}`); } tris++; vert(A, side); vert(B, side); vert(C, side); body.push(`f ${vi}/${vi}/${vi} ${vi + 1}/${vi + 1}/${vi + 1} ${vi + 2}/${vi + 2}/${vi + 2}`); vi += 3; };
   const rec = (k) => { const nx = N[k * 3] / 127, ny = N[k * 3 + 1] / 127, x = P[k * 3]; return { x, y: P[k * 3 + 1], z: P[k * 3 + 2], nx, ny, nz: N[k * 3 + 2] / 127, ax: XS[k], k: foldWeight(nx) }; };
   const lerp = (p, q, t) => { const o = {}; for (const key in p) o[key] = p[key] + (q[key] - p[key]) * t; return o; };
   /* the part of a polygon on one side of the plane x = bcx (s = 1: x >= bcx) */
@@ -60,14 +64,14 @@ export function robloxObj(buf, meta, lay, lengthStuds) {
     if (kAvg >= 0.5 && Math.abs(nyAvg) >= 0.05) { for (const [s, side] of [[1, 'L'], [-1, 'R']]) { const poly = clip(V, s); for (let i = 1; i + 1 < poly.length; i++) tri(poly[0], poly[i], poly[i + 1], side); } }
     else tri(V[0], V[1], V[2], V[0].nx + V[1].nx + V[2].nx >= 0 ? 'L' : 'R');
   }
-  const lines = ['# Iris — Roblox export', `# ${meta.name}: ${tris} triangles, scale ${sc.toFixed(5)} (barrel length ${lengthStuds} studs)`];
+  const lines = [`# Iris — ${title}`, `# ${meta.name}: ${tris} triangles, scale ${sc.toFixed(5)} (weapon length ${lengthStuds} units)`];
   return { text: lines.concat(body).join('\n'), parts: part, tris };
 }
 export const ROBLOX_README = (meta, parts, studs) => `IRIS — ROBLOX'A AKTARMA (${meta.name})
 ================================================================
 
 Bu klasörde:
-  ${meta.id}_roblox.obj        silah modeli (${parts} parça, namlu boyu ${studs} stud), UV'leri aşağıdaki dokuya göre
+  ${meta.id}_roblox.obj        silah modeli (${parts} parça, silah boyu ${studs} stud), UV'leri aşağıdaki dokuya göre
   ${meta.id}_ColorMap.png      renk
   ${meta.id}_MetalnessMap.png  metallik (beyaz = metal)
   ${meta.id}_RoughnessMap.png  pürüzlülük (beyaz = mat)
@@ -89,7 +93,7 @@ export const ROBLOX_README_EN = (meta, parts, studs) => `IRIS — IMPORTING INTO
 ================================================================
 
 In this folder:
-  ${meta.id}_roblox.obj        weapon model (${parts} parts, barrel length ${studs} studs), UVs laid out for the textures below
+  ${meta.id}_roblox.obj        weapon model (${parts} parts, weapon length ${studs} studs), UVs laid out for the textures below
   ${meta.id}_ColorMap.png      colour
   ${meta.id}_MetalnessMap.png  metalness (white = metal)
   ${meta.id}_RoughnessMap.png  roughness (white = matte)

@@ -12,6 +12,8 @@ const esc = (s) => s.replace(/[.*+?^$(){}|[\]\\]/g, '\\$&');
 const WORD = /[A-Za-zçğıöşüÇĞİÖŞÜ]/, XY = /\b[xyXY]\b/g;
 
 export const currentLang = () => lang;
+/* a pattern key ("{0} kopya") in the current language, for text whose {0} part must stay as the user typed it */
+export const trPattern = (key) => (lang === 'tr' ? key : curDict[key] || key);
 
 // translate one string; returns the input when there is nothing to translate
 // strings without words (status bar coordinates, zoom %) are answered without touching the cache, so they never push real UI strings out of it

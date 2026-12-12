@@ -30,3 +30,21 @@ export function halfWidths(P, I, cx) {
     out[i] = m; }
   return out;
 }
+// Where the two halves meet on the folded faces: every top / bottom face (the same test as the Roblox export) is cut at x = cx, and
+// the cut becomes a line on page L, in page fractions [u0, v0, u1, v1] (page R holds the same line mirrored, at 1 - u). Dikişleri
+// Eşitle evens out the two pages along these lines, because there the left half's colour meets the right half's.
+// buf: the template's model.bin (nv, ni, positions, normals, indices), meta: its meta.json
+export function foldSeams(buf, meta) {
+  const dv = new DataView(buf), nv = dv.getUint32(0, true), ni = dv.getUint32(4, true); let o = 12;
+  const P = new Float32Array(buf, o, nv * 3); o += nv * 12; const N = new Int8Array(buf, o, nv * 3); o += nv * 3; o += (4 - (nv * 3) % 4) % 4; const I = new Uint32Array(buf.slice(o, o + ni * 4));
+  let xmin = Infinity, xmax = -Infinity; for (let i = 0; i < nv; i++) { const x = P[i * 3]; if (x < xmin) xmin = x; if (x > xmax) xmax = x; }
+  const cx = (xmin + xmax) / 2, XS = halfWidths(P, I, cx), [z0, z1] = meta.z, [y0, y1] = meta.y, hy = y1 - y0, out = [];
+  const rec = (k) => { const nx = N[k * 3] / 127; return { x: P[k * 3], y: P[k * 3 + 1], z: P[k * 3 + 2], ny: N[k * 3 + 1] / 127, ax: XS[k], k: foldWeight(nx) }; };
+  for (let t = 0; t < ni; t += 3) {
+    const V = [rec(I[t]), rec(I[t + 1]), rec(I[t + 2])], kAvg = (V[0].k + V[1].k + V[2].k) / 3, nyAvg = (V[0].ny + V[1].ny + V[2].ny) / 3; if (kAvg < 0.5 || Math.abs(nyAvg) < 0.05) continue;
+    const pts = []; for (let i = 0; i < 3; i++) { const p = V[i], q = V[(i + 1) % 3], dp = p.x - cx, dq = q.x - cx; if ((dp < 0) === (dq < 0) || dp === dq) continue; const f = dp / (dp - dq), m = {}; for (const key in p) m[key] = p[key] + (q[key] - p[key]) * f;
+      pts.push([(z0 - m.z) / (z0 - z1), (y1 - m.y) / hy + foldDv(m.ax, cx, cx, m.ny, m.k, hy)]); }
+    if (pts.length === 2) out.push([...pts[0], ...pts[1]]);
+  }
+  return out;
+}

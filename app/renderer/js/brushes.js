@@ -28,24 +28,25 @@ function procTip(kind) {
   return c;
 }
 const DEF = { spacing: 0.12, angle: 0, roundness: 1, sizeJitter: 0, angleJitter: 0, scatter: 0, count: 1, opacityJitter: 0, pressureSize: true, pressureOpacity: false, follow: false, hardness: 1, flow: 1 };
-export function defaultBrushes() {
-  const B = (id, name, tip, o = {}) => ({ id, name, builtin: true, kind: tip ? 'image' : 'round', tip, ...DEF, ...o });
-  return [
-    B('hard', 'Yuvarlak Sert', null, { hardness: 0.95 }),
-    B('soft', 'Yuvarlak Yumuşak', null, { hardness: 0 }),
-    B('air', 'Hava Fırçası', null, { hardness: 0, flow: 0.12, spacing: 0.08, pressureSize: false, pressureOpacity: true }),
-    B('pencil', 'Kalem', null, { hardness: 1, spacing: 0.05 }),
-    B('ink', 'Mürekkep (kaligrafi)', null, { hardness: 0.9, roundness: 0.35, angle: 40, spacing: 0.04 }),
-    B('square', 'Kare', procTip('square'), { spacing: 0.1, pressureSize: false }),
-    B('spray', 'Sprey', procTip('spray'), { spacing: 0.3, scatter: 0.4, angleJitter: 1, sizeJitter: 0.3, pressureSize: false }),
-    B('chalk', 'Tebeşir / Kömür', procTip('chalk'), { spacing: 0.15, angleJitter: 1 }),
-    B('dry', 'Kuru Fırça', procTip('dry'), { spacing: 0.06, follow: true }),
-    B('scratch', 'Çizik / Aşınma', procTip('scratch'), { spacing: 0.5, angleJitter: 0.15, sizeJitter: 0.4, scatter: 0.6, pressureSize: false }),
-    B('splat', 'Leke / Sıçrama', procTip('splat'), { spacing: 1.1, angleJitter: 1, sizeJitter: 0.5, scatter: 1.2, pressureSize: false }),
-    B('star', 'Parıltı', procTip('star'), { spacing: 1.6, angleJitter: 0.2, sizeJitter: 0.7, scatter: 2.0, pressureSize: false }),
-    B('leaf', 'Yaprak', procTip('leaf'), { spacing: 0.9, angleJitter: 1, sizeJitter: 0.4, scatter: 1.0, pressureSize: false }),
-  ];
-}
+// [id, name, procedural tip kind (null: round), settings over DEF]
+const BUILTIN = [
+  ['hard', 'Yuvarlak Sert', null, { hardness: 0.95 }],
+  ['soft', 'Yuvarlak Yumuşak', null, { hardness: 0 }],
+  ['air', 'Hava Fırçası', null, { hardness: 0, flow: 0.12, spacing: 0.08, pressureSize: false, pressureOpacity: true }],
+  ['pencil', 'Kalem', null, { hardness: 1, spacing: 0.05 }],
+  ['ink', 'Mürekkep (kaligrafi)', null, { hardness: 0.9, roundness: 0.35, angle: 40, spacing: 0.04 }],
+  ['square', 'Kare', 'square', { spacing: 0.1, pressureSize: false }],
+  ['spray', 'Sprey', 'spray', { spacing: 0.3, scatter: 0.4, angleJitter: 1, sizeJitter: 0.3, pressureSize: false }],
+  ['chalk', 'Tebeşir / Kömür', 'chalk', { spacing: 0.15, angleJitter: 1 }],
+  ['dry', 'Kuru Fırça', 'dry', { spacing: 0.06, follow: true }],
+  ['scratch', 'Çizik / Aşınma', 'scratch', { spacing: 0.5, angleJitter: 0.15, sizeJitter: 0.4, scatter: 0.6, pressureSize: false }],
+  ['splat', 'Leke / Sıçrama', 'splat', { spacing: 1.1, angleJitter: 1, sizeJitter: 0.5, scatter: 1.2, pressureSize: false }],
+  ['star', 'Parıltı', 'star', { spacing: 1.6, angleJitter: 0.2, sizeJitter: 0.7, scatter: 2.0, pressureSize: false }],
+  ['leaf', 'Yaprak', 'leaf', { spacing: 0.9, angleJitter: 1, sizeJitter: 0.4, scatter: 1.0, pressureSize: false }],
+];
+// the list the last defaultBrushes() call made: loadUserBrushes() puts the saved built-in settings back onto it (the app builds S.brushes as [...defaultBrushes(), ...await loadUserBrushes()])
+let lastBuiltins = [];
+export function defaultBrushes() { return (lastBuiltins = BUILTIN.map(([id, name, tk, o]) => ({ id, name, builtin: true, kind: tk ? 'image' : 'round', tip: tk ? procTip(tk) : null, ...DEF, ...o }))); }
 
 // custom tip from any image: dark = paint (like Photoshop's Define Brush); transparent PNGs use their alpha
 export function tipFromImage(img, { invert = true, useAlpha = 'auto', maxSize = 512 } = {}) {
@@ -131,11 +132,23 @@ export function patternFromImage(img, max = 1024) { const s = Math.min(1, max / 
 // that original back unchanged so loading never degrades brushes.json. Keyed by the canvas: a brush whose tip is replaced
 // (re-import, new tip) misses the map and is saved from its current tip; a settings-only edit keeps the same canvas and the original
 const loadedTipPng = new WeakMap();
+// built-in brushes keep only the settings the user changed (Brush Settings, Shift+[ ], Alt+right-drag hardness), in their own file: brushes.json stays the plain
+// array of user brushes older versions read. { id: { key: value } }; identity keys and the tip are never stored, values are plain numbers / booleans / strings / null
+const BUILTIN_FILE = 'brushes-builtin.json', FIXED = new Set(['id', 'name', 'builtin', 'kind', 'tip']);
+const plain = (v) => v === null || ['number', 'boolean', 'string'].includes(typeof v);
+export async function saveBrushOverrides(list) {
+  const out = {}; for (const b of list.filter(b => b.builtin)) { const spec = BUILTIN.find(s => s[0] === b.id); if (!spec) continue; const def = { ...DEF, ...spec[3] }, ov = {};
+    for (const [k, v] of Object.entries(b)) if (!FIXED.has(k) && plain(v) && (v ?? null) !== (def[k] ?? null)) ov[k] = v; if (Object.keys(ov).length) out[b.id] = ov; }
+  await window.api.user.writeJson(BUILTIN_FILE, out);
+}
 export async function saveUserBrushes(list) {
   const out = []; for (const b of list.filter(b => !b.builtin)) { const { tip, ...rest } = b; out.push({ ...rest, tipPng: loadedTipPng.get(tip) || bytesToB64(await canvasToPngBytes(tip)) }); }
-  await window.api.user.writeJson('brushes.json', out);
+  await window.api.user.writeJson('brushes.json', out); await saveBrushOverrides(list);
 }
-export async function loadUserBrushes() {
+// builtins: the built-in brush objects that get the saved settings back (default: the list of the last defaultBrushes() call)
+export async function loadUserBrushes(builtins = lastBuiltins) {
+  const ov = await window.api.user.readJson(BUILTIN_FILE, {});
+  if (ov && typeof ov === 'object') for (const b of builtins) { const o = ov[b.id]; if (o && typeof o === 'object') for (const [k, v] of Object.entries(o)) if (!FIXED.has(k) && plain(v)) b[k] = v; }
   const arr = await window.api.user.readJson('brushes.json', []); const out = []; if (!Array.isArray(arr)) return out;
   // tips saved by older versions (unlimited .abr tips) are scaled down to TIP_MAX here for painting only; the stored original is kept (loadedTipPng)
   for (const b of arr) { try { const img = await imageFromBytes(b64ToBytes(b.tipPng)); let c = canvas(img.width, img.height); c.getContext('2d').drawImage(img, 0, 0); if (Math.max(c.width, c.height) > TIP_MAX) { c = squareTip(c, TIP_MAX); loadedTipPng.set(c, b.tipPng); } const { tipPng, ...rest } = b; out.push({ ...rest, tip: c }); } catch (e) { } }
