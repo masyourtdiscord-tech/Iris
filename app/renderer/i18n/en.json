@@ -1105,5 +1105,11 @@
  "Önizlemedeki gibi": "As in the preview",
  "💡 Işık": "💡 Light",
  "🖼 Arka plan resmi…": "🖼 Background picture…",
- "🧵 Dikiş": "🧵 Seam"
+ "🧵 Dikiş": "🧵 Seam",
+ "Dikiş: silahın üst ve alt yüzlerinde sol ve sağ yarıyı yumuşakça birleştirir (yan yüzlere ve katmanlara dokunmaz)": "Seam: softly joins the left and right halves on the gun's top and bottom faces (side faces and layers are not touched)",
+ "Dikiş: yumuşak geçiş kapalı.": "Seam: soft join off.",
+ "Dikiş: üst ve alt yüzlerde iki yarı yumuşakça birleşir.": "Seam: the two halves join softly on the top and bottom faces.",
+ "Dışa aktarılıyor… {0} / {1}": "Exporting… {0} / {1}",
+ "Silahın üstü ve altı, sol ve sağ yüzden katlanarak boyanır; iki yarı silahın orta çizgisinde buluşur. Açıkken bu yüzlerde iki yarı, kenardan ortaya doğru yumuşakça birbirine geçer: ortada sert bir dikiş çizgisi kalmaz. 3D önizleme, Roblox ve Blender dışa aktarımı aynısını yapar. Yan yüzler ve katmanlar değişmez.": "The gun's top and bottom are painted by folding the left and right faces over them; the two halves meet on the gun's centre line. When on, the two halves blend softly from the edge to the middle on these faces, so no hard seam line is left. The 3D preview, the Roblox and the Blender export do the same. Side faces and layers do not change.",
+ "Yumuşak geçiş açık": "Soft join on"
 }

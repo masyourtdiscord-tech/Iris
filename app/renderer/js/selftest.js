@@ -327,8 +327,8 @@ export async function runSelfTest(S) {
         check(w === m.W && h2 === m.H && (!c || (c[1] > 200 && c[0] < 60)), 'Hafif belgeden tam boyutta dışa aktarıldı ' + f + ' (' + w + ' × ' + h2 + ')'); }
       // the Roblox atlas of a Hafif document has the same size as from a full size one, with the paint in the same place
       { const rdir = sdir + 'roblox_hafif'; const rb = await S.exportRoblox(rdir, 4); const cm = await createImageBitmap(new Blob([await api.fs.read(rdir + '\\ak47_ColorMap.png')]));
-        const kk = Math.min(1024 / m.W, (1024 - 8) / 2 / m.H), aw = Math.round(m.W * kk), ah = Math.round(m.H * kk), cw = cm.width, chh = cm.height, cc = readPixels(cm, Math.round(aw * 0.35), Math.round(ah * 0.35), 1, 1); cm.close();
-        check(rb && rb.parts >= 1 && cw === 1024 && Math.abs(chh - (ah * 2 + 8)) <= 2 && cc[1] > 200 && cc[0] < 60, 'Hafif belgeden Roblox atlası tam boyutta, boya yerinde (' + cw + ' × ' + chh + ')'); }
+        /* with the soft seam on (default) the atlas carries the half-size top pages under the two faces (roblox.js atlasLayout) */ const kk = Math.min(1024 / m.W, (1024 - 16) / 2.5 / m.H), aw = Math.round(m.W * kk), ah = Math.round(m.H * kk), cw = cm.width, chh = cm.height, cc = readPixels(cm, Math.round(aw * 0.35), Math.round(ah * 0.35), 1, 1); cm.close();
+        check(rb && rb.parts >= 1 && cw === 1024 && Math.abs(chh - (ah * 2 + 16 + Math.round(ah / 2))) <= 2 && cc[1] > 200 && cc[0] < 60, 'Hafif belgeden Roblox atlası tam boyutta, boya yerinde (' + cw + ' × ' + chh + ')'); }
       // c. projects across modes: a Hafif project opens at full size in Normal mode, a full size project opens at half size in Hafif mode
       const hp = sdir + 'hafif_test.kskin'; await S.saveTo(hp); check(await api.fs.exists(hp), 'Hafif proje kaydedildi');
       check(await setMode('normal') === 'normal', 'Normal moda geçildi'); await S.openProject(hp); await wait(300); const nd = S.doc;
@@ -396,7 +396,7 @@ export async function runSelfTest(S) {
       A.ctx.fillStyle = '#ff6400'; A.ctx.fillRect(...R(0.1, 0.1, 0.5, 0.5)); B.ctx.fillStyle = '#0064ff'; B.ctx.fillRect(...R(0.3, 0.3, 0.5, 0.5)); B.opacity = 0.6; B.addMask(false); { const g = B.mask.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(...R(0.4, 0.2, 0.3, 0.7)); } B.touch();
       const ref = canvas(W, H, 'tmp'), rg = ref.getContext('2d'), t = canvas(W, H, 'tmp'), tg = t.getContext('2d'); rg.fillStyle = under; rg.fillRect(0, 0, W, H); rg.globalAlpha = A.opacity; rg.drawImage(A.canvas, 0, 0);
       tg.drawImage(B.canvas, 0, 0); tg.globalCompositeOperation = 'destination-in'; tg.drawImage(B.mask, 0, 0); rg.globalAlpha = B.opacity; rg.drawImage(t, 0, 0);
-      let fc = null; f.layers = [A, B]; f.active = 1; try { fc = flattenFace(md, 'L', under, 1, null, null, false); } finally { f.layers = keep; f.active = ka; }
+      let fc = null; f.layers = [A, B]; f.active = 1; try { fc = flattenFace(md, 'L', under, 1); } finally { f.layers = keep; f.active = ka; }
       /* the hand-built reference blends in a different order than the app's compositor: on the GPU both give the same bytes, the
          CPU canvas (no GPU) rounds each blend on its own, so one or two levels of difference are allowed; exact equality with the
          previous release is what tools/gold-run.mjs checks */

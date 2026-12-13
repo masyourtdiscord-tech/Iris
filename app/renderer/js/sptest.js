@@ -22,7 +22,7 @@ export async function run(S) {
     const neon = add(L, 'Neon', rect('#ffff00', 0.75, 0.5, 0.05, 0.05)); neon.material = { type: 'neon', metal: 0, rough: 0.3, coat: 0.3, glow: 1, height: 0 };
     add(R, 'Sağ boya', rect('#ff00ff', 0.4, 0.4, 0.2, 0.2)); const adj = add(R, 'Ters çevir', null, 'adj'); adj.adj = { type: 'invert', v: {} }; add(R, 'Üstteki', rect('#00ffff', 0.1, 0.4, 0.1, 0.1));
     for (const s of ['L', 'R']) { d.edits[s]++; S.faceRev[s]++; }
-    const man = await S.exportSubstance(OUT, 1024), dir = OUT + '\\ak47_substance', lay = atlasLayout(d, 1024, true);
+    const man = await S.exportSubstance(OUT, 1024), dir = OUT + '\\ak47_substance', lay = atlasLayout(d, 1024, true, false);
     await kase('files', async () => { const need = [man.mesh, 'iris_manifest.json', 'iris_ak47_spp.py', man.material.color, man.material.metal, man.material.rough, man.material.normal, man.material.emissive, 'OKU_SUBSTANCE.txt'];
       for (const g of man.groups) for (const l of g.layers) need.push(l.color, l.mask);
       const miss = []; for (const f of need) if (!f || !(await api.fs.exists(dir + '\\' + f.replace(/\//g, '\\')))) miss.push(f); must(!miss.length, 'missing ' + miss.join(', ')); return need.length + ' files'; });

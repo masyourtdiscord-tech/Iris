@@ -1105,5 +1105,11 @@
  "Önizlemedeki gibi": "Wie in der Vorschau",
  "💡 Işık": "💡 Licht",
  "🖼 Arka plan resmi…": "🖼 Hintergrundbild…",
- "🧵 Dikiş": "🧵 Naht"
+ "🧵 Dikiş": "🧵 Naht",
+ "Dikiş: silahın üst ve alt yüzlerinde sol ve sağ yarıyı yumuşakça birleştirir (yan yüzlere ve katmanlara dokunmaz)": "Naht: verbindet linke und rechte Hälfte auf Ober- und Unterseite der Waffe weich (Seitenflächen und Ebenen bleiben unverändert)",
+ "Dikiş: yumuşak geçiş kapalı.": "Naht: weicher Übergang aus.",
+ "Dikiş: üst ve alt yüzlerde iki yarı yumuşakça birleşir.": "Naht: die beiden Hälften verbinden sich auf Ober- und Unterseite weich.",
+ "Dışa aktarılıyor… {0} / {1}": "Exportiere… {0} / {1}",
+ "Silahın üstü ve altı, sol ve sağ yüzden katlanarak boyanır; iki yarı silahın orta çizgisinde buluşur. Açıkken bu yüzlerde iki yarı, kenardan ortaya doğru yumuşakça birbirine geçer: ortada sert bir dikiş çizgisi kalmaz. 3D önizleme, Roblox ve Blender dışa aktarımı aynısını yapar. Yan yüzler ve katmanlar değişmez.": "Ober- und Unterseite der Waffe werden durch Umklappen der linken und rechten Seite bemalt; die beiden Hälften treffen sich auf der Mittellinie. Wenn an, gehen die Hälften auf diesen Flächen vom Rand zur Mitte weich ineinander über, sodass keine harte Nahtlinie bleibt. 3D-Vorschau, Roblox- und Blender-Export machen es genauso. Seitenflächen und Ebenen ändern sich nicht.",
+ "Yumuşak geçiş açık": "Weicher Übergang an"
 }

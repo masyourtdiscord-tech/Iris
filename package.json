@@ -9,6 +9,7 @@
   "private": true,
   "scripts": {
     "start": "electron .",
+    "dev": "electron . --watch",
     "test": "node tools/check-src.mjs && electron . --selftest",
     "perf": "node tools/perf-run.mjs",
     "gold": "node tools/gold-run.mjs",

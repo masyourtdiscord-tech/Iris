@@ -2,15 +2,19 @@
 // SurfaceAppearance maps (colours run on past the silhouette, lacquer folded into roughness, glow as its own map), and the weapon as an OBJ whose UVs point into that atlas. Each triangle takes the face it
 // looks towards (object normal.x >= 0 -> left); faces that look up / down are cut at the centre and folded like the preview (fold.js). Meshes are split into parts of at most 19 000 triangles (Roblox: 20 000).
 import { canvas, release } from './util.js';
-import { flattenFace, materialMap } from './doc.js';
+import { flattenFace, materialMap, seamOn, topPage } from './doc.js';
 import { foldDv, foldWeight, foldData } from './fold.js';
 
 const MAX_TRIS = 19000, PAD = 8;
 
-// where the two faces sit in the atlas; square: the atlas is size x size (Substance Painter texture sets are square), the rest stays empty
-export function atlasLayout(doc, size = 1024, square = false) {
-  const k = Math.min(size / doc.W, (size - PAD) / 2 / doc.H), w = Math.round(doc.W * k), h = Math.round(doc.H * k), H = h * 2 + PAD;
-  return { k, w, h, W: size, H: square ? size : Math.max(H, 4), top: { L: 0, R: h + PAD } };
+// where the two faces sit in the atlas; square: the atlas is size x size (Substance Painter texture sets are square), the rest stays empty.
+// tops (🧵 Dikiş, doc.js topPage): the folded top / bottom faces read their own top pages, at half size side by side under the faces
+// (LT, RT); without them (or for Substance, whose layers are placed per face) they read the side pages as before. reg: every region.
+export function atlasLayout(doc, size = 1024, square = false, tops = seamOn(doc)) {
+  const k = Math.min(size / doc.W, (size - PAD * (tops ? 2 : 1)) / (tops ? 2.5 : 2) / doc.H), w = Math.round(doc.W * k), h = Math.round(doc.H * k);
+  const tw = Math.floor((w - PAD) / 2), th = Math.round(h / 2), ty = h * 2 + PAD * 2, H = tops ? ty + th : h * 2 + PAD;
+  const reg = { L: { x: 0, y: 0, w, h }, R: { x: 0, y: h + PAD, w, h } }; reg.LT = tops ? { x: 0, y: ty, w: tw, h: th } : reg.L; reg.RT = tops ? { x: tw + PAD, y: ty, w: tw, h: th } : reg.R;
+  return { k, w, h, W: size, H: square ? size : Math.max(H, 4), top: { L: 0, R: h + PAD }, reg, tops: !!tops };
 }
 // a face map (already at its atlas size) whose colours run on past the silhouette: what is outside the gun is filled from the nearest
 // painted pixels (up to ~30 px), so texture filtering and Roblox's smaller mip levels never pull the grey background into the edges
@@ -29,27 +33,40 @@ function splitMtl(src, w, h) {
   for (let i = 0; i < d.length; i += 4) { const mv = d[i], c = d[i + 2] / 255, rv = Math.round(d[i + 1] + (31 - d[i + 1]) * c); m[i] = m[i + 1] = m[i + 2] = mv; m[i + 3] = 255; d[i] = d[i + 1] = d[i + 2] = rv; d[i + 3] = 255; }
   tg.putImageData(id, 0, 0); const ms = canvas(w, h, 'tmp'); ms.getContext('2d').putImageData(md, 0, 0); return [ms, t];
 }
-export function buildAtlas(doc, size = 1024, square = false) {
-  const lay = atlasLayout(doc, size, square), { w, h } = lay;
+export function buildAtlas(doc, size = 1024, square = false, tops = seamOn(doc)) {
+  const lay = atlasLayout(doc, size, square, tops), { w, h } = lay;
   const mk = () => { const c = canvas(lay.W, lay.H, 'export'), g = c.getContext('2d'); return [c, g]; };
   const [col, cg] = mk(), [met, mg] = mk(), [rou, rg] = mk(), [hei, hg] = mk();
   cg.fillStyle = '#5b606a'; cg.fillRect(0, 0, lay.W, lay.H); mg.fillStyle = '#000'; mg.fillRect(0, 0, lay.W, lay.H); rg.fillStyle = '#8c8c8c'; rg.fillRect(0, 0, lay.W, lay.H); hg.fillStyle = '#808080'; hg.fillRect(0, 0, lay.W, lay.H);
   /* glow: only when some layer glows (an emissive map for SurfaceAppearance) */
   const glows = ['L', 'R'].some(s => doc.faces[s].layers.some(l => l.visible && l.material && l.material.glow > 0)); let emi = null, eg = null; if (glows) { [emi, eg] = mk(); eg.fillStyle = '#000'; eg.fillRect(0, 0, lay.W, lay.H); }
-  const scaled = (src) => { const t = canvas(w, h, 'tmp'), g = t.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(src, 0, 0, w, h); return t; };
+  const scaled = (src, sw = w, sh = h) => { const t = canvas(sw, sh, 'tmp'), g = t.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(src, 0, 0, sw, sh); return t; };
+  const copy = (src) => { const t = canvas(src.width, src.height, 'tmp'); t.getContext('2d').drawImage(src, 0, 0); return t; };
+  const fill = (m, s) => { const sil = doc.tpl && doc.tpl[s] && doc.tpl[s].mask; if (!sil) return m; const o = edgeFill(m, sil); release(m); return o; };
+  // the padding repeats a region's edge rows and columns so filtering never reaches the next region or the fill; every map gets it,
+  // otherwise metal / roughness bleed at the seam and the normal map gets a false ridge there
+  const pad = (g, src, r) => { const sw = src.width, sh = src.height, p = PAD / 2; g.drawImage(src, 0, 0, sw, 1, r.x, r.y - p, r.w, p); g.drawImage(src, 0, sh - 1, sw, 1, r.x, r.y + r.h, r.w, p);
+    if (r.x + r.w < lay.W) g.drawImage(src, sw - 1, 0, 1, sh, r.x + r.w, r.y, Math.min(p, lay.W - r.x - r.w), r.h); if (r.x > 0) g.drawImage(src, 0, 0, 1, sh, r.x - p, r.y, p, r.h); };
+  const put = (g, m, r) => { g.drawImage(m, r.x, r.y, r.w, r.h); pad(g, m, r); release(m); };
+  /* with top pages, each face's maps at atlas size are kept until both faces are done (the top pages need both) */
+  const keep = { L: {}, R: {} }, hold = (s, k, t) => { if (lay.tops) keep[s][k] = copy(t); return t; };
   for (const s of ['L', 'R']) {
     // one full-size map at a time (peak memory), each released once drawn
-    const y = lay.top[s], sil = doc.tpl && doc.tpl[s] && doc.tpl[s].mask, fill = (m) => { if (!sil) return m; const o = edgeFill(m, sil); release(m); return o; };
-    // the padding repeats the edge rows (and the last column when the atlas is wider than the face) so filtering never reaches
-    // the other face or the fill; every map gets it, otherwise metal / roughness bleed at the seam and the normal map gets a false ridge there
-    const pad = (g, src) => { const sw = src.width, sh = src.height; g.drawImage(src, 0, 0, sw, 1, 0, y - PAD / 2, w, PAD / 2); g.drawImage(src, 0, sh - 1, sw, 1, 0, y + h, w, PAD / 2); if (w < lay.W) g.drawImage(src, sw - 1, 0, 1, sh, w, y, Math.min(PAD / 2, lay.W - w), h); };
-    const put = (g, m) => { g.drawImage(m, 0, y); pad(g, m); release(m); };
-    { const c = flattenFace(doc, s, '#5b606a'), t = scaled(c); release(c); put(cg, fill(t)); }
-    { const mtl = materialMap(doc, s, 1, 'mtl'), [ms, rs] = splitMtl(mtl, w, h); release(mtl); put(mg, fill(ms)); put(rg, fill(rs)); }
-    { const hm = materialMap(doc, s, 1, 'hei'), t = scaled(hm); release(hm); put(hg, fill(t)); }
-    if (eg) { const em = materialMap(doc, s, 1, 'emi'), t = scaled(em); release(em); put(eg, t); }
+    const r = lay.reg[s];
+    { const c = flattenFace(doc, s, '#5b606a'), t = hold(s, 'col', scaled(c)); release(c); put(cg, fill(t, s), r); }
+    { const mtl = materialMap(doc, s, 1, 'mtl'), t = hold(s, 'mtl', scaled(mtl)), [ms, rs] = splitMtl(t, w, h); release(mtl, t); put(mg, fill(ms, s), r); put(rg, fill(rs, s), r); }
+    { const hm = materialMap(doc, s, 1, 'hei'), t = hold(s, 'hei', scaled(hm)); release(hm); put(hg, fill(t, s), r); }
+    if (eg) { const em = materialMap(doc, s, 1, 'emi'), t = hold(s, 'emi', scaled(em)); release(em); put(eg, t, r); }
   }
+  if (lay.tops) { for (const s of ['L', 'R']) { const o = s === 'L' ? 'R' : 'L', r = lay.reg[s + 'T'], tp = (k) => topPage(doc, s, keep[s][k], keep[o][k]);
+      { const c = tp('col'), t = scaled(c, r.w, r.h); release(c); put(cg, fill(t, s), r); }
+      { const c = tp('mtl'), [ms, rs] = splitMtl(c, r.w, r.h); release(c); put(mg, fill(ms, s), r); put(rg, fill(rs, s), r); }
+      { const c = tp('hei'), t = scaled(c, r.w, r.h); release(c); put(hg, fill(t, s), r); }
+      if (eg) { const c = tp('emi'), t = scaled(c, r.w, r.h); release(c); put(eg, t, r); } }
+    for (const s of ['L', 'R']) for (const k in keep[s]) release(keep[s][k]); }
   const nor = normalFromHeight(hei, 3.0); release(hei);
+  /* Roblox's EmissiveMaskContent is a grey mask (only its red channel is read) and the glow's colour comes from the ColorMap, so the mask keeps the brightest channel */
+  if (emi) { const x = emi.getContext('2d', { willReadFrequently: true }), id = x.getImageData(0, 0, lay.W, lay.H), d = id.data; for (let i = 0; i < d.length; i += 4) { const m = Math.max(d[i], d[i + 1], d[i + 2]); d[i] = d[i + 1] = d[i + 2] = m; d[i + 3] = 255; } x.putImageData(id, 0, 0); }
   return { lay, col, met, rou, nor, emi };
 }// tangent-space normal map (OpenGL convention: green = up) from the height map
 function normalFromHeight(hc, strength) {
@@ -67,8 +84,10 @@ export function robloxObj(buf, meta, lay, lengthStuds, maxTris = MAX_TRIS, title
   const sc = lengthStuds / (zmax - zmin), [z0, z1] = meta.z, [y0, y1] = meta.y, hy = y1 - y0, f = (n) => n.toFixed(5), bcx = (xmin + xmax) / 2;
   const body = [], { XS, RB } = foldData(P, I, bcx);
   let vi = 1, part = 0, tris = 0;
-  const vert = (q, side) => { let u = (z0 - q.z) / (z0 - z1); if (side === 'R') u = 1 - u; const v = (y1 - q.y) / hy + foldDv(q.ax, q.x, bcx, q.ny, q.k, hy, q.y, q.ra, q.rb);
-    const au = (Math.min(1, Math.max(0, u)) * lay.w) / lay.W, av = (lay.top[side] + Math.min(1, Math.max(0, v)) * lay.h) / lay.H;
+  /* side: 'L' / 'R' (side pages) or 'LT' / 'RT' (the folded faces' top pages; the same as L / R without them) */
+  const region = (side) => (lay.reg && lay.reg[side]) || { x: 0, y: lay.top[side[0]], w: lay.w, h: lay.h };
+  const vert = (q, side) => { let u = (z0 - q.z) / (z0 - z1); if (side[0] === 'R') u = 1 - u; const v = (y1 - q.y) / hy + foldDv(q.ax, q.x, bcx, q.ny, q.k, hy, q.y, q.ra, q.rb), r = region(side);
+    const au = (r.x + Math.min(1, Math.max(0, u)) * r.w) / lay.W, av = (r.y + Math.min(1, Math.max(0, v)) * r.h) / lay.H;
     body.push(`v ${f((q.x - cx) * sc)} ${f((q.y - cy) * sc)} ${f((q.z - cz) * sc)}`, `vt ${f(au)} ${f(1 - av)}`, `vn ${q.nx.toFixed(4)} ${q.ny.toFixed(4)} ${q.nz.toFixed(4)}`); };
   const tri = (A, B, C, side) => { if (tris % maxTris === 0) { part++; body.push(`o ${meta.id}_part${part}`); } tris++; vert(A, side); vert(B, side); vert(C, side); body.push(`f ${vi}/${vi}/${vi} ${vi + 1}/${vi + 1}/${vi + 1} ${vi + 2}/${vi + 2}/${vi + 2}`); vi += 3; };
   const rec = (k) => { const nx = N[k * 3] / 127, ny = N[k * 3 + 1] / 127, x = P[k * 3]; return { x, y: P[k * 3 + 1], z: P[k * 3 + 2], nx, ny, nz: N[k * 3 + 2] / 127, ax: XS[k], k: foldWeight(nx), ra: RB[k * 2], rb: RB[k * 2 + 1] }; };
@@ -80,7 +99,7 @@ export function robloxObj(buf, meta, lay, lengthStuds, maxTris = MAX_TRIS, title
     const V = [rec(I[t * 3]), rec(I[t * 3 + 1]), rec(I[t * 3 + 2])];
     // side faces: the vertex normals decide the side (as before); faces that look up / down are folded (fold.js): cut at the centre, each half on its own page
     const kAvg = (V[0].k + V[1].k + V[2].k) / 3, nyAvg = (V[0].ny + V[1].ny + V[2].ny) / 3;
-    if (kAvg >= 0.5 && Math.abs(nyAvg) >= 0.05) { for (const [s, side] of [[1, 'L'], [-1, 'R']]) { const poly = clip(V, s); for (let i = 1; i + 1 < poly.length; i++) tri(poly[0], poly[i], poly[i + 1], side); } }
+    if (kAvg >= 0.5 && Math.abs(nyAvg) >= 0.05) { for (const [s, side] of [[1, 'LT'], [-1, 'RT']]) { const poly = clip(V, s); for (let i = 1; i + 1 < poly.length; i++) tri(poly[0], poly[i], poly[i + 1], side); } }
     else tri(V[0], V[1], V[2], V[0].nx + V[1].nx + V[2].nx >= 0 ? 'L' : 'R');
   }
   const lines = [`# Iris — ${title}`, `# ${meta.name}: ${tris} triangles, scale ${sc.toFixed(5)} (weapon length ${lengthStuds} units)`];
@@ -95,7 +114,7 @@ Bu klasörde:
   ${meta.id}_MetalnessMap.png  metallik (beyaz = metal)
   ${meta.id}_RoughnessMap.png  pürüzlülük (beyaz = mat)
   ${meta.id}_NormalMap.png     kabartma (normal haritası)
-${emi ? `  ${meta.id}_EmissiveMap.png   ışıma (ışıyan katmanlar; beyaz = ışıyor)\n` : ''}
+${emi ? `  ${meta.id}_EmissiveMask.png  ışıma maskesi (beyaz = ışıyor; rengi ColorMap'ten gelir)\n` : ''}
 Roblox Studio'da:
   1) Home / Avatar sekmesi → "Import 3D" → ${meta.id}_roblox.obj dosyasını seç → Import.
      (Roblox bir mesh'te en fazla 20 000 üçgen kabul ettiği için model ${parts} MeshPart olarak gelir; hepsi bir Model içindedir.)
@@ -103,9 +122,9 @@ Roblox Studio'da:
   3) Her MeshPart'ın içine bir SurfaceAppearance ekle (MeshPart'a sağ tık → Insert Object → SurfaceAppearance) ve
      ColorMap / MetalnessMap / RoughnessMap / NormalMap alanlarına yüklediğin görselleri ver.
      Sadece renk yeterliyse: MeshPart'ın TextureID alanına ColorMap'i vermen yeter.
-${emi ? `     Işıma: Studio'daki SurfaceAppearance'ta ışıma (Emissive) alanı varsa EmissiveMap'i oraya ver; yoksa bu dosyayı kullanma.\n` : ''}  4) Parçaları seçip Ctrl+G ile grupla, istersen WeldConstraint ile birbirine kaynakla.
+${emi ? `     Işıma: EmissiveMaskContent alanına EmissiveMask'i ver; gücünü EmissiveStrength ile (1–3 iyi bir başlangıç), tonunu EmissiveTint ile ayarla (beyaz kalırsa boyanın kendi rengiyle ışır).\n` : ''}  4) Parçaları seçip Ctrl+G ile grupla, istersen WeldConstraint ile birbirine kaynakla.
 
-Not: Dokular Roblox'un sınırı olan 1024 px'e sığdırıldı (sol yüz üstte, sağ yüz altta).
+Not: Dokular Roblox'un sınırı olan 1024 px'e sığdırıldı (sol yüz üstte, sağ yüz altta; 🧵 Dikiş açıksa en altta silahın üst ve alt yüzleri için yumuşak geçişli üst sayfalar).
 `;
 /* the same guide in English, written when the interface is not Turkish */
 export const ROBLOX_README_EN = (meta, parts, studs, emi = false) => `IRIS — IMPORTING INTO ROBLOX (${meta.name})
@@ -117,7 +136,7 @@ In this folder:
   ${meta.id}_MetalnessMap.png  metalness (white = metal)
   ${meta.id}_RoughnessMap.png  roughness (white = matte)
   ${meta.id}_NormalMap.png     relief (normal map)
-${emi ? `  ${meta.id}_EmissiveMap.png   glow (glowing layers; white = glowing)\n` : ''}
+${emi ? `  ${meta.id}_EmissiveMask.png  glow mask (white = glowing; the colour comes from the ColorMap)\n` : ''}
 In Roblox Studio:
   1) Home / Avatar tab → "Import 3D" → choose ${meta.id}_roblox.obj → Import.
      (Roblox accepts at most 20 000 triangles per mesh, so the model arrives as ${parts} MeshParts, all inside one Model.)
@@ -125,7 +144,7 @@ In Roblox Studio:
   3) Add a SurfaceAppearance inside every MeshPart (right-click the MeshPart → Insert Object → SurfaceAppearance) and
      set its ColorMap / MetalnessMap / RoughnessMap / NormalMap to the images you uploaded.
      If colour alone is enough: setting the MeshPart's TextureID to the ColorMap is all you need.
-${emi ? `     Glow: if your Studio's SurfaceAppearance has an emissive (glow) property, give it the EmissiveMap; otherwise leave that file out.\n` : ''}  4) Select the parts and group them with Ctrl+G; weld them together with WeldConstraint if you like.
+${emi ? `     Glow: give EmissiveMaskContent the EmissiveMask; set the strength with EmissiveStrength (1–3 is a good start) and the tone with EmissiveTint (left white, it glows in the paint's own colour).\n` : ''}  4) Select the parts and group them with Ctrl+G; weld them together with WeldConstraint if you like.
 
-Note: the textures were fitted into Roblox's 1024 px limit (left side on top, right side below).
+Note: the textures were fitted into Roblox's 1024 px limit (left side on top, right side below; with 🧵 Seam on, the soft-join top pages for the gun's top and bottom faces at the very bottom).
 `;

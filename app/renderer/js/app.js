@@ -1,7 +1,7 @@
 // Iris: application state, commands, input handling, files.
 import { readPixels, $, $$, h, canvas, cloneCanvas, release, clamp, toast, dialog, confirmBox, isTyping, loadImage, imageFromBytes, mimeOf, canvasToPngBytes, fileUrl, hex2rgb, rgb2hex } from './util.js';
 import { mirrorStyle } from './doc.js';
-import { Doc, Layer, composeFace, flattenFace, flattenFaceAlpha, materialMap, seamOn, seamPair, releaseScratch, serialize, deserialize, MATERIALS, setPatternResolver, isGroup, isAdj, isPixel, descendantIds, childrenOf, ancestorsVisible } from './doc.js';
+import { Doc, Layer, composeFace, flattenFace, flattenFaceAlpha, materialMap, seamOn, topPage, releaseScratch, serialize, deserialize, MATERIALS, setPatternResolver, isGroup, isAdj, isPixel, descendantIds, childrenOf, ancestorsVisible } from './doc.js';
 import { ADJ_TYPES, ADJ_DEFAULTS, ADJ_FIELDS } from './adjcore.js';
 import { History, beginPixels, endPixels, layerBytes } from './history.js';
 import { defaultBrushes, defaultPatterns, tipFromImage, parseABR, patternFromImage, saveUserBrushes, loadUserBrushes, saveBrushOverrides, saveUserPatterns, loadUserPatterns, DEFAULT_SWATCHES } from './brushes.js';
@@ -691,7 +691,7 @@ async function openDiscarded(it) { await openProject(it.path); if (S.doc && S.do
 // a file given at start (double-clicked .kskin) waits until the start is done: the home screen shown at the end of the start would close it again
 let started = false, pendingOpen = null;
 // a file handed over while a dialog is open (or a drag runs) waits too, and opens once the dialog has closed
-api.onMenu(async (c, arg) => { if (c === 'openPath') { if (!started) { pendingOpen = arg; return; } if ($('#modalRoot').children.length) { if (!pendingOpen) toast('Önce açık pencereyi kapat; dosya sonra açılacak.', 5000); pendingOpen = arg; return; } if (dragging()) { pendingOpen = arg; runPendingOpen(); return; } if (!(await okToReplace())) return; openProject(arg); } else S.cmd(c); });
+api.onMenu(async (c, arg) => { if (c === 'devReload') { try { await autosaveNow(); } catch (e) { /* the reload goes ahead */ } location.reload(); return; } if (c === 'openPath') { if (!started) { pendingOpen = arg; return; } if ($('#modalRoot').children.length) { if (!pendingOpen) toast('Önce açık pencereyi kapat; dosya sonra açılacak.', 5000); pendingOpen = arg; return; } if (dragging()) { pendingOpen = arg; runPendingOpen(); return; } if (!(await okToReplace())) return; openProject(arg); } else S.cmd(c); });
 let pendingTimer = null;
 function runPendingOpen() { clearTimeout(pendingTimer); if (!started || !pendingOpen) return;
   /* a moment later: the code that closed the dialog may open the next one (or a native save box) right away */
@@ -809,14 +809,13 @@ S.schedule3d = () => { if (!P3 || $('#preview3d').hidden) return; clearTimeout(p
 const k3d = (d) => (S.ui.p3game ? Math.min(1, atlasLayout(d, 1024).k) : Math.min(1, PERF.max3d / d.W));
 function update3d(all) { if (!P3 || !S.doc) return; const d = S.doc; maps3d.rev = maps3d.rev || {}; const k = k3d(d), w = Math.round(d.W * k), hh = Math.round(d.H * k);
   const changed = []; syncMirror();
-  /* with the automatic seam each page's maps depend on the other page too: a change on one face rebuilds both */
-  const sm = seamOn(d); if (sm && !all && ['L', 'R'].some(s => maps3d.rev[s] !== S.faceRev[s] || !maps3d[s])) all = true;
+  /* 🧵 Dikiş: the folded faces blend the two pages in the shader (kSeam) */
+  P3.setSeam(seamOn(d));
   for (const s of ['L', 'R']) { if (!all && maps3d.rev[s] === S.faceRev[s] && maps3d[s]) continue; changed.push(s);
     /* the maps are drawn straight into the 3D canvases (no temporaries); a canvas that already feeds a texture is reused only at its own size (three.js texture storage cannot change size), otherwise a new set is made */
     const tgt = maps3d[s] && maps3d[s].color.width === w && maps3d[s].color.height === hh ? maps3d[s] : (maps3d[s] = { color: canvas(w, hh, '3d'), mtl: canvas(w, hh, '3d'), hei: canvas(w, hh, '3d'), emi: canvas(w, hh, '3d') });
-    flattenFace(d, s, '#5b606a', k, null, tgt.color, false); for (const kind of ['mtl', 'hei', 'emi']) materialMap(d, s, k, kind, tgt[kind], false);
+    flattenFace(d, s, '#5b606a', k, null, tgt.color); for (const kind of ['mtl', 'hei', 'emi']) materialMap(d, s, k, kind, tgt[kind]);
     maps3d.rev[s] = S.faceRev[s]; }
-  if (sm && changed.length === 2) for (const kind of ['color', 'mtl', 'hei', 'emi']) seamPair(d, maps3d.L[kind], maps3d.R[kind]);
   if (changed.length) P3.setMaps(maps3d, changed); }
 // ---- 3D panel: paint on the model, still render, turntable video ----
 /* like setSide: the face being left is mirrored first (a stroke across the seam onto a live-mirror face would otherwise break the link before the mirror got the source part) */
@@ -832,8 +831,8 @@ function update3dLive() { if (!P3 || !S.doc || !S.live || performance.now() - p3
   /* the map may still have the size of an earlier mode (or document): the live colour is fitted to it */
   const c = maps3d[s].color, w = Math.max(1, Math.round(d.W * k)), hh = Math.max(1, Math.round(d.H * k));
   /* a map of the right size is drawn into directly; any other size keeps the fitted copy, so the texture's canvas never changes size */
-  if (c.width === w && c.height === hh) flattenFace(d, s, '#5b606a', k, S.live, c, false);
-  else { const col = flattenFace(d, s, '#5b606a', k, S.live, null, false), g = c.getContext('2d'); g.clearRect(0, 0, c.width, c.height); g.drawImage(col, 0, 0, c.width, c.height); release(col); }
+  if (c.width === w && c.height === hh) flattenFace(d, s, '#5b606a', k, S.live, c);
+  else { const col = flattenFace(d, s, '#5b606a', k, S.live), g = c.getContext('2d'); g.clearRect(0, 0, c.width, c.height); g.drawImage(col, 0, 0, c.width, c.height); release(col); }
   P3.setMaps(maps3d, [s]); }
 function wire3dPaint() { const dom = P3.renderer.domElement; if (dom._wired) return; dom._wired = true;
   dom.addEventListener('pointerdown', (e) => { if (!P3.paintMode || e.button !== 0 || !S.doc) return; const hit = P3.pick(e.clientX, e.clientY); if (!hit) return; e.preventDefault(); try { dom.setPointerCapture(e.pointerId); } catch (err) { /* synthetic events */ }
@@ -901,7 +900,7 @@ async function saveProject(as, forcePath) { const d = S.doc; if (S.float) S.comm
   /* an edit made while the file was being written is not in it: the document stays unsaved (and its autosave is kept) */
   d.path = p; d.fileRes = d.minRes = d.res || 1; d.dirty = (d.changes || 0) !== c0; d.fullResSource = false; updateTitle(); addRecent(p); saveThumb(d, p); if (!SELFTEST && !d.dirty) clearAutosave().catch(e => api.log('autosave', e && e.message)); toast('Kaydedildi: ' + p.split(/[\\/]/).pop()); return true; }
 /* a small picture of the left face for the home screen's project cards (userData\thumbs\<projKey>.png; thumbs.json keeps the weapon name and the time) */
-async function saveThumb(d, p) { try { const k = Math.min(1, 360 / d.W), c = flattenFace(d, 'L', '#5b606a', k, null, null, false), g = c.getContext('2d');
+async function saveThumb(d, p) { try { const k = Math.min(1, 360 / d.W), c = flattenFace(d, 'L', '#5b606a', k), g = c.getContext('2d');
     if (!d.meta.custom && d.tpl.L && d.tpl.L.mask) { g.globalCompositeOperation = 'destination-in'; g.drawImage(d.tpl.L.mask, 0, 0, c.width, c.height); g.globalCompositeOperation = 'source-over'; }
     const key = projKey(p); await api.fs.write((await api.user.path()) + '\\thumbs\\' + key + '.png', await canvasToPngBytes(c)); release(c);
     const idx = await api.user.readJson('thumbs.json', {}) || {}; idx[key] = { gun: d.meta.custom ? '' : d.meta.name, time: Date.now() }; await api.user.writeJson('thumbs.json', idx); } catch (e) { api.log('thumb', e && e.message); } }
@@ -928,7 +927,7 @@ async function exportMaps(dirArg) {
   // "mine": this document already exported into this folder in this session, or the folder's bilgi.json names this weapon and this project file (projectKey, a fingerprint of the full path; an older bilgi.json without it asks): re-exporting your own skin does not ask
   if (!dirArg && (await api.fs.exists(base + 'skin_SOL.png') || await api.fs.exists(base + 'bilgi.json'))) { let prev = '', mine = d.exportDir === base; try { const j = JSON.parse(new TextDecoder().decode(await api.fs.read(base + 'bilgi.json'))); prev = String(j.name || j.id || ''); if (d.path && j.projectKey && j.projectKey === projKey(d.path) && j.id === d.meta.id) mine = true; } catch (e) { /* no or unreadable bilgi.json */ }
     if (!mine && !(await confirmBox('Klasörde önceki dışa aktarım var', prev ? `Bu klasörde "${prev}" için daha önce dışa aktarılmış dokular var. Üzerine yazılırsa eski dosyalar kaybolur. Devam edilsin mi? (Her skin için ayrı klasör seçmen önerilir.)` : 'Bu klasörde daha önce dışa aktarılmış dokular var. Üzerine yazılırsa eski dosyalar kaybolur. Devam edilsin mi? (Her skin için ayrı klasör seçmen önerilir.)', 'Üzerine yaz'))) return; }
-  /* progress: the 10 maps (5 per side) one by one, so a slow PC shows it is working */ let step = 0; const tick = () => toast(`Dışa aktarılıyor… ${++step} / 10`, 30000); tick(); step = 0;
+  /* progress: the 10 maps (5 per side; 14 with the top pages) one by one, so a slow PC shows it is working */ const tops = seamOn(d), steps = tops ? 14 : 10; let step = 0; const tick = () => toast(`Dışa aktarılıyor… ${++step} / ${steps}`, 30000); tick(); step = 0;
   // maps are always written at the template's full size; a Hafif mode (half size) document is scaled up layer by layer
   const k = d.meta.custom ? 1 : d.meta.W / d.W;
   // the maps are written with awaits in between: a dimmed layer in #modalRoot blocks input like a dialog meanwhile, so no edit lands between two maps of the same face
@@ -946,10 +945,13 @@ async function exportMaps(dirArg) {
     tick(); await api.fs.write(base + `skin_bulanik_${SN[s]}.png`, await canvasToPngBytes(bl)); release(bl); bl = null;
     for (const [kind, nm] of [['mtl', 'mtl'], ['hei', 'yukseklik'], ['emi', 'isima']]) { tick(); mc = full(materialMap(d, s, k, kind)); await api.fs.write(base + `${nm}_${SN[s]}.png`, await canvasToPngBytes(mc)); release(mc); mc = null; }
     releaseScratch(); }
+  /* 🧵 Dikiş: the folded faces' top pages, colour and material (the Blender script gives them to the UST_SOL / UST_SAG faces of the OBJ) */
+  if (tops) for (const [kind, nm] of [['col', 'skin_ust'], ['mtl', 'mtl_ust']]) { const mk = (s) => full(kind === 'col' ? flattenFace(d, s, '#5b606a', k) : materialMap(d, s, k, kind)); const a = mk('L'), b = mk('R');
+    try { for (const [s, own, oth] of [['L', a, b], ['R', b, a]]) { tick(); const t = topPage(d, s, own, oth); try { await api.fs.write(base + `${nm}_${SN[s]}.png`, await canvasToPngBytes(t)); } finally { release(t); } } } finally { release(a, b); } releaseScratch(); }
   // Blender script + the model as OBJ, so the folder works on its own
   const m = d.meta; let py = await api.app.text('blender/skin_uygula.py');
   py = py.replaceAll('__GUN_NAME__', m.name).replaceAll('__ID__', m.id.toUpperCase()).replace('__MODEL__', `weapon_${m.id}.obj`).replace('__U_Z__', `(${m.z[0]}, ${m.z[1]})`).replace('__V_Y__', `(${m.y[0]}, ${m.y[1]})`).replace('__ASPECT__', (m.H / m.W).toFixed(4));
-  await api.fs.writeText(base + 'blender_uygula.py', py); await api.fs.writeText(base + `weapon_${m.id}.obj`, foldedObj(await api.guns.model(m.id), m)); await api.fs.writeText(base + 'bilgi.json', JSON.stringify({ ...m, app: 'Iris', project: d.path ? d.path.split(/[\\/]/).pop() : '', projectKey: projKey(d.path), exported: new Date().toISOString() }, null, 2)); d.exportDir = base;
+  await api.fs.writeText(base + 'blender_uygula.py', py); await api.fs.writeText(base + `weapon_${m.id}.obj`, foldedObj(await api.guns.model(m.id), m, tops)); await api.fs.writeText(base + 'bilgi.json', JSON.stringify({ ...m, app: 'Iris', project: d.path ? d.path.split(/[\\/]/).pop() : '', projectKey: projKey(d.path), exported: new Date().toISOString() }, null, 2)); d.exportDir = base;
   } catch (e) { console.error(e); toast(`Dışa aktarılamadı: ${e.message}`, 6000); return; }
   finally { release(col, bl, mc); releaseScratch(); busy.remove(); }
   toast(tr('Dışa aktarıldı →') + ' ' + dir, 4000); /* the folder path stays as it is: translated apart from it (a path with - or \ split the sentence) */ if (!dirArg) api.shell.open(dir);
@@ -1017,11 +1019,11 @@ S.setWear = setWear; S.applyWear = applyWear;
 function syncSeamUi() { const d = S.doc, b = $('#seamBtn'); if (!b) return; b.hidden = !d || !!d.meta.custom; if (!d) return; b.classList.toggle('on', !!(d.seam && d.seam.on)); }
 function setSeam(v, d = S.doc) { if (!d) return; d.seam = { ...v }; syncSeamUi(); S.faceRev.L++; S.faceRev.R++; maps3d.rev = {}; S.schedule3d(); }
 async function seamDialog() { const d = S.doc; if (!d || d.meta.custom) return; const cur = d.seam || { on: true, w: 16 };
-  const v = await dialog({ title: 'Otomatik Dikiş', fields: [{ type: 'info', label: 'Silahın üstü ve altı, sol ve sağ yüzden katlanarak boyanır; iki yarı silahın orta çizgisinde buluşur. İki yüz orada farklıysa modelde dikiş çıkar. Açıkken 3D önizleme ve bütün dışa aktarmalar o çizgilerde iki yüzü birbirine yaklaştırır. Katmanlar değişmez.' },
+  const v = await dialog({ title: 'Dikiş', fields: [{ type: 'info', label: 'Silahın üstü ve altı, sol ve sağ yüzden katlanarak boyanır; iki yarı silahın orta çizgisinde buluşur. Açıkken bu yüzlerde iki yarı, kenardan ortaya doğru yumuşakça birbirine geçer: ortada sert bir dikiş çizgisi kalmaz. 3D önizleme, Roblox ve Blender dışa aktarımı aynısını yapar. Yan yüzler ve katmanlar değişmez.' },
     ...(d.seamLines && d.seamLines.length ? [] : [{ type: 'info', label: 'Bu şablonun modeli okunamadı; dikiş çizgileri bilinmiyor.' }]),
-    { key: 'on', label: 'Açık', type: 'check', value: cur.on !== false }, { key: 'w', label: 'Şerit genişliği (px)', type: 'range', min: 4, max: 120, value: cur.w || 16 }], ok: 'Uygula' });
-  if (!v) return; const old = { ...cur }, neu = { on: !!v.on, w: Math.max(4, +v.w || 16) }; if (old.on === neu.on && old.w === neu.w) return;
-  setSeam(neu, d); S.commit({ label: 'Otomatik dikiş', bytes: 0, undo() { setSeam(old, d); }, redo() { setSeam(neu, d); } }); toast(neu.on ? 'Otomatik dikiş açık: 3D ve dışa aktarmalarda iki yüz dikiş çizgisinde eşitlenir.' : 'Otomatik dikiş kapalı.', 3500); }
+    { key: 'on', label: 'Yumuşak geçiş açık', type: 'check', value: cur.on !== false }], ok: 'Uygula' });
+  if (!v) return; const old = { ...cur }, neu = { on: !!v.on, w: cur.w || 16 }; if (old.on === neu.on) return;
+  setSeam(neu, d); S.commit({ label: 'Dikiş', bytes: 0, undo() { setSeam(old, d); }, redo() { setSeam(neu, d); } }); toast(neu.on ? 'Dikiş: üst ve alt yüzlerde iki yarı yumuşakça birleşir.' : 'Dikiş: yumuşak geçiş kapalı.', 3500); }
 $('#seamBtn').onclick = () => seamDialog(); S.seamDialog = seamDialog;
 /* the skin's maps at all five wear levels, one subfolder each (the value in the middle of each CS range); the wear is put back afterwards */
 const WEAR_EXPORT = [[0.03, '1_Fabrikadan_Yeni'], [0.11, '2_Az_Kullanilmis'], [0.26, '3_Gorevde_Kullanilmis'], [0.41, '4_Epey_Asinmis'], [0.6, '5_Savas_Gormus']];
@@ -1315,7 +1317,7 @@ async function exportRoblox(dirArg, studsArg) { const d = S.doc; if (d.meta.cust
   /* the file names are fixed per weapon: an earlier export of this weapon in the same folder is replaced only after a yes */
   if (!dirArg && await api.fs.exists(base + '_roblox.obj') && !(await confirmBox('Klasörde önceki dışa aktarım var', `Bu klasörde ${d.meta.name} için daha önce Roblox'a aktarılmış dosyalar var. Üzerine yazılırsa eski dosyalar kaybolur. Devam edilsin mi?`, 'Üzerine yaz'))) return;
   toast('Roblox için hazırlanıyor…', 15000); await new Promise(r => setTimeout(r, 30)); let A = null, obj = null;
-  try { A = buildAtlas(d, size); obj = robloxObj(await api.guns.model(d.meta.id), d.meta, A.lay, studs); for (const [k, c] of [['ColorMap', A.col], ['MetalnessMap', A.met], ['RoughnessMap', A.rou], ['NormalMap', A.nor], ['EmissiveMap', A.emi]]) if (c) await api.fs.write(`${base}_${k}.png`, await canvasToPngBytes(c));
+  try { A = buildAtlas(d, size); obj = robloxObj(await api.guns.model(d.meta.id), d.meta, A.lay, studs); for (const [k, c] of [['ColorMap', A.col], ['MetalnessMap', A.met], ['RoughnessMap', A.rou], ['NormalMap', A.nor], ['EmissiveMask', A.emi]]) if (c) await api.fs.write(`${base}_${k}.png`, await canvasToPngBytes(c));
     await api.fs.writeText(base + '_roblox.obj', obj.text); { const tr0 = currentLang() === 'tr'; await api.fs.writeText(dir.replace(/[\\/]+$/, '') + (tr0 ? '\\ROBLOX_KURULUM.txt' : '\\ROBLOX_SETUP.txt'), (tr0 ? ROBLOX_README : ROBLOX_README_EN)(d.meta, obj.parts, studs, !!A.emi)); } }
   catch (e) { console.error(e); toast(`Dışa aktarılamadı: ${e.message}`, 6000); return; }
   finally { if (A) release(A.col, A.met, A.rou, A.nor, A.emi); releaseScratch(); }

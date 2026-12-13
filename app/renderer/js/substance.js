@@ -49,8 +49,9 @@ const safe = (s) => String(s || '').replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').
 
 // writes the whole folder; write(name, bytes) / writeText(name, text) are relative to it. Returns the manifest
 export async function exportSubstanceFolder(doc, { size = 2048, objText, script, names, write, writeText, progress = () => {} }) {
-  const m = doc.meta, id = m.id, lay = atlasLayout(doc, size, true);
-  const A = buildAtlas(doc, size, true);
+  const m = doc.meta, id = m.id, lay = atlasLayout(doc, size, true, false);
+  /* no top pages here: each layer is placed per face, so the folded faces keep reading the side pages */
+  const A = buildAtlas(doc, size, true, false);
   const mat = { name: names.material, color: `${id}_BaseColor.png`, metal: `${id}_Metallic.png`, rough: `${id}_Roughness.png`, normal: `${id}_Normal.png`, emissive: null };
   try { for (const [f, c] of [[mat.color, A.col], [mat.metal, A.met], [mat.rough, A.rou], [mat.normal, A.nor]]) await write(f, await canvasToPngBytes(c)); }
   finally { release(A.col, A.met, A.rou, A.nor, A.emi); }

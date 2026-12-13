@@ -128,6 +128,10 @@ function createWindow() {
   const TL = (process.argv.find(a => a.startsWith('--testlang=')) || '').slice(11);
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'), { query: SELFTEST ? { selftest: ST_MODE, ...(TL ? { testlang: TL } : {}) } : {} });
   win.once('ready-to-show', () => { if (SELFTEST) win.showInactive(); else { win.maximize(); win.show(); } });
+  /* npm run dev (--watch, source only): a saved change under renderer/ reloads the page (the open work is autosaved first and offered
+     back as a recovery); a change to main.js or preload.js still needs a restart */
+  if (!app.isPackaged && !SELFTEST && process.argv.includes('--watch')) { let t = null;
+    try { fs.watch(path.join(__dirname, 'renderer'), { recursive: true }, (_ev, f) => { if (!f || /(^|[\\/])(selftest|i18n[\\/]missing)/.test(f)) return; clearTimeout(t); t = setTimeout(() => send('devReload'), 250); }); } catch (e) { console.warn('watch', e.message); } }
   // a self test drives the page with synthetic events; a real click landing on its window closed a test dialog once, so real mouse input is ignored
   if (SELFTEST) win.setIgnoreMouseEvents(true);
   win.on('close', (e) => { if (win.__forceClose) return; e.preventDefault(); send('requestClose'); });

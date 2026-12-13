@@ -1,5 +1,5 @@
 // Check of the Roblox maps (--selftest=robloxtest): colours run on past the silhouette (no grey halo just outside the gun), lacquer
-// lowers the roughness, a glowing layer gives an EmissiveMap that the guide mentions.
+// lowers the roughness, a glowing layer gives a grey EmissiveMask that the guide hands to EmissiveMaskContent.
 //   [rbx] CASE <name> ok|FAIL ...     [rbx] RESULT {json}
 // The texts here are for developers (log), never shown in the interface.
 import { atlasLayout } from './roblox.js';
@@ -24,8 +24,8 @@ export async function run(S) {
       must(n > 5 && red / n > 0.9, `red just outside the edge in ${red}/${n} columns`); return `${red}/${n} columns`; });
     await kase('lacquer_glossy', async () => { const r = await pixels(OUT + '\\' + id + '_RoughnessMap.png'), x = Math.round(lay.w * 0.5); let y = topRow(x) + 20; const v = r.d[((lay.top.L + y) * r.w + x) * 4];
       must(v < 0.2 * 255 * 1.05 + 4 && v > 20, 'roughness ' + v); return 'roughness ' + (v / 255).toFixed(2); });
-    await kase('glow_map', async () => { must(await api.fs.exists(OUT + '\\' + id + '_EmissiveMap.png'), 'no EmissiveMap'); const e = await pixels(OUT + '\\' + id + '_EmissiveMap.png'), x = Math.round(lay.w * 0.425), y = lay.top.L + Math.round(lay.h * 0.5);
-      must(e.d[(y * e.w + x) * 4 + 1] > 200, 'glow ' + e.d[(y * e.w + x) * 4 + 1]);   /* the glow map keeps the layer's colour (cyan: green channel) */ const txt = new TextDecoder().decode(await api.fs.read(OUT + '\\ROBLOX_KURULUM.txt')); must(txt.includes('EmissiveMap'), 'guide'); return 'glow + guide'; });
+    await kase('glow_map', async () => { must(await api.fs.exists(OUT + '\\' + id + '_EmissiveMask.png'), 'no EmissiveMap'); const e = await pixels(OUT + '\\' + id + '_EmissiveMask.png'), x = Math.round(lay.w * 0.425), y = lay.top.L + Math.round(lay.h * 0.5);
+      { const q = (y * e.w + x) * 4; must(e.d[q] > 200 && e.d[q] === e.d[q + 1] && e.d[q + 1] === e.d[q + 2], 'glow mask ' + [e.d[q], e.d[q + 1], e.d[q + 2]]); }   /* a grey mask (Roblox reads its red channel), white where the cyan layer glows */ const txt = new TextDecoder().decode(await api.fs.read(OUT + '\\ROBLOX_KURULUM.txt')); must(txt.includes('EmissiveMaskContent'), 'guide'); return 'glow + guide'; });
     await kase('parts', async () => { must(rob && rob.parts >= 1 && rob.tris > 1000, JSON.stringify(rob)); return rob.parts + ' parts'; });
   } catch (e) { log('ERROR', e && (e.stack || e.message)); res.push(['run', String(e && e.message)]); }
   const bad = res.filter(r => r[1] !== 'ok'); log('RESULT', JSON.stringify({ cases: res.length, failed: bad.length, bad }));

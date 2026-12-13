@@ -27,6 +27,10 @@ YUKSEKLIK_SAG = "yukseklik_SAG.png"
 EMISYON_SOL = "isima_SOL.png"     # ışık saçan yerler (siyah = ışık yok, renk = o renkte parlar)
 EMISYON_SAG = "isima_SAG.png"
 EMISYON_GUCU = 3.0                # parlama gücü
+SKIN_UST_SOL = "skin_ust_SOL.png"   # silahın üst / alt yüzleri: iki yarı ortada yumuşakça birleşir (Iris'te 🧵 Dikiş açıksa gelir;
+SKIN_UST_SAG = "skin_ust_SAG.png"   # dosya yoksa üst / alt yüzler yan sayfaları okur)
+MTL_UST_SOL = "mtl_ust_SOL.png"
+MTL_UST_SAG = "mtl_ust_SAG.png"
 PURUZLULUK = 0.35                # 0 = ayna gibi parlak, 1 = tam mat
 METALIKLIK = 0.0                  # 0 = boya / plastik / seramik, 1 = çıplak metal
 VERNIK = 0.15                     # üstteki şeffaf vernik katı (0 = yok, 1 = cam gibi)
@@ -41,11 +45,12 @@ ONIZLEME_GENISLIK = 1920
 
 # Model ile doku arasındaki eşleme modelin kendi UV'lerinde (Iris yazar, Iris'in 3B önizlemesiyle aynı):
 # "SOL" malzemeli yüzler skin_SOL.png'yi, "SAG" malzemeli yüzler skin_SAG.png'yi okur; üst / alt yüzler ortadan
-# ikiye bölünüp yan sayfalar katlanmış gibi kaplanır. Aşağıdaki iki aralık yalnızca bilgi içindir.
+# ikiye bölünüp yan sayfalar katlanmış gibi kaplanır (UST_SOL / UST_SAG malzemeleri varsa üst sayfaları okurlar). Aşağıdaki iki aralık yalnızca bilgi içindir.
 U_Z = __U_Z__   # Z bu aralıkta -> doku x 0..1 (namlu ucu solda)
 V_Y = __V_Y__   # Y bu aralıkta -> doku y 0..1 (alttan üste)
 YAN_ORAN = __ASPECT__   # yan görünüş önizlemesinin yükseklik / genişlik oranı
 TARAFLAR = ("SOL", "SAG")   # OBJ'deki malzeme adları (usemtl)
+UST_TARAFLAR = ("UST_SOL", "UST_SAG")   # üst / alt yüzlerin malzemeleri (🧵 Dikiş açıkken dışa aktarılan modelde)
 YUKLEME_MALZEMELERI = []    # OBJ yüklenirken yaratılan malzemeler (bizimkilerle değişince silinir)
 
 
@@ -93,7 +98,7 @@ def taraf_adi(mat):
     if "." in ad and ad.rsplit(".", 1)[1].isdigit():
         ad = ad.rsplit(".", 1)[0]
     ad = ad.upper()
-    for t in TARAFLAR:
+    for t in UST_TARAFLAR + TARAFLAR:   # önce UST_*: "UST_SOL" de "_SOL" ile biter
         if ad == t or ad.endswith("_" + t):
             return t
     return None
@@ -141,7 +146,13 @@ def model():
 
 
 def materyal_kur(ad, taraf):
-    # taraf "SOL": sol sayfanın dokuları; "SAG": sağ sayfanınki (sağ dosya adı boşsa sol doku aynalanır: u -> 1 - u)
+    # taraf "SOL": sol sayfanın dokuları; "SAG": sağ sayfanınki (sağ dosya adı boşsa sol doku aynalanır: u -> 1 - u);
+    # "UST_SOL" / "UST_SAG": üst / alt yüzler, renk ve malzeme üst sayfalardan (dosyaları varsa), kabartma ve ışık yan sayfadan
+    ust = taraf.startswith("UST_")
+    taraf = taraf[-3:]
+    var = lambda a: bool(a) and os.path.exists(yol(a))
+    skin_sol, skin_sag = (SKIN_UST_SOL if ust and var(SKIN_UST_SOL) else SKIN_SOL), (SKIN_UST_SAG if ust and var(SKIN_UST_SAG) else SKIN_SAG)
+    mtl_sol, mtl_sag = (MTL_UST_SOL if ust and var(MTL_UST_SOL) else MTL_SOL), (MTL_UST_SAG if ust and var(MTL_UST_SAG) else MTL_SAG)
     mat = bpy.data.materials.get(ad) or bpy.data.materials.new(ad)
     if bpy.app.version < (5, 0, 0):
         mat.use_nodes = True   # Blender 5'te her zaman açık (ayarlamak uyarı verir)
@@ -178,7 +189,7 @@ def materyal_kur(ad, taraf):
     bsdf = node("ShaderNodeBsdfPrincipled", 200, 200)
     outn = node("ShaderNodeOutputMaterial", 550, 200)
     L.new(bsdf.outputs[0], outn.inputs[0])
-    L.new(doku(SKIN_SOL, SKIN_SAG, -500, 500), bsdf.inputs["Base Color"])
+    L.new(doku(skin_sol, skin_sag, -500, 500), bsdf.inputs["Base Color"])
     bsdf.inputs["Roughness"].default_value = PURUZLULUK
     bsdf.inputs["Metallic"].default_value = METALIKLIK
     if "Coat Weight" in bsdf.inputs:
@@ -187,7 +198,7 @@ def materyal_kur(ad, taraf):
 
     if MTL_SOL:
         rgb = node("ShaderNodeSeparateColor", -150, -150)
-        L.new(doku(MTL_SOL, MTL_SAG, -500, -150, False), rgb.inputs[0])
+        L.new(doku(mtl_sol, mtl_sag, -500, -150, False), rgb.inputs[0])
         L.new(rgb.outputs[0], bsdf.inputs["Metallic"])
         L.new(rgb.outputs[1], bsdf.inputs["Roughness"])
         if "Coat Weight" in bsdf.inputs:
@@ -205,8 +216,9 @@ def materyal_kur(ad, taraf):
 
 
 def materyal(ob):
-    # her malzeme yuvası adına göre (SOL / SAG) kendi tarafının malzemesini alır
-    mats = {t: materyal_kur(MATERYAL_ADI + "_" + t, t) for t in TARAFLAR}
+    # her malzeme yuvası adına göre (SOL / SAG, varsa UST_SOL / UST_SAG) kendi tarafının malzemesini alır
+    var = set(taraf_adi(m) for m in ob.data.materials)
+    mats = {t: materyal_kur(MATERYAL_ADI + "_" + t, t) for t in TARAFLAR + tuple(u for u in UST_TARAFLAR if u in var)}
     for i, m in enumerate(list(ob.data.materials)):
         t = taraf_adi(m)
         if t:

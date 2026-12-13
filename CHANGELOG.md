@@ -15,7 +15,8 @@ Kaynak: README ve git geçmişi (`main` ve ayrıntılı geçmiş için `yerel-ge
 - **3D'de 💡 Işık:** ışığın yönü, yüksekliği, gücü ve rengi; yansımaların gücü ve açısı; pozlama; hazır ışıklar (Stüdyo, Karanlık, Sıcak). Ayarlar saklanır.
 - **3D arka planına kendi resmin:** PNG / JPG seçilir, panele kırpılarak oturur; render ve video "Önizlemedeki gibi" seçilince resimle çıkar.
 - **Fırçaya malzeme:** fırçanın Malzeme seçeneğinde Krom, Altın, Neon… seçilince darbe o malzemenin katmanına gider (yoksa açılır). Aynı fırçayla parlak krom ya da ışıyan boya.
-- **🧵 Otomatik dikiş:** sol ve sağ yüzün silahın üst / alt orta çizgisinde buluştuğu yerde iki yüz 3D'de ve bütün dışa aktarmalarda kendiliğinden eşitlenir (katmanlara dokunmaz). Belge çubuğundaki 🧵 Dikiş düğmesinden kapatılır ya da şerit genişliği değiştirilir.
+- **🧵 Dikiş (yumuşak geçiş):** silahın üst ve alt yüzleri sol ve sağ yüzden katlanarak boyanır; iki yarı artık ortada sert bir çizgiyle buluşmaz, kenardan ortaya doğru yumuşakça birbirine geçer. 3D önizleme bunu modelin geometrisinden hesaplar; Roblox atlası ve Blender dışa aktarımı üst yüzler için ayrı üst sayfalar taşır (skin_ust_* / mtl_ust_*, UST_SOL / UST_SAG malzemeleri). Yan yüzler ve katmanlar değişmez. Belge çubuğundaki 🧵 Dikiş düğmesinden kapatılır.
+- **Roblox ışıma:** ışıma artık gri bir EmissiveMask (Roblox'un EmissiveMaskContent alanı için); rengi ColorMap'ten gelir, kurulum notu EmissiveStrength / EmissiveTint ayarını anlatır.
 - **Kaydedilmemiş iş:** Yeni / Aç / kapatırken Kaydet · Kaydetme · İptal. "Kaydetme" denirse işin bir kopyası saklanır ve açılış ekranında "Kurtarılabilir çalışmalar" altında görünür (son 5).
 
 ### Değişen

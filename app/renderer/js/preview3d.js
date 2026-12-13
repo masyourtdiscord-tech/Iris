@@ -45,6 +45,8 @@ export class Preview3D {
     if (this.envRT) q(() => this.envRT.dispose()); if (this.bgTex) q(() => this.bgTex.dispose()); if (this.renderer) { q(() => this.renderer.dispose()); q(() => this.renderer.forceContextLoss()); } }
   /* 'Oyundaki gibi': materials as the Roblox export makes them (the caller also builds the maps at the export's size) */
   setGame(on) { this.game = !!on; if (this.U && this.U.kGame) this.U.kGame.value = this.game ? 1 : 0; this.need = true; }
+  /* 🧵 Dikiş: folded faces blend the two pages across their width (doc.js topPage does the same for the exports) */
+  setSeam(on) { on = !!on; if (this.seam === on) return; this.seam = on; if (this.U && this.U.kSeam) this.U.kSeam.value = on ? 1 : 0; this.need = true; }
   setEnv(kind) {
     const k = { studio: [1.0, 1.6, '#ffffff', '#16171b'], dark: [0.35, 2.2, '#ffffff', '#08090b'], warm: [0.8, 1.8, '#ffd9a8', '#1d1712'] }[kind] || [1, 1.6, '#fff', '#16171b'];
     this.setLight({ ...(this.light || {}), env: k[0], key: k[1], keyCol: k[2] }); if (!this.bgTex) this.setBackground(k[3], null); else this.bgColor = k[3];
@@ -81,14 +83,14 @@ export class Preview3D {
     const blank = (c) => { const t = new THREE.DataTexture(new Uint8Array(c), 1, 1); t.needsUpdate = true; return t; };
     const U = { cL: { value: blank([128, 128, 128, 255]) }, cR: { value: blank([128, 128, 128, 255]) }, mL: { value: blank([0, 140, 51, 255]) }, mR: { value: blank([0, 140, 51, 255]) },
       hL: { value: blank([128, 128, 128, 255]) }, hR: { value: blank([128, 128, 128, 255]) }, eL: { value: blank([0, 0, 0, 255]) }, eR: { value: blank([0, 0, 0, 255]) },
-      win: { value: new THREE.Vector4(meta.z[0], meta.z[1], meta.y[0], meta.y[1]) }, bumpK: { value: 2.2 }, emitK: { value: 3.0 }, kcx: { value: this.cx || 0 }, kFold: { value: 1 }, kGame: { value: this.game ? 1 : 0 } };  // kFold 0: the old stretched top (tests compare with it)
+      win: { value: new THREE.Vector4(meta.z[0], meta.z[1], meta.y[0], meta.y[1]) }, bumpK: { value: 2.2 }, emitK: { value: 3.0 }, kcx: { value: this.cx || 0 }, kFold: { value: 1 }, kGame: { value: this.game ? 1 : 0 }, kSeam: { value: this.seam ? 1 : 0 } };  // kFold 0: the old stretched top (tests compare with it)
     this.U = U;
     const m = new THREE.MeshPhysicalMaterial({ metalness: 1, roughness: 1, clearcoat: 1, clearcoatRoughness: 0.08 });
     m.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, U);
       sh.vertexShader = 'attribute float aXs; attribute vec2 aRb; varying vec3 vObjPos; varying vec3 vObjN; varying float vAX; varying vec2 vRb;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvObjPos = position; vObjN = normal; vAX = aXs; vRb = aRb;');
       sh.fragmentShader = `varying vec3 vObjPos; varying vec3 vObjN; varying float vAX; varying vec2 vRb;
-uniform sampler2D cL, cR, mL, mR, hL, hR, eL, eR; uniform vec4 win; uniform float bumpK, emitK, kcx, kFold, kGame;
+uniform sampler2D cL, cR, mL, mR, hL, hR, eL, eR; uniform vec4 win; uniform float bumpK, emitK, kcx, kFold, kGame, kSeam;
 float kRefl(float t, vec2 r) { float h = r.y - r.x; if (h <= 0.0 || (t >= r.x && t <= r.y)) return t; float q = mod(t - r.x, 2.0 * h); return r.x + (q <= h ? q : 2.0 * h - q); }
 vec2 kUV(vec3 p) { return vec2((win.x - p.z) / (win.x - win.y), (win.w - p.y) / (win.w - win.z)); }
 float kH(vec2 uvl, float f) { return mix(texture2D(hR, vec2(1.0 - uvl.x, uvl.y)).r, texture2D(hL, uvl).r, f); }
@@ -100,7 +102,9 @@ float kTop = 1.0 - smoothstep(0.22, 0.55, abs(kn.x));
    would leave the part's band (vRb) is folded back at its edge */
 float kUp = kFold * step(0.05, abs(kn.y));
 if (kFold > 0.5) { float ky = vObjPos.y - sign(kn.y) * kTop * max(0.0, vAX - abs(vObjPos.x - kcx)); uvL.y = (win.w - kRefl(ky, vRb)) / (win.w - win.z); } vec2 uvR = vec2(1.0 - uvL.x, uvL.y);
-float kf = mix(smoothstep(-0.04, 0.04, kn.x), smoothstep(-0.01, 0.01, vObjPos.x - kcx), kTop * kUp); float kBias = kTop * mix(4.5, 1.2, kUp);
+/* 🧵 kSeam: the two halves of a folded face blend across its whole width (0.5 at the centre line, the own page at its outer edge) like the exports' top pages, instead of meeting at a hard step */
+float kHalf = mix(smoothstep(-0.01, 0.01, vObjPos.x - kcx), clamp(0.5 + 0.5 * (vObjPos.x - kcx) / max(vAX, 1e-3), 0.0, 1.0), kSeam);
+float kf = mix(smoothstep(-0.04, 0.04, kn.x), kHalf, kTop * kUp); float kBias = kTop * mix(4.5, 1.2, kUp);
 vec4 kCol = mix(texture2D(cR, uvR, kBias), texture2D(cL, uvL, kBias), kf);
 vec4 kMtl = mix(texture2D(mR, uvR), texture2D(mL, uvL), kf);
 vec4 kEmi = mix(texture2D(eR, uvR), texture2D(eL, uvL), kf);

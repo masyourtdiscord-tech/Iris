@@ -1105,5 +1105,11 @@
  "Önizlemedeki gibi": "Как в просмотре",
  "💡 Işık": "💡 Свет",
  "🖼 Arka plan resmi…": "🖼 Фоновое изображение…",
- "🧵 Dikiş": "🧵 Шов"
+ "🧵 Dikiş": "🧵 Шов",
+ "Dikiş: silahın üst ve alt yüzlerinde sol ve sağ yarıyı yumuşakça birleştirir (yan yüzlere ve katmanlara dokunmaz)": "Шов: мягко соединяет левую и правую половины на верхних и нижних гранях оружия (боковые грани и слои не меняются)",
+ "Dikiş: yumuşak geçiş kapalı.": "Шов: мягкий переход выключен.",
+ "Dikiş: üst ve alt yüzlerde iki yarı yumuşakça birleşir.": "Шов: две половины мягко соединяются на верхних и нижних гранях.",
+ "Dışa aktarılıyor… {0} / {1}": "Экспорт… {0} / {1}",
+ "Silahın üstü ve altı, sol ve sağ yüzden katlanarak boyanır; iki yarı silahın orta çizgisinde buluşur. Açıkken bu yüzlerde iki yarı, kenardan ortaya doğru yumuşakça birbirine geçer: ortada sert bir dikiş çizgisi kalmaz. 3D önizleme, Roblox ve Blender dışa aktarımı aynısını yapar. Yan yüzler ve katmanlar değişmez.": "Верх и низ оружия окрашиваются загибом левой и правой сторон; две половины сходятся на центральной линии. Когда включено, на этих гранях половины мягко переходят друг в друга от края к середине, и жёсткой линии шва не остаётся. 3D-просмотр, экспорт в Roblox и Blender делают то же самое. Боковые грани и слои не меняются.",
+ "Yumuşak geçiş açık": "Мягкий переход включён"
 }

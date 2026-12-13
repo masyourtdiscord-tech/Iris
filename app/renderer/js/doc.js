@@ -102,7 +102,7 @@ export class Doc {
       t.mask = t.id;
       this.tpl[s] = t;
     }
-    /* where the two pages meet on the model (fold.js foldSeams), for the automatic seam; read once from the model when the template opens */
+    /* where the two pages meet on the model (fold.js foldSeams), for the top pages (🧵 Dikiş); read once from the model when the template opens */
     try { if (typeof window !== 'undefined' && window.api && window.api.guns && window.api.guns.model) this.seamLines = foldSeams(await window.api.guns.model(this.meta.id), this.meta); } catch (e) { console.warn('seam lines', e); this.seamLines = null; }
   }
   // a plain image document (no weapon): empty template layers, the whole canvas counts as "the gun"
@@ -343,32 +343,37 @@ function composeFaceInner(g, face, W, H, xf, live, tw, th) {
 // out (optional): the canvas to draw into instead of a new one; it is given the size w x h, cleared and set back to the default state
 function freshOut(c, w, h) { if (c.width !== w || c.height !== h) { c.width = w; c.height = h; } const g = c.getContext('2d');
   if (g.reset) g.reset(); else { g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'; g.shadowColor = 'transparent'; g.shadowBlur = 0; g.filter = 'none'; g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'low'; g.clearRect(0, 0, w, h); } return c; }
-/* ---------- automatic seam (Otomatik dikiş) ----------
-   The two pages meet on the model along seam lines (fold.js foldSeams): the centre line of the folded top / bottom faces and the
-   line where faces that look along the barrel change pages. Where the pages differ there, a hard line shows on the gun (3D, Roblox,
-   Blender). With doc.seam.on every output map is blended towards the other page (mirrored) in a band around those lines, so on the
-   line both pages carry the same colour, material and height. The layers stay as they are; the band is doc.seam.w template px (16 by default: the folded faces' centre line lies on a row the side view uses too, so a wide band would show there when the two faces differ). */
-export const seamOn = (doc) => !!doc && !doc.meta.custom && !!doc.seam && doc.seam.on !== false && !!doc.seamLines && doc.seamLines.length > 0 && !doc.mirrorLink;
-const SEAMW = new WeakMap();
-function seamWeight(doc, w, h) { const bw = Math.max(1.5, (doc.seam.w || 16) * w / doc.meta.W), key = `${w}x${h}:${bw.toFixed(2)}:${doc.seamLines.length}`; const e = SEAMW.get(doc); if (e && e.key === key) return e.c;
-  const t = canvas(w, h, 'tmp'), tg = t.getContext('2d'); tg.strokeStyle = '#fff'; tg.lineCap = 'round'; tg.lineWidth = Math.max(1, bw * 0.6); tg.beginPath();
-  for (const [u0, v0, u1, v1] of doc.seamLines) { tg.moveTo(u0 * w, v0 * h); tg.lineTo(u1 * w, v1 * h); } tg.stroke();
-  /* 1 on the line, fading to 0 at the band's edge (blurred, then doubled); kept for this document and size */
-  const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d'); g.filter = `blur(${Math.max(0.5, bw * 0.2)}px)`; g.drawImage(t, 0, 0); g.filter = 'none'; g.globalCompositeOperation = 'lighter'; g.drawImage(c, 0, 0); release(t);
-  SEAMW.set(doc, { key, c }); return c; }
+/* ---------- top pages (🧵 Dikiş: soft join on the folded faces) ----------
+   The model's top and bottom faces have no texture of their own: they read the side pages folded over the edge (fold.js), the +x half
+   from L, the -x half from R, so the two halves met on the centre line with a hard step wherever the faces differ. A "top page" is the
+   page the folded faces read instead: the side page blended towards the other side page (mirrored) by the fold depth, 0 at the
+   silhouette's edge (the face's outer edge keeps its own side) up to one half at the centre line (both halves agree there).
+   The side faces keep the plain side pages, so the side view never changes. The 3D preview does the same blend exactly in its
+   shader (kSeam); the Roblox atlas and the Blender export carry the top pages as their own maps. */
+export const seamOn = (doc) => !!doc && !doc.meta.custom && !!doc.seam && doc.seam.on !== false && !!doc.seamLines && doc.seamLines.length > 0;
+const TOPW = new WeakMap();
+/* chamfer distance (3-4 weights / 3) to the pixels where seed is 1 */
+function chamfer(seed, w, h) { const D = new Float32Array(w * h); for (let i = 0; i < D.length; i++) D[i] = seed[i] ? 0 : 1e9;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x; let d = D[i]; if (x > 0 && D[i - 1] + 3 < d) d = D[i - 1] + 3; if (y > 0) { if (D[i - w] + 3 < d) d = D[i - w] + 3; if (x > 0 && D[i - w - 1] + 4 < d) d = D[i - w - 1] + 4; if (x < w - 1 && D[i - w + 1] + 4 < d) d = D[i - w + 1] + 4; } D[i] = d; }
+  for (let y = h - 1; y >= 0; y--) for (let x = w - 1; x >= 0; x--) { const i = y * w + x; let d = D[i]; if (x < w - 1 && D[i + 1] + 3 < d) d = D[i + 1] + 3; if (y < h - 1) { if (D[i + w] + 3 < d) d = D[i + w] + 3; if (x < w - 1 && D[i + w + 1] + 4 < d) d = D[i + w + 1] + 4; if (x > 0 && D[i + w - 1] + 4 < d) d = D[i + w - 1] + 4; } D[i] = d; }
+  return D; }
+/* the weight of the other page on page L at w x h, as the alpha of a canvas: 0.5 * dEdge / (dEdge + dSeam) (page R: mirrored) */
+export function topWeight(doc, w, h) { const key = `${w}x${h}:${doc.seamLines.length}`, e = TOPW.get(doc); if (e && e.key === key) return e.c;
+  const t = canvas(w, h, 'tmp'), tg = t.getContext('2d', { willReadFrequently: true }); tg.drawImage(doc.tpl.L.mask, 0, 0, w, h); const md = tg.getImageData(0, 0, w, h).data;
+  tg.clearRect(0, 0, w, h); tg.strokeStyle = '#fff'; tg.lineWidth = 1.5; tg.lineCap = 'round'; tg.beginPath(); for (const [u0, v0, u1, v1] of doc.seamLines) { tg.moveTo(u0 * w, v0 * h); tg.lineTo(u1 * w, v1 * h); } tg.stroke();
+  const sd = tg.getImageData(0, 0, w, h).data; release(t); const out = new Uint8Array(w * h), lines = new Uint8Array(w * h); for (let i = 0; i < out.length; i++) { out[i] = md[i * 4 + 3] < 128 ? 1 : 0; lines[i] = sd[i * 4 + 3] > 64 ? 1 : 0; }
+  const dE = chamfer(out, w, h), dS = chamfer(lines, w, h), c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d'), id = g.createImageData(w, h), a = id.data;
+  for (let i = 0; i < out.length; i++) { const de = dE[i], ds = dS[i]; a[i * 4 + 3] = out[i] ? 0 : Math.round(255 * 0.5 * de / Math.max(1, de + ds)); }
+  g.putImageData(id, 0, 0); TOPW.set(doc, { key, c }); return c; }
 const drawMirrored = (g, src, w) => { g.save(); g.translate(w, 0); g.scale(-1, 1); g.drawImage(src, 0, 0); g.restore(); };
-/* this page's map (dst, side s) moves halfway towards the other page's map (other, same size) inside the band: both pages then agree on the line */
-function blendSeam(doc, s, dst, other) { const w = dst.width, h = dst.height, wt = seamWeight(doc, w, h), m = canvas(w, h, 'tmp'), mg = m.getContext('2d');
-  drawMirrored(mg, other, w); mg.globalCompositeOperation = 'destination-in'; if (s === 'L') mg.drawImage(wt, 0, 0); else drawMirrored(mg, wt, w);
-  const g = dst.getContext('2d'); g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-over'; g.globalAlpha = 0.5; g.filter = 'none'; g.drawImage(m, 0, 0); g.restore(); release(m); }
-/* both pages' maps at once (the 3D preview builds both anyway): a, b = the L and R maps of one kind, same size, blended in place */
-export function seamPair(doc, a, b) { if (!seamOn(doc) || a.width !== b.width || a.height !== b.height) return; const a0 = canvas(a.width, a.height, 'tmp'); a0.getContext('2d').drawImage(a, 0, 0); blendSeam(doc, 'L', a, b); blendSeam(doc, 'R', b, a0); release(a0); }
-// seam false: the page alone (the 3D preview's live stroke and seamPair callers); otherwise the other page is composed too and blended in (seamOn)
-export function flattenFace(doc, s, under = '#5b606a', k = 1, live = null, out = null, seam = true) {
+/* the top page of side s from that side's map (own) and the other side's map of the same kind and size: a new canvas */
+export function topPage(doc, s, own, other) { const w = own.width, h = own.height, c = canvas(w, h, 'export'), g = c.getContext('2d'); g.drawImage(own, 0, 0); if (!seamOn(doc)) return c;
+  const wt = topWeight(doc, w, h), m = canvas(w, h, 'tmp'), mg = m.getContext('2d'); drawMirrored(mg, other, w); mg.globalCompositeOperation = 'destination-in'; if (s === 'L') mg.drawImage(wt, 0, 0); else drawMirrored(mg, wt, w);
+  g.drawImage(m, 0, 0); release(m); return c; }
+export function flattenFace(doc, s, under = '#5b606a', k = 1, live = null, out = null) {
   const w = Math.max(1, Math.round(doc.W * k)), h = Math.max(1, Math.round(doc.H * k)), c = out ? freshOut(out, w, h) : canvas(w, h, 'export'), g = c.getContext('2d'); g.fillStyle = under; g.fillRect(0, 0, w, h);
   composeFace(g, doc.faces[s], doc.W, doc.H, k === 1 ? null : [k, 0, 0, k > 1 && !live], live, w, h);
   if (k > 1) releaseScratchOfSize(w, h);
-  if (seam && seamOn(doc)) { const o = flattenFace(doc, s === 'L' ? 'R' : 'L', under, k, null, null, false); blendSeam(doc, s, c, o); release(o); }
   return c;
 }
 // transparent composite of one face; k > 1 composes layer by layer at the enlarged size (hafif image export) and frees its scratch canvases like flattenFace
@@ -382,9 +387,8 @@ export function flattenFaceAlpha(doc, s, k = 1) {
 // materialMap builds one of them (kind 'mtl', 'hei' or 'emi'), into out when given, so an export holds one map at a time
 const MAP_BASE = { mtl: 'rgb(0,140,51)', hei: 'rgb(128,128,128)', emi: '#000' };
 export function materialMaps(doc, s, k = 1) { return { mtl: materialMap(doc, s, k, 'mtl'), hei: materialMap(doc, s, k, 'hei'), emi: materialMap(doc, s, k, 'emi') }; }
-export function materialMap(doc, s, k, kind, out = null, seam = true) {
+export function materialMap(doc, s, k, kind, out = null) {
   if (!MAP_BASE[kind]) throw new Error('materialMap: ' + kind);
-  if (seam && seamOn(doc)) { const c = materialMap(doc, s, k, kind, out, false), o = materialMap(doc, s === 'L' ? 'R' : 'L', k, kind, null, false); blendSeam(doc, s, c, o); release(o); return c; }
   const W = Math.max(1, Math.round(doc.W * k)), H = Math.max(1, Math.round(doc.H * k)), face = doc.faces[s];
   const map = out ? freshOut(out, W, H) : canvas(W, H, 'export'), mg = map.getContext('2d'); mg.fillStyle = MAP_BASE[kind]; mg.fillRect(0, 0, W, H);
   const t = canvas(W, H, 'tmp'), tg = t.getContext('2d'); if (k > 1) tg.imageSmoothingQuality = 'high';

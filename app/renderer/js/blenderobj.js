@@ -9,12 +9,13 @@ import { foldDv, foldWeight, foldData } from './fold.js';
 
 // Blender's OBJ import makes a material for every usemtl name without an .mtl file; blender_uygula.py replaces both by name.
 // buf: the model binary (nv, ni, pad, positions Float32, normals Int8, indices Uint32); meta: the gun's meta.json
-export function foldedObj(buf, meta) {
+// tops (🧵 Dikiş): the halves of the folded faces get the materials UST_SOL / UST_SAG (skin_ust_SOL.png ...), same UVs
+export function foldedObj(buf, meta, tops = false) {
   const dv = new DataView(buf), nv = dv.getUint32(0, true), ni = dv.getUint32(4, true); let o = 12;
   const P = new Float32Array(buf, o, nv * 3); o += nv * 12; const N = new Int8Array(buf, o, nv * 3); o += nv * 3; o += (4 - (nv * 3) % 4) % 4; const I = new Uint32Array(buf.slice(o, o + ni * 4));
   let xmin = Infinity, xmax = -Infinity; for (let i = 0; i < nv; i++) { const x = P[i * 3]; if (x < xmin) xmin = x; if (x > xmax) xmax = x; }
   const [z0, z1] = meta.z, [y0, y1] = meta.y, hy = y1 - y0, bcx = (xmin + xmax) / 2, { XS, RB } = foldData(P, I, bcx);
-  const vLines = [], nLines = [], tLines = [], faces = { L: [], R: [] }, tIndex = new Map(), cuts = new Map();
+  const vLines = [], nLines = [], tLines = [], faces = { L: [], R: [], LT: [], RT: [] }, tIndex = new Map(), cuts = new Map();
   // the original vertices and normals, exactly as the plain export wrote them (v index == vn index throughout)
   for (let i = 0; i < nv; i++) vLines.push(`v ${P[i * 3].toFixed(5)} ${P[i * 3 + 1].toFixed(5)} ${P[i * 3 + 2].toFixed(5)}`);
   for (let i = 0; i < nv; i++) nLines.push(`vn ${(N[i * 3] / 127).toFixed(4)} ${(N[i * 3 + 1] / 127).toFixed(4)} ${(N[i * 3 + 2] / 127).toFixed(4)}`);
@@ -31,7 +32,7 @@ export function foldedObj(buf, meta) {
   // the part of a triangle on one side of the plane x = bcx (s = 1: x >= bcx)
   const clip = (V, s) => { const out = []; for (let i = 0; i < V.length; i++) { const p = V[i], q = V[(i + 1) % V.length], dp = (p.x - bcx) * s, dq = (q.x - bcx) * s;
     if (dp >= 0) out.push(p); if ((dp >= 0) !== (dq >= 0)) out.push(cut(p, q)); } return out; };
-  const vt = (q, side) => { let u = (z0 - q.z) / (z0 - z1); if (side === 'R') u = 1 - u; const v = (y1 - q.y) / hy + foldDv(q.ax, q.x, bcx, q.ny, q.k, hy, q.y, q.ra, q.rb);
+  const vt = (q, side) => { let u = (z0 - q.z) / (z0 - z1); if (side[0] === 'R') u = 1 - u; const v = (y1 - q.y) / hy + foldDv(q.ax, q.x, bcx, q.ny, q.k, hy, q.y, q.ra, q.rb);
     const key = `vt ${Math.min(1, Math.max(0, u)).toFixed(6)} ${(1 - Math.min(1, Math.max(0, v))).toFixed(6)}`; let i = tIndex.get(key);
     if (i === undefined) { i = tLines.length + 1; tIndex.set(key, i); tLines.push(key); } return i; };
   const corner = (q, side) => `${q.id + 1}/${vt(q, side)}/${q.id + 1}`;
@@ -39,9 +40,9 @@ export function foldedObj(buf, meta) {
   for (let t = 0; t < ni; t += 3) {
     const V = [rec(I[t]), rec(I[t + 1]), rec(I[t + 2])];
     const kAvg = (V[0].k + V[1].k + V[2].k) / 3, nyAvg = (V[0].ny + V[1].ny + V[2].ny) / 3;
-    if (kAvg >= 0.5 && Math.abs(nyAvg) >= 0.05) { for (const [s, side] of [[1, 'L'], [-1, 'R']]) { const poly = clip(V, s); for (let i = 1; i + 1 < poly.length; i++) tri(poly[0], poly[i], poly[i + 1], side); } }
+    if (kAvg >= 0.5 && Math.abs(nyAvg) >= 0.05) { for (const [s, side] of [[1, tops ? 'LT' : 'L'], [-1, tops ? 'RT' : 'R']]) { const poly = clip(V, s); for (let i = 1; i + 1 < poly.length; i++) tri(poly[0], poly[i], poly[i + 1], side); } }
     else tri(V[0], V[1], V[2], V[0].nx + V[1].nx + V[2].nx >= 0 ? 'L' : 'R');
   }
   const head = ['# Iris export (Valve CS2 weapon geometry)', `# ${meta.name}: UVs in page space, usemtl SOL = skin_SOL.png (page L), usemtl SAG = skin_SAG.png (page R); top / bottom faces folded`];
-  return head.concat(vLines, nLines, tLines, ['usemtl SOL'], faces.L, ['usemtl SAG'], faces.R).join('\n') + '\n';
+  return head.concat(vLines, nLines, tLines, ['usemtl SOL'], faces.L, ['usemtl SAG'], faces.R, ...(faces.LT.length ? ['usemtl UST_SOL', ...faces.LT, 'usemtl UST_SAG', ...faces.RT] : [])).join('\n') + '\n';
 }
