@@ -36,19 +36,33 @@ export class Preview3D {
   _tick() { this._raf = 0; if (!this.visible || this.recording || this.lost || this.disposed) return; const moved = this.controls.update(); if (this._need) { this._need = false; this.renderer.render(this.scene, this.camera); } if (moved) this._kick(); }
   _makeEnv() { const pm = new THREE.PMREMGenerator(this.renderer), room = new RoomEnvironment();
     try { const rt = pm.fromScene(room, 0.04); if (this.envRT) this.envRT.dispose(); this.envRT = rt; this.envTex = rt.texture; this.scene.environment = this.envTex; } finally { room.dispose(); pm.dispose(); } }
-  resize() { if (this._hold || this.disposed) return; const r = this.wrap.getBoundingClientRect(); if (r.width < 2) return; const pr = Math.min(PERF.dpr3d, window.devicePixelRatio || 1); if (this.renderer.getPixelRatio() !== pr) this.renderer.setPixelRatio(pr); this.renderer.setSize(r.width, r.height, false); this.camera.aspect = r.width / r.height; this.camera.updateProjectionMatrix(); this.need = true; }
+  resize() { if (this._hold || this.disposed) return; const r = this.wrap.getBoundingClientRect(); if (r.width < 2) return; const pr = Math.min(PERF.dpr3d, window.devicePixelRatio || 1); if (this.renderer.getPixelRatio() !== pr) this.renderer.setPixelRatio(pr); this.renderer.setSize(r.width, r.height, false); this.camera.aspect = r.width / r.height; this.camera.updateProjectionMatrix(); this._fitBg(); this.need = true; }
   // frees everything (GPU maps, geometry, environment, context) and takes the canvas out of the page
   dispose() { this.disposed = true; this.visible = false; if (this._raf) { cancelAnimationFrame(this._raf); this._raf = 0; } const q = (f) => { try { f(); } catch (e) { console.warn('Preview3D dispose', e); } };
     if (this.renderer) q(() => this.renderer.domElement.remove()); if (this.ro) q(() => this.ro.disconnect()); if (this.controls) q(() => this.controls.dispose());
     if (this.mesh) q(() => { this.scene.remove(this.mesh); this.mesh.geometry.dispose(); }); if (this.mat) q(() => this.mat.dispose());
     for (const t of Object.values(this.tex)) q(() => t.dispose()); this.tex = {}; if (this.U) for (const u of Object.values(this.U)) if (u.value && u.value.isTexture) q(() => u.value.dispose());
-    if (this.envRT) q(() => this.envRT.dispose()); if (this.renderer) { q(() => this.renderer.dispose()); q(() => this.renderer.forceContextLoss()); } }
+    if (this.envRT) q(() => this.envRT.dispose()); if (this.bgTex) q(() => this.bgTex.dispose()); if (this.renderer) { q(() => this.renderer.dispose()); q(() => this.renderer.forceContextLoss()); } }
   /* 'Oyundaki gibi': materials as the Roblox export makes them (the caller also builds the maps at the export's size) */
   setGame(on) { this.game = !!on; if (this.U && this.U.kGame) this.U.kGame.value = this.game ? 1 : 0; this.need = true; }
   setEnv(kind) {
     const k = { studio: [1.0, 1.6, '#ffffff', '#16171b'], dark: [0.35, 2.2, '#ffffff', '#08090b'], warm: [0.8, 1.8, '#ffd9a8', '#1d1712'] }[kind] || [1, 1.6, '#fff', '#16171b'];
-    this.scene.environmentIntensity = k[0]; this.key.intensity = k[1]; this.key.color.set(k[2]); this.scene.background = new THREE.Color(k[3]); this.need = true;
+    this.setLight({ ...(this.light || {}), env: k[0], key: k[1], keyCol: k[2] }); if (!this.bgTex) this.setBackground(k[3], null); else this.bgColor = k[3];
   }
+  /* the user's light (💡 Işık): key light direction around the gun (azimuth and elevation in degrees), strength and colour,
+     the reflections' strength and turn, exposure */
+  setLight(L) { this.light = { ...L }; const c = this.box ? this.box.getCenter(new THREE.Vector3()) : new THREE.Vector3(), r = 60, az = (L.az ?? 34) * Math.PI / 180, el = (L.el ?? 48) * Math.PI / 180;
+    this.key.position.set(c.x + r * Math.cos(el) * Math.cos(az), c.y + r * Math.sin(el), c.z + r * Math.cos(el) * Math.sin(az)); this.key.target.position.copy(c); this.key.target.updateMatrixWorld();
+    this.key.intensity = L.key ?? 1.6; this.key.color.set(L.keyCol || '#ffffff'); this.scene.environmentIntensity = L.env ?? 1;
+    if (this.scene.environmentRotation) this.scene.environmentRotation.set(0, (L.envRot || 0) * Math.PI / 180, 0);
+    this.renderer.toneMappingExposure = L.exp ?? 1; this.need = true; }
+  /* background: a colour, or the user's picture (img) fitted like CSS background-size: cover */
+  setBackground(color, img) { if (this.bgTex) { this.bgTex.dispose(); this.bgTex = null; } this.bgColor = color || '#16171b';
+    if (img) { const t = new THREE.Texture(img); t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true; this.bgTex = t; this.scene.background = t; this._fitBg(); }
+    else this.scene.background = new THREE.Color(this.bgColor);
+    this.need = true; }
+  _fitBg() { const t = this.bgTex; if (!t || !t.image) return; const cv = this.renderer.domElement, ca = cv.width / Math.max(1, cv.height), ia = t.image.width / Math.max(1, t.image.height);
+    if (ca > ia) { t.repeat.set(1, ia / ca); t.offset.set(0, (1 - ia / ca) / 2); } else { t.repeat.set(ca / ia, 1); t.offset.set((1 - ca / ia) / 2, 0); } }
   setGun(meta, buf) {
     if (this.mesh) { this.scene.remove(this.mesh); this.mesh.geometry.dispose(); this.mesh = null; }
     // the old material and its 1 px placeholder maps go too (the painted maps in this.tex are kept: setMaps reuses them)
@@ -60,7 +74,7 @@ export class Preview3D {
     /* half width and the part's band in y at each vertex, for the fold (fold.js) */
     const fd = foldData(pos, idx, this.cx); geo.setAttribute('aXs', new THREE.BufferAttribute(fd.XS, 1)); geo.setAttribute('aRb', new THREE.BufferAttribute(fd.RB, 2));
     this.mat = this.makeMaterial(meta); this.mesh = new THREE.Mesh(geo, this.mat); this.scene.add(this.mesh);
-    this.box = geo.boundingBox; this.reset();
+    this.box = geo.boundingBox; this.reset(); if (this.light) this.setLight(this.light);
   }
   // kGame (setGame): 1 shows the materials the way the Roblox export makes them
   makeMaterial(meta) {
@@ -137,7 +151,8 @@ diffuseColor.rgb *= kCol.rgb;`)
   // panel resizes wait meanwhile (_hold) so a recording keeps one size
   async withSize(w, h, bg, fn) { const R = this.renderer, cv = R.domElement, oldPR = R.getPixelRatio(), oldW = cv.width, oldH = cv.height, oldAsp = this.camera.aspect, oldBg = this.scene.background, oldCC = R.getClearColor(new THREE.Color()), oldCA = R.getClearAlpha(); this._hold = true;
     try {
-      R.setPixelRatio(1); R.setSize(w, h, false); this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
+      /* bg 'scene' keeps the preview's own background (the user's colour or picture) */
+      R.setPixelRatio(1); R.setSize(w, h, false); this.camera.aspect = w / h; this.camera.updateProjectionMatrix(); this._fitBg();
       if (bg === 'transparent') { this.scene.background = null; R.setClearColor(0x000000, 0); } else if (bg === 'light') this.scene.background = new THREE.Color('#e9eaec'); else if (bg === 'dark') this.scene.background = new THREE.Color('#141518');
       return await fn();
     } finally { this._hold = false; this.scene.background = oldBg; R.setClearColor(oldCC, oldCA); R.setPixelRatio(oldPR); R.setSize(oldW / oldPR, oldH / oldPR, false); this.camera.aspect = oldAsp; this.camera.updateProjectionMatrix(); this.resize(); this.need = true; } }

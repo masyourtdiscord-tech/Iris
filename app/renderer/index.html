@@ -31,6 +31,7 @@
       <span id="docName"></span>
       <div class="tab-tools">
         <span id="wearBox" class="wear-box" title="Aşınma, CS'teki gibi: Fabrikadan Yeni → Savaş Görmüş. Boyayı silmez; istediğin an geri çekebilirsin. En alttaki katman (zemin) aşınmaz."><span>Aşınma</span><input type="range" id="wearR" min="0" max="1000" value="0"><b id="wearN">Fabrikadan Yeni</b><small id="wearV" data-noi18n>0.00</small></span>
+        <button id="seamBtn" class="btn small" title="Otomatik dikiş: sol ve sağ yüzün silahta buluştuğu çizgileri 3D'de ve dışa aktarmada eşitler (katmanlara dokunmaz)">🧵 Dikiş</button>
         <label class="chk" title="Şablon çizgileri (Ctrl+H)"><input type="checkbox" id="vLines" checked> Çizgiler</label>
         <label class="chk" title="Silahın biçimini gösteren gölge"><input type="checkbox" id="vShade"> Gölge</label>
         <label class="chk" title="Her parçayı ayrı renkte göster"><input type="checkbox" id="vParts"> Parçalar</label>
@@ -42,9 +43,22 @@
     <div id="status"><span id="stZoom" data-noi18n>100%</span><span id="stPos" data-noi18n></span><span id="stDoc"></span><span id="stTip"></span><span id="stPerf" hidden></span><span id="stUpdate" hidden></span></div>
     <div id="preview3d" hidden>
       <div class="p3-head"><b>3D Önizleme</b><span class="p3-hint">sol tık: döndür · sağ tık: kaydır · tekerlek: yakınlaş</span>
-        <select id="p3env" title="Işık"><option value="studio">Stüdyo</option><option value="dark">Karanlık</option><option value="warm">Sıcak</option></select>
+        <button id="p3lightBtn" class="btn small" title="Işık ve arka plan">💡 Işık</button>
         <button id="p3game" class="btn small" title="Roblox'a giden doku netliği ve malzemelerle göster">🎮 Oyundaki gibi</button><button id="p3paint" class="btn small" title="Modelin üstüne doğrudan boya (sağ tık: döndür)">🖌 Boya</button><button id="p3render" class="btn small" title="Yüksek çözünürlüklü görsel kaydet">📷 Render</button><button id="p3video" class="btn small" title="Silahın etrafında dönen video">🎞 Video</button><button id="p3fps" class="btn small" title="Oyuncu gözünden">FPS</button><button id="p3reset" class="btn small">Sıfırla</button><button id="p3close" class="btn small">✕</button></div>
       <div id="p3canvasWrap"></div><div class="p3-resize"></div>
+      <div id="p3light" class="p3-pop" hidden>
+        <label>Hazır ışık <select id="p3env"><option value="studio">Stüdyo</option><option value="dark">Karanlık</option><option value="warm">Sıcak</option><option value="custom">Özel</option></select></label>
+        <label>Işık yönü <input type="range" id="p3az" min="0" max="360"></label>
+        <label>Işık yüksekliği <input type="range" id="p3el" min="0" max="90"></label>
+        <label>Işık gücü <input type="range" id="p3key" min="0" max="400"></label>
+        <label>Işık rengi <input type="color" id="p3keyCol"></label>
+        <label>Yansımalar <input type="range" id="p3envI" min="0" max="300"></label>
+        <label>Yansıma açısı <input type="range" id="p3envRot" min="0" max="360"></label>
+        <label>Pozlama <input type="range" id="p3exp" min="30" max="250"></label>
+        <label>Arka plan rengi <input type="color" id="p3bgCol"></label>
+        <div class="p3-row"><button id="p3bgImg" class="btn small">🖼 Arka plan resmi…</button><button id="p3bgClear" class="btn small">Resmi kaldır</button></div>
+        <div class="p3-row"><button id="p3lightReset" class="btn small">Varsayılana dön</button></div>
+      </div>
     </div>
   </div>
   <aside id="panels">

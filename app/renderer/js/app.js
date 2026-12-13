@@ -1,7 +1,7 @@
 // Iris: application state, commands, input handling, files.
 import { readPixels, $, $$, h, canvas, cloneCanvas, release, clamp, toast, dialog, confirmBox, isTyping, loadImage, imageFromBytes, mimeOf, canvasToPngBytes, fileUrl, hex2rgb, rgb2hex } from './util.js';
 import { mirrorStyle } from './doc.js';
-import { Doc, Layer, composeFace, flattenFace, flattenFaceAlpha, materialMap, releaseScratch, serialize, deserialize, MATERIALS, setPatternResolver, isGroup, isAdj, isPixel, descendantIds, childrenOf, ancestorsVisible } from './doc.js';
+import { Doc, Layer, composeFace, flattenFace, flattenFaceAlpha, materialMap, seamOn, seamPair, releaseScratch, serialize, deserialize, MATERIALS, setPatternResolver, isGroup, isAdj, isPixel, descendantIds, childrenOf, ancestorsVisible } from './doc.js';
 import { ADJ_TYPES, ADJ_DEFAULTS, ADJ_FIELDS } from './adjcore.js';
 import { History, beginPixels, endPixels, layerBytes } from './history.js';
 import { defaultBrushes, defaultPatterns, tipFromImage, parseABR, patternFromImage, saveUserBrushes, loadUserBrushes, saveBrushOverrides, saveUserPatterns, loadUserPatterns, DEFAULT_SWATCHES } from './brushes.js';
@@ -258,6 +258,14 @@ function insertPoint(f) { const A = f.layer; if (!A) return { at: f.layers.lengt
 /* 'Katman N' with N one past the highest number in use (a new image already has 'Katman 1') */
 const nextLayerName = (f) => `Katman ${f.layers.reduce((n, l) => { const m = /^Katman (\d+)$/.exec(l.name); return m ? Math.max(n, +m[1]) : n; }, 0) + 1}`;
 S.addLayer = (name, draw, { label = 'Yeni katman', kind = 'pixel' } = {}) => { let L; structural(label, (f) => { const ip = insertPoint(f); L = new Layer(name || nextLayerName(f), S.doc.W, S.doc.H, kind); L.parent = ip.parent; if (draw) draw(L); L.touch(); f.layers.splice(ip.at, 0, L); f.active = ip.at; }); return L; };
+/* brush material (Fırça → Malzeme): the face's visible, unlocked pixel layer of that material (marked matBrush) becomes the active one;
+   without one, a layer named after the material is made above the active layer (one undo step). face: the other face for symmetry. */
+S.matLayer = (type, face = S.doc.face) => { const m = MATERIALS[type]; if (!m || !S.doc) return null;
+  let L = face.layers.find(l => l.matBrush === type && isPixel(l) && l.visible && !l.locked && !l.text);
+  if (!L) { structural('Malzeme katmanı', (f) => { const ip = insertPoint(f); L = new Layer(m.label, S.doc.W, S.doc.H); L.parent = ip.parent; L.material = { type, ...m }; L.matBrush = type; L.touch(); f.layers.splice(ip.at, 0, L); f.active = ip.at; }, face);
+    if (face === S.doc.face) toast('Malzeme katmanı açıldı; bu fırça artık oraya boyar.', 3000); }
+  else if (face.layer !== L) face.active = face.layers.indexOf(L);
+  if (face === S.doc.face) buildLayers(S); return L; };
 /* the box shows the name as the panel does (app defaults like 'Katman 1' in the interface language); undo also gives the default name back its translation (ownName) */
 S.renameLayer = async (L) => { const shown = L.ownName || L.text ? L.name : tr(L.name), v = await dialog({ title: 'Katmanı yeniden adlandır', fields: [{ key: 'n', label: 'Ad', type: 'text', value: shown }] }); if (!v || !v.n || v.n === shown) return;
   const o = { name: L.name, own: !!L.ownName }, n = v.n, set = (nm, own) => { L.name = nm; L.ownName = own; L.touch(); }; set(n, true); S.commit({ label: 'Ad değiştir', bytes: 0, undo() { set(o.name, o.own); }, redo() { set(n, true); } }); };
@@ -301,7 +309,7 @@ S.editAdj = async (L, fresh = false) => { const a = L.adj, old = JSON.parse(JSON
   if (!v) { L.adj = old; L.touch(); S.view.redraw(); if (fresh) S.cmd('undo'); return; } const neu = { type: a.type, v: { ...a.v, ...v } }; if (!fresh) S.pushProp(L, 'adj', old, neu, 'Ayarlamayı düzenle'); else { L.adj = neu; L.touch(); } };S.rasterize = (L) => { if (!L.text) return; const t = L.text; S.commit({ label: 'Rasterleştir', bytes: 0, undo() { L.text = t; }, redo() { L.text = null; } }); L.text = null; buildLayers(S); };
 // a layer mirrored for the other face; text stays readable (re-typed at the mirrored place instead of flipped)
 function mirroredCopy(L, name) { const d = S.doc, n = new Layer(name, d.W, d.H, L.kind || 'pixel');
-  Object.assign(n, { visible: L.visible, opacity: L.opacity, blend: L.blend, clip: L.clip, lockAlpha: L.lockAlpha, material: { ...L.material }, style: mirrorStyle(L.style), adj: L.adj ? JSON.parse(JSON.stringify(L.adj)) : null, collapsed: L.collapsed, parent: L.parent, maskOn: L.maskOn, ownName: L.ownName, noWear: !!L.noWear });
+  Object.assign(n, { visible: L.visible, opacity: L.opacity, blend: L.blend, clip: L.clip, lockAlpha: L.lockAlpha, material: { ...L.material }, style: mirrorStyle(L.style), adj: L.adj ? JSON.parse(JSON.stringify(L.adj)) : null, collapsed: L.collapsed, parent: L.parent, maskOn: L.maskOn, ownName: L.ownName, noWear: !!L.noWear, matBrush: L.matBrush });
   if (L.mask) { n.addMask(false); const mg = n.mask.getContext('2d'); mg.translate(d.W, 0); mg.scale(-1, 1); mg.drawImage(L.mask, 0, 0); mg.setTransform(1, 0, 0, 1, 0, 0); n.maskOn = L.maskOn; }
   if (!isPixel(L)) return n;
   if (L.text) { mirrorText(n, L); return n; }
@@ -509,7 +517,7 @@ function syncMirror() { const d = S.doc, ln = d && d.mirrorLink; if (!ln || d.me
     /* an existing mirror layer of the same kind and size is redrawn in place; a new layer or a changed kind / size gets a fresh copy */
     if (n && n._mk !== key && (n.kind || 'pixel') === (L.kind || 'pixel') && n.w === L.w && n.h === L.h && n.canvas.width === L.canvas.width && n.canvas.height === L.canvas.height && (!n.mask || !L.mask || (n.mask.width === L.mask.width && n.mask.height === L.mask.height))) { mirrorInto(n, L); n._mk = key; changed = true; }
     else if (!n || n._mk !== key) { const nn = mirroredCopy(L, L.name); if (n) nn.id = n.id; nn._mk = key; nn._ps = propKey(L); map.set(L.id, nn); n = nn; changed = true; }
-    for (const k of ['name', 'ownName', 'visible', 'opacity', 'blend', 'clip', 'lockAlpha', 'collapsed', 'maskOn', 'locked', 'noWear']) if (n[k] !== L[k]) { n[k] = L[k]; changed = true; }
+    for (const k of ['name', 'ownName', 'visible', 'opacity', 'blend', 'clip', 'lockAlpha', 'collapsed', 'maskOn', 'locked', 'noWear', 'matBrush']) if (n[k] !== L[k]) { n[k] = L[k]; changed = true; }
     const pk = propKey(L); if (n._ps !== pk) { const [m, st, a] = JSON.parse(pk); n.material = m; n.style = mirrorStyle(st); n.adj = a; n._ps = pk; n.touch(); changed = true; }
     return n; });
   src.layers.forEach((L, i) => { const p = L.parent != null ? ((map.get(L.parent) || {}).id ?? null) : null; if (out[i].parent !== p) { out[i].parent = p; changed = true; } });
@@ -789,7 +797,7 @@ document.addEventListener('dragover', (e) => e.preventDefault()); document.addEv
 // ---------- 3D preview ----------
 let P3 = null, p3timer = null, p3init = null, p3seq = 0; const maps3d = {};
 // no usable WebGL (no GPU, a blocked driver): new Preview3D throws, P3 stays null and the caller keeps the panel closed
-async function ensure3d() { if (P3) return P3; if (!p3init) p3init = (async () => { try { const { Preview3D } = await import('./preview3d.js'); P3 = new Preview3D($('#p3canvasWrap')); P3._aa = PERF.aa3d !== false; P3.setGame(!!S.ui.p3game); $('#p3game').classList.toggle('on', !!S.ui.p3game); /* a rebuilt preview keeps the chosen light */ const ev = $('#p3env').value; if (ev && ev !== 'studio') try { P3.setEnv(ev); } catch (e) { console.warn('3D light', e); } } catch (e) { console.error('3D preview', e); P3 = null; } finally { p3init = null; } return P3; })(); return p3init; }
+async function ensure3d() { if (P3) return P3; if (!p3init) p3init = (async () => { try { const { Preview3D } = await import('./preview3d.js'); P3 = new Preview3D($('#p3canvasWrap')); P3._aa = PERF.aa3d !== false; P3.setGame(!!S.ui.p3game); $('#p3game').classList.toggle('on', !!S.ui.p3game); /* a rebuilt preview keeps the chosen light and background */ try { applyLight(); await loadBgImage(); } catch (e) { console.warn('3D light', e); } } catch (e) { console.error('3D preview', e); P3 = null; } finally { p3init = null; } return P3; })(); return p3init; }
 // the panel is shown only once the preview exists; a later call (open or close) wins over one still waiting
 async function toggle3d(force) { const el = $('#preview3d'); const on = force ?? el.hidden; if (on && S.doc && S.doc.meta.custom) { toast('3D önizleme sadece silah skinlerinde var.'); return; } const seq = ++p3seq; if (on && el.hidden && force === undefined) await offerMirror('3d'); if (!on) { el.hidden = true; P3 && P3.show(false); return; }
   const p = await ensure3d(); if (seq !== p3seq) return; if (S.doc && S.doc.meta.custom) { el.hidden = true; return; } if (!p) { el.hidden = true; toast('3D önizleme bu bilgisayarda açılamıyor (WebGL yok).', 5000); return; }
@@ -801,11 +809,14 @@ S.schedule3d = () => { if (!P3 || $('#preview3d').hidden) return; clearTimeout(p
 const k3d = (d) => (S.ui.p3game ? Math.min(1, atlasLayout(d, 1024).k) : Math.min(1, PERF.max3d / d.W));
 function update3d(all) { if (!P3 || !S.doc) return; const d = S.doc; maps3d.rev = maps3d.rev || {}; const k = k3d(d), w = Math.round(d.W * k), hh = Math.round(d.H * k);
   const changed = []; syncMirror();
+  /* with the automatic seam each page's maps depend on the other page too: a change on one face rebuilds both */
+  const sm = seamOn(d); if (sm && !all && ['L', 'R'].some(s => maps3d.rev[s] !== S.faceRev[s] || !maps3d[s])) all = true;
   for (const s of ['L', 'R']) { if (!all && maps3d.rev[s] === S.faceRev[s] && maps3d[s]) continue; changed.push(s);
     /* the maps are drawn straight into the 3D canvases (no temporaries); a canvas that already feeds a texture is reused only at its own size (three.js texture storage cannot change size), otherwise a new set is made */
     const tgt = maps3d[s] && maps3d[s].color.width === w && maps3d[s].color.height === hh ? maps3d[s] : (maps3d[s] = { color: canvas(w, hh, '3d'), mtl: canvas(w, hh, '3d'), hei: canvas(w, hh, '3d'), emi: canvas(w, hh, '3d') });
-    flattenFace(d, s, '#5b606a', k, null, tgt.color); for (const kind of ['mtl', 'hei', 'emi']) materialMap(d, s, k, kind, tgt[kind]);
+    flattenFace(d, s, '#5b606a', k, null, tgt.color, false); for (const kind of ['mtl', 'hei', 'emi']) materialMap(d, s, k, kind, tgt[kind], false);
     maps3d.rev[s] = S.faceRev[s]; }
+  if (sm && changed.length === 2) for (const kind of ['color', 'mtl', 'hei', 'emi']) seamPair(d, maps3d.L[kind], maps3d.R[kind]);
   if (changed.length) P3.setMaps(maps3d, changed); }
 // ---- 3D panel: paint on the model, still render, turntable video ----
 /* like setSide: the face being left is mirrored first (a stroke across the seam onto a live-mirror face would otherwise break the link before the mirror got the source part) */
@@ -821,8 +832,8 @@ function update3dLive() { if (!P3 || !S.doc || !S.live || performance.now() - p3
   /* the map may still have the size of an earlier mode (or document): the live colour is fitted to it */
   const c = maps3d[s].color, w = Math.max(1, Math.round(d.W * k)), hh = Math.max(1, Math.round(d.H * k));
   /* a map of the right size is drawn into directly; any other size keeps the fitted copy, so the texture's canvas never changes size */
-  if (c.width === w && c.height === hh) flattenFace(d, s, '#5b606a', k, S.live, c);
-  else { const col = flattenFace(d, s, '#5b606a', k, S.live), g = c.getContext('2d'); g.clearRect(0, 0, c.width, c.height); g.drawImage(col, 0, 0, c.width, c.height); release(col); }
+  if (c.width === w && c.height === hh) flattenFace(d, s, '#5b606a', k, S.live, c, false);
+  else { const col = flattenFace(d, s, '#5b606a', k, S.live, null, false), g = c.getContext('2d'); g.clearRect(0, 0, c.width, c.height); g.drawImage(col, 0, 0, c.width, c.height); release(col); }
   P3.setMaps(maps3d, [s]); }
 function wire3dPaint() { const dom = P3.renderer.domElement; if (dom._wired) return; dom._wired = true;
   dom.addEventListener('pointerdown', (e) => { if (!P3.paintMode || e.button !== 0 || !S.doc) return; const hit = P3.pick(e.clientX, e.clientY); if (!hit) return; e.preventDefault(); try { dom.setPointerCapture(e.pointerId); } catch (err) { /* synthetic events */ }
@@ -833,13 +844,32 @@ function wire3dPaint() { const dom = P3.renderer.domElement; if (dom._wired) ret
 $('#p3paint').onclick = (e) => { if (!P3) return; P3.setPaintMode(!P3.paintMode); e.currentTarget.classList.toggle('on', P3.paintMode); wire3dPaint(); $('.p3-hint').textContent = P3.paintMode ? 'sol tık: boya · sağ tık: döndür · tekerlek: yakınlaş' : 'sol tık: döndür · sağ tık: kaydır · tekerlek: yakınlaş'; toast(P3.paintMode ? '3D boyama açık: sol tık boyar, sağ tık döndürür.' : '3D boyama kapalı.'); };
 /* while a turntable video records, Render / Video / FPS / Sıfırla wait (they would change the size or the camera of the recording) */
 const p3busy = () => { if (P3 && P3.recording) { toast('Video kaydediliyor; bitince tekrar dene.'); return true; } return false; };
-$('#p3render').onclick = async () => { if (!P3 || p3busy()) return; const v = await dialog({ title: '3D Render', fields: [{ key: 'size', label: 'Boyut', type: 'select', value: '1920x1080', options: [['1920x1080', 'Full HD — 1920 × 1080'], ['2560x1440', '2K — 2560 × 1440'], ['3840x2160', '4K — 3840 × 2160'], ['2048x2048', 'Kare — 2048 × 2048']] }, { key: 'bg', label: 'Arka plan', type: 'select', value: 'dark', options: [['dark', 'Koyu'], ['light', 'Açık'], ['transparent', 'Saydam (PNG)']] }] }); if (!v) return;
+$('#p3render').onclick = async () => { if (!P3 || p3busy()) return; const v = await dialog({ title: '3D Render', fields: [{ key: 'size', label: 'Boyut', type: 'select', value: '1920x1080', options: [['1920x1080', 'Full HD — 1920 × 1080'], ['2560x1440', '2K — 2560 × 1440'], ['3840x2160', '4K — 3840 × 2160'], ['2048x2048', 'Kare — 2048 × 2048']] }, { key: 'bg', label: 'Arka plan', type: 'select', value: 'scene', options: [['scene', 'Önizlemedeki gibi'], ['dark', 'Koyu'], ['light', 'Açık'], ['transparent', 'Saydam (PNG)']] }] }); if (!v) return;
   const [w, hh] = v.size.split('x').map(Number); const p = await api.dlg.save({ defaultPath: `${S.doc.meta.id}_render.png`, filters: [{ name: 'PNG', extensions: ['png'] }] }); if (!p) return; toast('Render alınıyor…');
   try { await api.fs.write(p, await P3.renderStill(w, hh, v.bg)); toast('Kaydedildi: ' + p.split(/[\\/]/).pop()); } catch (err) { toast(`Render alınamadı: ${err.message}`, 4000); } };
-$('#p3video').onclick = async () => { if (!P3 || p3busy()) return; const v = await dialog({ title: 'Döner Tabla Videosu', fields: [{ key: 'sec', label: 'Süre (sn)', type: 'range', min: 3, max: 20, value: 6 }, { key: 'size', label: 'Boyut', type: 'select', value: '1920x1080', options: [['1280x720', '720p'], ['1920x1080', '1080p'], ['1080x1080', 'Kare 1080'], ['1080x1920', 'Dikey (telefon) 1080 × 1920']] }, { key: 'fps', label: 'Kare hızı', type: 'select', value: '30', options: [['30', '30 fps'], ['60', '60 fps']] }, { key: 'bg', label: 'Arka plan', type: 'select', value: 'dark', options: [['dark', 'Koyu'], ['light', 'Açık']] }] }); if (!v) return;
+$('#p3video').onclick = async () => { if (!P3 || p3busy()) return; const v = await dialog({ title: 'Döner Tabla Videosu', fields: [{ key: 'sec', label: 'Süre (sn)', type: 'range', min: 3, max: 20, value: 6 }, { key: 'size', label: 'Boyut', type: 'select', value: '1920x1080', options: [['1280x720', '720p'], ['1920x1080', '1080p'], ['1080x1080', 'Kare 1080'], ['1080x1920', 'Dikey (telefon) 1080 × 1920']] }, { key: 'fps', label: 'Kare hızı', type: 'select', value: '30', options: [['30', '30 fps'], ['60', '60 fps']] }, { key: 'bg', label: 'Arka plan', type: 'select', value: 'scene', options: [['scene', 'Önizlemedeki gibi'], ['dark', 'Koyu'], ['light', 'Açık']] }] }); if (!v) return;
   const [w, hh] = v.size.split('x').map(Number); toast(`Video kaydediliyor… (${v.sec} sn)`, v.sec * 1000 + 12000); try { const out = await P3.recordTurntable({ seconds: +v.sec, w, h: hh, fps: +v.fps, bg: v.bg }); const p = await api.dlg.save({ defaultPath: `${S.doc.meta.id}_doner_tabla.${out.ext}`, filters: [{ name: out.ext.toUpperCase(), extensions: [out.ext] }] }); if (p) { await api.fs.write(p, out.buf); toast('Kaydedildi: ' + p.split(/[\\/]/).pop()); } } catch (err) { toast(err && err.message === 'WebGL yok' ? '3D önizleme bu bilgisayarda açılamıyor (WebGL yok).' : 'Video alınamadı: ' + err.message, err && err.message === 'WebGL yok' ? 5000 : 4000); } };
 $('#p3game').onclick = (e) => { if (p3busy()) return; S.ui.p3game = !S.ui.p3game; e.currentTarget.classList.toggle('on', S.ui.p3game); if (P3) { P3.setGame(S.ui.p3game); update3d(true); } saveSettings(); toast(S.ui.p3game ? 'Oyundaki gibi: Roblox dokusunun netliği ve malzemeleri gösteriliyor.' : 'Önizleme tam netlikte.', 3000); };
-$('#btn3d').onclick = () => toggle3d(); $('#p3close').onclick = () => toggle3d(false); $('#p3reset').onclick = () => P3 && !p3busy() && P3.reset(); $('#p3fps').onclick = () => P3 && !p3busy() && P3.fps(); $('#p3env').onchange = (e) => P3 && P3.setEnv(e.target.value);
+$('#btn3d').onclick = () => toggle3d(); $('#p3close').onclick = () => toggle3d(false); $('#p3reset').onclick = () => P3 && !p3busy() && P3.reset(); $('#p3fps').onclick = () => P3 && !p3busy() && P3.fps();
+/* 💡 Işık: key light direction / strength / colour, reflections, exposure and the background (a colour or the user's picture), kept in the settings */
+const P3L_DEF = { preset: 'studio', az: 34, el: 48, key: 160, keyCol: '#ffffff', env: 100, envRot: 0, exp: 100, bgCol: '#16171b' };
+const P3_PRESETS = { studio: { env: 100, key: 160, keyCol: '#ffffff', bgCol: '#16171b' }, dark: { env: 35, key: 220, keyCol: '#ffffff', bgCol: '#08090b' }, warm: { env: 80, key: 180, keyCol: '#ffd9a8', bgCol: '#1d1712' } };
+const P3L_IDS = [['p3env', 'preset'], ['p3az', 'az'], ['p3el', 'el'], ['p3key', 'key'], ['p3keyCol', 'keyCol'], ['p3envI', 'env'], ['p3envRot', 'envRot'], ['p3exp', 'exp'], ['p3bgCol', 'bgCol']];
+const p3l = () => (S.ui.p3light = { ...P3L_DEF, ...(S.ui.p3light || {}) });
+function applyLight() { if (!P3) return; const L = p3l(); P3.setLight({ az: +L.az, el: +L.el, key: L.key / 100, keyCol: L.keyCol, env: L.env / 100, envRot: +L.envRot, exp: L.exp / 100 }); if (!P3.bgTex) P3.setBackground(L.bgCol, null); else P3.bgColor = L.bgCol; }
+function syncLightUi() { const L = p3l(); for (const [id, k] of P3L_IDS) $('#' + id).value = L[k]; $('#p3bgClear').disabled = !S.ui.p3bg; }
+/* the picture is read from its file each time the preview starts; a file that is gone is forgotten with a message */
+async function loadBgImage() { if (!P3) return; const p = S.ui.p3bg; if (!p) { if (P3.bgTex) P3.setBackground(p3l().bgCol, null); return; }
+  try { const buf = await api.fs.read(p), url = URL.createObjectURL(new Blob([buf])), img = new Image(); try { await new Promise((res, rej) => { img.onload = res; img.onerror = () => rej(new Error('resim okunamadı')); img.src = url; }); } finally { URL.revokeObjectURL(url); } P3.setBackground(p3l().bgCol, img); syncLightUi(); }
+  catch (e) { toast(`Arka plan resmi açılamadı: ${e && e.message}`, 4000); S.ui.p3bg = null; saveSettings(); P3.setBackground(p3l().bgCol, null); syncLightUi(); } }
+$('#p3lightBtn').onclick = (e) => { const pop = $('#p3light'); pop.hidden = !pop.hidden; e.currentTarget.classList.toggle('on', !pop.hidden); if (!pop.hidden) syncLightUi(); };
+for (const [id, k] of P3L_IDS) $('#' + id).addEventListener('input', (e) => { const L = p3l(), v = e.target.value;
+  if (k === 'preset') { if (P3_PRESETS[v]) Object.assign(L, P3_PRESETS[v]); L.preset = v; syncLightUi(); } else { L[k] = e.target.type === 'range' ? +v : v; if (['env', 'key', 'keyCol', 'bgCol'].includes(k)) { L.preset = 'custom'; $('#p3env').value = 'custom'; } }
+  applyLight(); saveSettings(); });
+$('#p3bgImg').onclick = async () => { const p = await api.dlg.open({ filters: [{ name: 'Görseller', extensions: ['png', 'jpg', 'jpeg', 'webp', 'bmp'] }], properties: ['openFile'] }); if (!p || !p[0]) return; S.ui.p3bg = p[0]; saveSettings(); await loadBgImage(); syncLightUi(); };
+$('#p3bgClear').onclick = () => { S.ui.p3bg = null; saveSettings(); if (P3) P3.setBackground(p3l().bgCol, null); syncLightUi(); };
+$('#p3lightReset').onclick = () => { S.ui.p3light = { ...P3L_DEF }; saveSettings(); applyLight(); syncLightUi(); };
+S.p3light = { apply: applyLight, loadBg: loadBgImage, sync: syncLightUi };
 { const box = $('#preview3d'), head = $('.p3-head', box), rz = $('.p3-resize', box); let drag = null;
   head.addEventListener('pointerdown', (e) => { if (e.target.closest('button,select')) return; const r = box.getBoundingClientRect(), pr = box.parentElement.getBoundingClientRect(); drag = { mode: 'move', x: e.clientX, y: e.clientY, l: r.left - pr.left, t: r.top - pr.top }; head.setPointerCapture(e.pointerId); });
   rz.addEventListener('pointerdown', (e) => { const r = box.getBoundingClientRect(); drag = { mode: 'size', x: e.clientX, y: e.clientY, w: r.width, h: r.height, r: r.right, b: r.bottom }; rz.setPointerCapture(e.pointerId); e.stopPropagation(); });
@@ -871,7 +901,7 @@ async function saveProject(as, forcePath) { const d = S.doc; if (S.float) S.comm
   /* an edit made while the file was being written is not in it: the document stays unsaved (and its autosave is kept) */
   d.path = p; d.fileRes = d.minRes = d.res || 1; d.dirty = (d.changes || 0) !== c0; d.fullResSource = false; updateTitle(); addRecent(p); saveThumb(d, p); if (!SELFTEST && !d.dirty) clearAutosave().catch(e => api.log('autosave', e && e.message)); toast('Kaydedildi: ' + p.split(/[\\/]/).pop()); return true; }
 /* a small picture of the left face for the home screen's project cards (userData\thumbs\<projKey>.png; thumbs.json keeps the weapon name and the time) */
-async function saveThumb(d, p) { try { const k = Math.min(1, 360 / d.W), c = flattenFace(d, 'L', '#5b606a', k), g = c.getContext('2d');
+async function saveThumb(d, p) { try { const k = Math.min(1, 360 / d.W), c = flattenFace(d, 'L', '#5b606a', k, null, null, false), g = c.getContext('2d');
     if (!d.meta.custom && d.tpl.L && d.tpl.L.mask) { g.globalCompositeOperation = 'destination-in'; g.drawImage(d.tpl.L.mask, 0, 0, c.width, c.height); g.globalCompositeOperation = 'source-over'; }
     const key = projKey(p); await api.fs.write((await api.user.path()) + '\\thumbs\\' + key + '.png', await canvasToPngBytes(c)); release(c);
     const idx = await api.user.readJson('thumbs.json', {}) || {}; idx[key] = { gun: d.meta.custom ? '' : d.meta.name, time: Date.now() }; await api.user.writeJson('thumbs.json', idx); } catch (e) { api.log('thumb', e && e.message); } }
@@ -983,6 +1013,16 @@ function syncWearUi() { const d = S.doc, box = $('#wearBox'); if (!box) return; 
 /* a new wear value: masks rebuilt, the view and the 3D maps redrawn (the slider: live while dragging, one undo step when let go) */
 function setWear(v, d = S.doc) { if (!d) return; d.wear = Math.max(0, Math.min(1, v)); applyWear(d); syncWearUi(); S.faceRev.L++; S.faceRev.R++; d.edits.L++; d.edits.R++; S.view.redraw(); S.schedule3d(); }
 S.setWear = setWear; S.applyWear = applyWear;
+/* 🧵 Dikiş: the automatic seam (doc.js seamOn): on / off and the band width, one undo step; the 3D maps and every export follow */
+function syncSeamUi() { const d = S.doc, b = $('#seamBtn'); if (!b) return; b.hidden = !d || !!d.meta.custom; if (!d) return; b.classList.toggle('on', !!(d.seam && d.seam.on)); }
+function setSeam(v, d = S.doc) { if (!d) return; d.seam = { ...v }; syncSeamUi(); S.faceRev.L++; S.faceRev.R++; maps3d.rev = {}; S.schedule3d(); }
+async function seamDialog() { const d = S.doc; if (!d || d.meta.custom) return; const cur = d.seam || { on: true, w: 16 };
+  const v = await dialog({ title: 'Otomatik Dikiş', fields: [{ type: 'info', label: 'Silahın üstü ve altı, sol ve sağ yüzden katlanarak boyanır; iki yarı silahın orta çizgisinde buluşur. İki yüz orada farklıysa modelde dikiş çıkar. Açıkken 3D önizleme ve bütün dışa aktarmalar o çizgilerde iki yüzü birbirine yaklaştırır. Katmanlar değişmez.' },
+    ...(d.seamLines && d.seamLines.length ? [] : [{ type: 'info', label: 'Bu şablonun modeli okunamadı; dikiş çizgileri bilinmiyor.' }]),
+    { key: 'on', label: 'Açık', type: 'check', value: cur.on !== false }, { key: 'w', label: 'Şerit genişliği (px)', type: 'range', min: 4, max: 120, value: cur.w || 16 }], ok: 'Uygula' });
+  if (!v) return; const old = { ...cur }, neu = { on: !!v.on, w: Math.max(4, +v.w || 16) }; if (old.on === neu.on && old.w === neu.w) return;
+  setSeam(neu, d); S.commit({ label: 'Otomatik dikiş', bytes: 0, undo() { setSeam(old, d); }, redo() { setSeam(neu, d); } }); toast(neu.on ? 'Otomatik dikiş açık: 3D ve dışa aktarmalarda iki yüz dikiş çizgisinde eşitlenir.' : 'Otomatik dikiş kapalı.', 3500); }
+$('#seamBtn').onclick = () => seamDialog(); S.seamDialog = seamDialog;
 /* the skin's maps at all five wear levels, one subfolder each (the value in the middle of each CS range); the wear is put back afterwards */
 const WEAR_EXPORT = [[0.03, '1_Fabrikadan_Yeni'], [0.11, '2_Az_Kullanilmis'], [0.26, '3_Gorevde_Kullanilmis'], [0.41, '4_Epey_Asinmis'], [0.6, '5_Savas_Gormus']];
 async function exportWearLevels(dirArg) { const d = S.doc; if (d.meta.custom) { toast('Aşınma seviyeleri silah skinlerinde çalışır.'); return; } if (S.float) S.commitFloat('Taşı');
@@ -999,7 +1039,7 @@ function setDoc(doc) {
   $('#editor').classList.toggle('custom', !!doc.meta.custom); refreshSideTabs(); if (S.tool && S.tool.id === 'transform') S.setTool(S.prevTool || 'move');
   /* plain images: the wand's and bucket's 'part' mode already act as colour there (tools.js), so the saved options stay as they are for the next skin */ if (doc.meta.custom) { if (P3 && !$('#preview3d').hidden) toggle3d(false); buildOptions(S); }
   for (const [id, k] of [['#vLines', 'lines'], ['#vShade', 'shade'], ['#vParts', 'parts'], ['#vDim', 'dim']]) $(id).checked = !!S.view.opts[k];
-  doc.wear = doc.wear || 0; applyWear(doc); syncWearUi();
+  doc.wear = doc.wear || 0; applyWear(doc); syncWearUi(); syncSeamUi();
   requestAnimationFrame(() => { S.view.resize(); S.view.fit(); }); buildLayers(S); buildHistory(S); updateTitle(); if (P3 && !$('#preview3d').hidden) toggle3d(true);
 }
 // ---------- split a layer into weapon parts (stock, body, barrel, magazine…) ----------

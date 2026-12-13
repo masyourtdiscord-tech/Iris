@@ -12,6 +12,10 @@ Kaynak: README ve git geçmişi (`main` ve ayrıntılı geçmiş için `yerel-ge
 - **Desen yerleşimi:** fırça ve kovada desen açısı ve 🎲 Rastgele yerleşim; Desen Kaplama stilinde açı ve kaydırma.
 - **3D'de "🎮 Oyundaki gibi":** Roblox'a giden doku netliği ve malzemelerle önizleme. 3D önizleme serbest dönüştürmeyi de canlı izler.
 - **Açılış ekranında proje kartları:** kaydedilen projenin küçük resmi, silahı ve ne zaman kaydedildiği; ✕ listeden kaldırır.
+- **3D'de 💡 Işık:** ışığın yönü, yüksekliği, gücü ve rengi; yansımaların gücü ve açısı; pozlama; hazır ışıklar (Stüdyo, Karanlık, Sıcak). Ayarlar saklanır.
+- **3D arka planına kendi resmin:** PNG / JPG seçilir, panele kırpılarak oturur; render ve video "Önizlemedeki gibi" seçilince resimle çıkar.
+- **Fırçaya malzeme:** fırçanın Malzeme seçeneğinde Krom, Altın, Neon… seçilince darbe o malzemenin katmanına gider (yoksa açılır). Aynı fırçayla parlak krom ya da ışıyan boya.
+- **🧵 Otomatik dikiş:** sol ve sağ yüzün silahın üst / alt orta çizgisinde buluştuğu yerde iki yüz 3D'de ve bütün dışa aktarmalarda kendiliğinden eşitlenir (katmanlara dokunmaz). Belge çubuğundaki 🧵 Dikiş düğmesinden kapatılır ya da şerit genişliği değiştirilir.
 - **Kaydedilmemiş iş:** Yeni / Aç / kapatırken Kaydet · Kaydetme · İptal. "Kaydetme" denirse işin bir kopyası saklanır ve açılış ekranında "Kurtarılabilir çalışmalar" altında görünür (son 5).
 
 ### Değişen

@@ -2,7 +2,7 @@
 import { canvas, release, clamp, toast, dialog, hex2rgb, readPixels } from './util.js';
 import { Stroke, combineSel, maskFromPath, partMask, floodMask, maskFromAlphaArray, fillThrough, maskBBox, rectClip, drawLocked } from './paint.js';
 import { beginPixels, endPixels } from './history.js';
-import { Layer, composeFace } from './doc.js';
+import { Layer, composeFace, MATERIALS } from './doc.js';
 
 const ICON = {
   move: '<path d="M12 2l3 3h-2v6h6V9l3 3-3 3v-2h-6v6h2l-3 3-3-3h2v-6H5v2l-3-3 3-3v2h6V5H9z"/>',
@@ -53,6 +53,8 @@ export function makeTools(S) {
       opts: [ { k: 'brush', type: 'brush' }, { k: 'size', label: 'Boyut', type: 'range', min: 1, max: 1500, unit: 'px', log: true }, { k: 'partLock', label: 'Parçaya kilitle', type: 'check', tip: 'Fırça sadece boyamaya başladığın silah parçasının içinde kalır' },
         ...(mode === 'brush' ? [{ k: 'source', type: 'seg', options: [['fg', 'Renk'], ['pattern', 'Desen'], ['tint', 'Desen + renk']], tip: 'Fırça neyle boyar: ön plan rengi, Desenler panelinde seçili desen (kendi renkleriyle) ya da ön plan rengiyle boyanmış desen' },
           { k: 'patScale', label: 'Desen ölçeği', type: 'range', min: 10, max: 800, unit: '%' }, { k: 'patAngle', label: 'Desen açısı', type: 'range', min: -180, max: 180, unit: '°' }, { type: 'buttons', items: [['🎲 Rastgele yerleşim', 'patShuffle']] }] : []),
+        /* brush material: the stroke goes to this face's layer of that material (made on first use), so one brush paints chrome, gold or glow */
+        ...(mode === 'brush' ? [{ k: 'mat', type: 'select', label: 'Malzeme', tip: 'Seçilirse fırça o malzemenin katmanına boyar (yoksa açar): aynı fırçayla krom, altın ya da ışıyan boya', options: [['', 'Katmanınki'], ...Object.keys(MATERIALS).filter(k => k !== 'custom').map(k => [k, MATERIALS[k].label])] }] : []),
         ...(mode === 'brush' ? [{ k: 'blendMode', type: 'select', label: 'Mod', options: [['source-over', 'Normal'], ['multiply', 'Çoğalt'], ['screen', 'Ekran'], ['overlay', 'Bindirme'], ['soft-light', 'Yumuşak Işık'], ['hard-light', 'Sert Işık'], ['color-dodge', 'Renk Soldurma'], ['color-burn', 'Renk Yakma'], ['darken', 'Koyulaştır'], ['lighten', 'Açıklaştır'], ['difference', 'Fark'], ['hue', 'Ton'], ['saturation', 'Doygunluk'], ['color', 'Renk'], ['luminosity', 'Parlaklık']] }] : []),
         ...(mode === 'smudge' ? [{ k: 'strength', label: 'Güç', type: 'range', min: 1, max: 100, unit: '%' }] : [{ k: 'opacity', label: 'Opaklık', type: 'range', min: 1, max: 100, unit: '%' }, { k: 'flow', label: 'Akış', type: 'range', min: 1, max: 100, unit: '%' }]),
         { k: 'smoothing', label: 'Yumuşatma', type: 'range', min: 0, max: 100, unit: '%' },
@@ -71,6 +73,7 @@ export function makeTools(S) {
       abort() { if (line) { line = null; S.view.redrawOver(); } if (st) this.up(); },
       begin(e, [x, y]) {
         if (mode === 'clone' && e.altKey) { S.cloneSrc = [x, y]; S.cloneOff = null; toast('Kaynak noktası seçildi. Şimdi boyayarak kopyala.'); return; }
+        if (mode === 'brush' && o.mat && MATERIALS[o.mat] && !S.maskTarget() && !doc().meta.custom) S.matLayer(o.mat);
         if (!editable()) return; if (mode === 'clone' && !S.cloneSrc) { toast('Önce Alt + tık ile kaynak noktası seç.'); return; }
         const brush = S.brushOf(id); const p = pressureOf(e);
         let cloneOffset = null; if (mode === 'clone') { if (!S.cloneOff || !o.aligned) S.cloneOff = [S.cloneSrc[0] - x, S.cloneSrc[1] - y]; cloneOffset = S.cloneOff; }
@@ -83,7 +86,7 @@ export function makeTools(S) {
         st = new Stroke(sopts); st.__opts = sopts;
         st.mirrorX = (o.sym === 'x' || o.sym === 'both'); st2 = null;
         // live symmetry onto the other face: same physical spot, mirrored page (x -> W - x), on that face's active layer
-        if (!mt && (o.sym === 'face' || o.sym === 'both') && !doc().meta.custom) { const D = doc(), of = D.faces[D.side === 'L' ? 'R' : 'L'], OL = of.layer;
+        if (!mt && (o.sym === 'face' || o.sym === 'both') && !doc().meta.custom) { const D = doc(), of = D.faces[D.side === 'L' ? 'R' : 'L'], OL = mode === 'brush' && o.mat && MATERIALS[o.mat] ? S.matLayer(o.mat, of) : of.layer;
           if (OL && (OL.kind || 'pixel') === 'pixel' && !OL.locked && !OL.text) { st2 = new Stroke({ ...st.__opts, doc: D, layer: OL, mask: null, slot: '2' }); st2.mirrorX = st.mirrorX; st2.flipX = true; } }
         S.live = mt ? { layer: layer(), canvas: layer().canvas, mask: st.live } : st.liveLayer;
         if (e.shiftKey && lastEnd && lastEnd[2].deref() === doc() && lastEnd[3] === doc().side) { addBoth(lastEnd[0], lastEnd[1], p); addBoth(x, y, p); }

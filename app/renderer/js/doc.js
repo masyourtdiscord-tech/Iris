@@ -4,6 +4,7 @@
 import { PERF } from './perf.js';
 import { canvas, cloneCanvas, loadImage, fileUrl, imageFromBytes, canvasToPngBlob, blobToB64, release, clamp } from './util.js';
 import { adjFilter, adjPixels } from './adjcore.js';
+import { foldSeams } from './fold.js';
 
 export const BLENDS = [
   ['source-over', 'Normal'], ['multiply', 'Çoğalt'], ['screen', 'Ekran'], ['overlay', 'Bindirme'], ['darken', 'Koyulaştır'], ['lighten', 'Açıklaştır'],
@@ -79,7 +80,7 @@ export class Doc {
   constructor(meta, gunDir, res = meta.custom ? 1 : PERF.res) {
     this.meta = meta; this.res = res; this.W = Math.round(meta.W * res); this.H = Math.round(meta.H * res); this.gunDir = gunDir; this.side = 'L';
     this.faces = { L: new Face(this.W, this.H), R: new Face(this.W, this.H) }; this.tpl = {}; this.path = null; this.dirty = false; this.rev = 0;
-    this.edits = { L: 0, R: 0 }; this.mirrorAsked = false; // how many changes each face got (to offer mirroring a single painted face)
+    this.edits = { L: 0, R: 0 }; this.mirrorAsked = false; this.seam = { on: true, w: 16 }; this.seamLines = null; // how many changes each face got (to offer mirroring a single painted face)
   }
   get face() { return this.faces[this.side]; }
   get layer() { return this.face.layer; }
@@ -101,6 +102,8 @@ export class Doc {
       t.mask = t.id;
       this.tpl[s] = t;
     }
+    /* where the two pages meet on the model (fold.js foldSeams), for the automatic seam; read once from the model when the template opens */
+    try { if (typeof window !== 'undefined' && window.api && window.api.guns && window.api.guns.model) this.seamLines = foldSeams(await window.api.guns.model(this.meta.id), this.meta); } catch (e) { console.warn('seam lines', e); this.seamLines = null; }
   }
   // a plain image document (no weapon): empty template layers, the whole canvas counts as "the gun"
   // (an empty part array: t.part[i] is undefined, so "t.part[i] !== 0" holds for every pixel)
@@ -340,10 +343,32 @@ function composeFaceInner(g, face, W, H, xf, live, tw, th) {
 // out (optional): the canvas to draw into instead of a new one; it is given the size w x h, cleared and set back to the default state
 function freshOut(c, w, h) { if (c.width !== w || c.height !== h) { c.width = w; c.height = h; } const g = c.getContext('2d');
   if (g.reset) g.reset(); else { g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'; g.shadowColor = 'transparent'; g.shadowBlur = 0; g.filter = 'none'; g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'low'; g.clearRect(0, 0, w, h); } return c; }
-export function flattenFace(doc, s, under = '#5b606a', k = 1, live = null, out = null) {
+/* ---------- automatic seam (Otomatik dikiş) ----------
+   The two pages meet on the model along seam lines (fold.js foldSeams): the centre line of the folded top / bottom faces and the
+   line where faces that look along the barrel change pages. Where the pages differ there, a hard line shows on the gun (3D, Roblox,
+   Blender). With doc.seam.on every output map is blended towards the other page (mirrored) in a band around those lines, so on the
+   line both pages carry the same colour, material and height. The layers stay as they are; the band is doc.seam.w template px (16 by default: the folded faces' centre line lies on a row the side view uses too, so a wide band would show there when the two faces differ). */
+export const seamOn = (doc) => !!doc && !doc.meta.custom && !!doc.seam && doc.seam.on !== false && !!doc.seamLines && doc.seamLines.length > 0 && !doc.mirrorLink;
+const SEAMW = new WeakMap();
+function seamWeight(doc, w, h) { const bw = Math.max(1.5, (doc.seam.w || 16) * w / doc.meta.W), key = `${w}x${h}:${bw.toFixed(2)}:${doc.seamLines.length}`; const e = SEAMW.get(doc); if (e && e.key === key) return e.c;
+  const t = canvas(w, h, 'tmp'), tg = t.getContext('2d'); tg.strokeStyle = '#fff'; tg.lineCap = 'round'; tg.lineWidth = Math.max(1, bw * 0.6); tg.beginPath();
+  for (const [u0, v0, u1, v1] of doc.seamLines) { tg.moveTo(u0 * w, v0 * h); tg.lineTo(u1 * w, v1 * h); } tg.stroke();
+  /* 1 on the line, fading to 0 at the band's edge (blurred, then doubled); kept for this document and size */
+  const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d'); g.filter = `blur(${Math.max(0.5, bw * 0.2)}px)`; g.drawImage(t, 0, 0); g.filter = 'none'; g.globalCompositeOperation = 'lighter'; g.drawImage(c, 0, 0); release(t);
+  SEAMW.set(doc, { key, c }); return c; }
+const drawMirrored = (g, src, w) => { g.save(); g.translate(w, 0); g.scale(-1, 1); g.drawImage(src, 0, 0); g.restore(); };
+/* this page's map (dst, side s) moves halfway towards the other page's map (other, same size) inside the band: both pages then agree on the line */
+function blendSeam(doc, s, dst, other) { const w = dst.width, h = dst.height, wt = seamWeight(doc, w, h), m = canvas(w, h, 'tmp'), mg = m.getContext('2d');
+  drawMirrored(mg, other, w); mg.globalCompositeOperation = 'destination-in'; if (s === 'L') mg.drawImage(wt, 0, 0); else drawMirrored(mg, wt, w);
+  const g = dst.getContext('2d'); g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-over'; g.globalAlpha = 0.5; g.filter = 'none'; g.drawImage(m, 0, 0); g.restore(); release(m); }
+/* both pages' maps at once (the 3D preview builds both anyway): a, b = the L and R maps of one kind, same size, blended in place */
+export function seamPair(doc, a, b) { if (!seamOn(doc) || a.width !== b.width || a.height !== b.height) return; const a0 = canvas(a.width, a.height, 'tmp'); a0.getContext('2d').drawImage(a, 0, 0); blendSeam(doc, 'L', a, b); blendSeam(doc, 'R', b, a0); release(a0); }
+// seam false: the page alone (the 3D preview's live stroke and seamPair callers); otherwise the other page is composed too and blended in (seamOn)
+export function flattenFace(doc, s, under = '#5b606a', k = 1, live = null, out = null, seam = true) {
   const w = Math.max(1, Math.round(doc.W * k)), h = Math.max(1, Math.round(doc.H * k)), c = out ? freshOut(out, w, h) : canvas(w, h, 'export'), g = c.getContext('2d'); g.fillStyle = under; g.fillRect(0, 0, w, h);
   composeFace(g, doc.faces[s], doc.W, doc.H, k === 1 ? null : [k, 0, 0, k > 1 && !live], live, w, h);
   if (k > 1) releaseScratchOfSize(w, h);
+  if (seam && seamOn(doc)) { const o = flattenFace(doc, s === 'L' ? 'R' : 'L', under, k, null, null, false); blendSeam(doc, s, c, o); release(o); }
   return c;
 }
 // transparent composite of one face; k > 1 composes layer by layer at the enlarged size (hafif image export) and frees its scratch canvases like flattenFace
@@ -357,8 +382,9 @@ export function flattenFaceAlpha(doc, s, k = 1) {
 // materialMap builds one of them (kind 'mtl', 'hei' or 'emi'), into out when given, so an export holds one map at a time
 const MAP_BASE = { mtl: 'rgb(0,140,51)', hei: 'rgb(128,128,128)', emi: '#000' };
 export function materialMaps(doc, s, k = 1) { return { mtl: materialMap(doc, s, k, 'mtl'), hei: materialMap(doc, s, k, 'hei'), emi: materialMap(doc, s, k, 'emi') }; }
-export function materialMap(doc, s, k, kind, out = null) {
+export function materialMap(doc, s, k, kind, out = null, seam = true) {
   if (!MAP_BASE[kind]) throw new Error('materialMap: ' + kind);
+  if (seam && seamOn(doc)) { const c = materialMap(doc, s, k, kind, out, false), o = materialMap(doc, s === 'L' ? 'R' : 'L', k, kind, null, false); blendSeam(doc, s, c, o); release(o); return c; }
   const W = Math.max(1, Math.round(doc.W * k)), H = Math.max(1, Math.round(doc.H * k)), face = doc.faces[s];
   const map = out ? freshOut(out, W, H) : canvas(W, H, 'export'), mg = map.getContext('2d'); mg.fillStyle = MAP_BASE[kind]; mg.fillRect(0, 0, W, H);
   const t = canvas(W, H, 'tmp'), tg = t.getContext('2d'); if (k > 1) tg.imageSmoothingQuality = 'high';
@@ -403,9 +429,9 @@ export async function serialize(doc, extra = {}) {
       // the base64 text exists only while this JSON is built; both Blobs were taken together above, so a cache change during
       // the conversion (another save, or the layer leaving the document) cannot mix two versions or drop the mask
       const png = pb ? await blobToB64(pb) : null, mask = mb ? await blobToB64(mb) : null;
-      layers.push({ id: ly.id, parent: ly.parent, kind: ly.kind || 'pixel', collapsed: ly.collapsed, name: ly.name, ownName: ly.ownName || undefined, visible: ly.visible, opacity: ly.opacity, blend: ly.blend, locked: ly.locked, lockAlpha: ly.lockAlpha, clip: ly.clip, material: ly.material, style: ly.style, text: ly.text, adj: ly.adj, mask, maskOn: ly.maskOn, noWear: ly.noWear || undefined, png }); }
+      layers.push({ id: ly.id, parent: ly.parent, kind: ly.kind || 'pixel', collapsed: ly.collapsed, name: ly.name, ownName: ly.ownName || undefined, visible: ly.visible, opacity: ly.opacity, blend: ly.blend, locked: ly.locked, lockAlpha: ly.lockAlpha, clip: ly.clip, material: ly.material, style: ly.style, text: ly.text, adj: ly.adj, mask, maskOn: ly.maskOn, noWear: ly.noWear || undefined, matBrush: ly.matBrush || undefined, png }); }
     faces[s] = { active: f.active, layers }; }
-  return JSON.stringify({ app: 'kontra-skin-studio', version: 1, gun: doc.meta.id, meta: doc.meta.custom ? doc.meta : undefined, res: doc.res, W: doc.W, H: doc.H, wear: doc.wear || undefined, faces, ...extra });
+  return JSON.stringify({ app: 'kontra-skin-studio', version: 1, gun: doc.meta.id, meta: doc.meta.custom ? doc.meta : undefined, res: doc.res, W: doc.W, H: doc.H, wear: doc.wear || undefined, seam: doc.seam && (!doc.seam.on || doc.seam.w !== 16) ? doc.seam : undefined, faces, ...extra });
 }
 export async function deserialize(json, meta, gunDir) {
   const o = JSON.parse(json); if (o.app !== 'kontra-skin-studio') throw new Error('Bu bir Iris projesi değil.');
@@ -429,7 +455,7 @@ export async function deserialize(json, meta, gunDir) {
     return out; };
   for (const s of ['L', 'R']) { const f = doc.faces[s], src = o.faces[s]; f.layers = [];
     const idMap = new Map();
-    for (const l of src.layers) { const ly = new Layer(l.name, doc.W, doc.H, l.kind || 'pixel'); Object.assign(ly, { visible: l.visible, opacity: l.opacity, blend: l.blend, locked: l.locked, lockAlpha: l.lockAlpha, clip: l.clip, material: l.material || { type: 'paint', ...MATERIALS.paint }, style: scaleStyle(l.style) || {}, text: scaleText(l.text) || null, adj: l.adj || null, collapsed: !!l.collapsed, maskOn: l.maskOn !== false, ownName: !!l.ownName, noWear: !!l.noWear });
+    for (const l of src.layers) { const ly = new Layer(l.name, doc.W, doc.H, l.kind || 'pixel'); Object.assign(ly, { visible: l.visible, opacity: l.opacity, blend: l.blend, locked: l.locked, lockAlpha: l.lockAlpha, clip: l.clip, material: l.material || { type: 'paint', ...MATERIALS.paint }, style: scaleStyle(l.style) || {}, text: scaleText(l.text) || null, adj: l.adj || null, collapsed: !!l.collapsed, maskOn: l.maskOn !== false, ownName: !!l.ownName, noWear: !!l.noWear, matBrush: l.matBrush || undefined });
       if (l.id != null) idMap.set(l.id, ly.id); ly._oldParent = l.parent ?? null;
       // each base64 string is dropped as soon as it is turned into bytes, so the parsed file shrinks layer by layer
       if (l.png) { const bytes = b64ToBytes(l.png); l.png = null; const img = await decode(bytes); put(ly.ctx, img); done(img); }
@@ -438,6 +464,7 @@ export async function deserialize(json, meta, gunDir) {
     for (const ly of f.layers) { ly.parent = ly._oldParent != null ? (idMap.get(ly._oldParent) ?? null) : null; delete ly._oldParent; }
     f.active = Math.min(src.active, f.layers.length - 1); }
   doc.wear = typeof o.wear === 'number' && o.wear > 0 ? Math.min(1, o.wear) : 0;
+  if (o.seam && typeof o.seam === 'object') doc.seam = { on: o.seam.on !== false, w: num(o.seam.w) && o.seam.w > 0 ? o.seam.w : 16 };
   return { doc, extra: o };
 }
 export function bytesToB64(buf) { const u = new Uint8Array(buf); let s = ''; const CH = 0x8000; for (let i = 0; i < u.length; i += CH) s += String.fromCharCode.apply(null, u.subarray(i, i + CH)); return btoa(s); }
