@@ -100,6 +100,7 @@ Bitince Blender'a hazır doku haritalarını dışa aktarırsın.
 - **Aşınma seviyeleri.** Belge çubuğundaki Aşınma kaydırıcısı Fabrikadan Yeni → Savaş Görmüş arasında boyayı önce kenarlardan, sonra yüzeylerden aşındırır; hiçbir pikseli silmez. Dosya → Tüm aşınma seviyelerini dışa aktar… beş seviyeyi ayrı klasörlere yazar.
 - **🧵 Dikiş (yumuşak geçiş).** Silahın üst ve alt yüzlerinde sol ve sağ yarı ortada sert bir çizgiyle buluşmaz, yumuşakça birbirine geçer. 3D önizleme, Roblox atlası ve Blender dışa aktarımı aynı geçişi taşır; yan yüzler ve katmanlar değişmez.
 - **3D'de 💡 Işık ve kendi arka planın.** Işığın yönü, gücü, rengi, yansımalar ve pozlama; hazır ışıklar. Arka plana kendi PNG / JPG resmin; render ve video onunla çıkabilir.
+- **Bıçaklarda keskin kenar.** Silah parçalarına ayır, bıçağın kesici kenarını modelden bulup ayrı bir "Keskin kenar" katmanına koyar; şerit genişliği ayarlanır.
 - **Fırçaya malzeme.** Fırçada Krom, Altın, Neon… seçilince darbe o malzemenin katmanına gider.
 - **Substance Painter İçin Dışa Aktar (.spp)**, desen açısı ve 🎲 rastgele yerleşim, 3D'de "🎮 Oyundaki gibi", açılış ekranında proje kartları.
 - **Roblox ışıma** gri bir EmissiveMask olarak yazılır (EmissiveMaskContent).

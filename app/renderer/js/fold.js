@@ -61,6 +61,24 @@ export function foldData(P, I, cx) { const G = sideGrid(P, I, cx); return { XS: 
 // the cut becomes a line on page L, in page fractions [u0, v0, u1, v1] (page R holds the same line mirrored, at 1 - u). Dikişleri
 // Eşitle evens out the two pages along these lines, because there the left half's colour meets the right half's.
 // buf: the template's model.bin (nv, ni, positions, normals, indices), meta: its meta.json
+/* The model's half thickness (max |x - cx| of its outer surface) at every pixel of page L, W x H: every triangle is drawn into the page with
+   |x - cx| interpolated across it, the largest value wins. Unlike sideGrid (one value per triangle, its widest corner) this follows a blade's
+   bevel down to its cutting edge, where the thickness goes to 0. Page R is the same mirrored (R[x] = L[W - 1 - x]). 0 = no model there. */
+export function thicknessPage(buf, meta, W, H) {
+  const dv = new DataView(buf), nv = dv.getUint32(0, true), ni = dv.getUint32(4, true); let o = 12;
+  const P = new Float32Array(buf, o, nv * 3); o += nv * 12; o += nv * 3; o += (4 - (nv * 3) % 4) % 4; const I = new Uint32Array(buf.slice(o, o + ni * 4));
+  let xmin = Infinity, xmax = -Infinity; for (let i = 0; i < nv; i++) { const x = P[i * 3]; if (x < xmin) xmin = x; if (x > xmax) xmax = x; }
+  const cx = (xmin + xmax) / 2, [z0, z1] = meta.z, [y0, y1] = meta.y, ku = W / (z1 - z0), kv = H / (y1 - y0), out = new Float32Array(W * H);
+  const U = new Float32Array(nv), V = new Float32Array(nv), T = new Float32Array(nv);
+  for (let i = 0; i < nv; i++) { U[i] = (P[i * 3 + 2] - z0) * ku; V[i] = (y1 - P[i * 3 + 1]) * kv; T[i] = Math.abs(P[i * 3] - cx); }
+  for (let t = 0; t < ni; t += 3) { const a = I[t], b = I[t + 1], c = I[t + 2], ax = U[a], ay = V[a], bx = U[b], by = V[b], cx2 = U[c], cy = V[c];
+    const area = (bx - ax) * (cy - ay) - (by - ay) * (cx2 - ax); if (Math.abs(area) < 1e-9) continue;
+    const x0 = Math.max(0, Math.floor(Math.min(ax, bx, cx2))), x1 = Math.min(W - 1, Math.ceil(Math.max(ax, bx, cx2))), yA = Math.max(0, Math.floor(Math.min(ay, by, cy))), yB = Math.min(H - 1, Math.ceil(Math.max(ay, by, cy)));
+    for (let y = yA; y <= yB; y++) { const py = y + 0.5; for (let x = x0; x <= x1; x++) { const px = x + 0.5;
+      const w0 = ((bx - px) * (cy - py) - (by - py) * (cx2 - px)) / area, w1 = ((cx2 - px) * (ay - py) - (cy - py) * (ax - px)) / area, w2 = 1 - w0 - w1;
+      if (w0 < -1e-4 || w1 < -1e-4 || w2 < -1e-4) continue; const v = w0 * T[a] + w1 * T[b] + w2 * T[c], i = y * W + x; if (v > out[i]) out[i] = v; } } }
+  return out;
+}
 export function foldSeams(buf, meta) {
   const dv = new DataView(buf), nv = dv.getUint32(0, true), ni = dv.getUint32(4, true); let o = 12;
   const P = new Float32Array(buf, o, nv * 3); o += nv * 12; const N = new Int8Array(buf, o, nv * 3); o += nv * 3; o += (4 - (nv * 3) % 4) % 4; const I = new Uint32Array(buf.slice(o, o + ni * 4));

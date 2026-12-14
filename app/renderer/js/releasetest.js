@@ -104,6 +104,17 @@ export async function run(S) {
       const V = new View(a, b, S); let draws = 0; const d0 = V.draw.bind(V); V.draw = () => { draws++; d0(); }; V.need = true; await wait(120); must(draws > 0, 'the view never drew');
       V.destroy(); const n = draws; V.need = true; await wait(200); must(draws === n, 'the frame loop still draws after destroy'); must(V._ro === null && V._mq === null, 'observer or media query kept');
       V.destroy(); host.remove(); return 'frame loop, resize observer, media query and timers stop; a second destroy() is harmless'; });
+    await kase('knife_edge', async () => {
+      /* "Silah parçalarına ayır" on knives: the thin cutting edge of the blade becomes its own layer, a rounded handle never gets one */
+      const out = [];
+      for (const id of ['knife_bayonet', 'knife_karambit', 'knife_m9']) {
+        await S.newDoc(id); await wait(400); const dk = S.doc, L = dk.face.layers[0]; dk.face.active = 0; L.ctx.fillStyle = '#7d8590'; L.ctx.fillRect(0, 0, dk.W, dk.H); L.touch();
+        const pr = S.splitByParts(); await wait(300); document.querySelector('#modalRoot .modal .btn.accent').click(); await pr; await wait(200);
+        const E = dk.face.layers.find(l => l.name === 'Keskin kenar'), A = dk.face.layers.filter(l => /^Ağız/.test(l.name)); must(E && !E.empty, id + ': no cutting-edge layer');
+        const cnt = (c) => { const p = readPixels(c); let n = 0; for (let i = 3; i < p.length; i += 16) if (p[i] > 127) n++; return n; }, ne = cnt(E.canvas), na = A.reduce((s, l) => s + (l.empty ? 0 : cnt(l.canvas)), 0);
+        must(ne > 0 && ne < na, id + ': edge ' + ne + ' vs blade ' + na);
+        out.push(id + ' ' + Math.round(ne / (ne + na) * 100) + '%'); }
+      return 'cutting edge split off: ' + out.join(', '); });
     await kase('small_fixes', async () => {
       const z = readPixels(canvas(4, 4), 0, 0, 0, 3); must(z.length === 0, 'zero-width read'); const z2 = readPixels(canvas(4, 4), 1, 1, -2, 2); must(z2.length === 0, 'negative read');
       const f = squareToQuad([[0, 0], [10, 0], [0, 10], [10, 10]]); let bad = 0; for (let u = 0; u <= 1; u += 0.05) for (let v = 0; v <= 1; v += 0.05) { const [x, y] = f(u, v); if (!Number.isFinite(x) || !Number.isFinite(y)) bad++; } must(!bad, bad + ' non-finite points of a folded quad');

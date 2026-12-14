@@ -12,7 +12,7 @@ import { atlasLayout, buildAtlas, robloxObj, ROBLOX_README, ROBLOX_README_EN } f
 import { foldedObj } from './blenderobj.js';
 import { wearMask, wearName, WEAR_STOPS } from './wear.js';
 import { exportSubstanceFolder, SUBSTANCE_README, SUBSTANCE_README_EN } from './substance.js';
-import { foldWeight, foldDv, foldSeams } from './fold.js';
+import { foldWeight, foldDv, foldSeams, thicknessPage } from './fold.js';
 import { setLang, tr, LANGS, currentLang } from './i18n.js';
 import { PERF, applyMode, setHistBudget, gpuInfo, gpuName, autoMode } from './perf.js';
 import { makeTools, TOOL_ORDER, tracePath, samplePath } from './tools.js';
@@ -1202,7 +1202,10 @@ async function splitByParts() {
     { key: 'keep', label: 'Ayrı katman olacak parça sayısı', type: 'range', min: 2, max: Math.max(2, Math.min(16, st.parts.length)), value: Math.min(8, Math.max(2, bigCount)) },
     { key: 'small', label: 'Kalanları "Küçük parçalar" katmanında topla', type: 'check', value: true },
     ...(knifeCat ? [{ type: 'info', label: 'Ağız ile sap modelde tek parçaysa, aşağıdaki kesme noktasından Sap olarak ayrılır (0 = bölme). Değer uçtan sapa doğru bıçak boyunun yüzdesidir.' },
-      { key: 'cutStock', label: 'Sap başlangıcı %', type: 'range', min: 0, max: 95, value: st.parts.length <= 3 ? 55 : 0 }]
+      { key: 'cutStock', label: 'Sap başlangıcı %', type: 'range', min: 0, max: 95, value: st.parts.length <= 3 ? 55 : 0 },
+      { key: 'edge', label: 'Keskin kenarı ayrı katman yap', type: 'check', value: true },
+      { key: 'edgeW', label: 'Keskin kenar genişliği %', type: 'range', min: 10, max: 80, value: 40 },
+      { type: 'info', label: 'Keskin kenar, modelde ağzın inceldiği yerdir: sırt kalınlığının bu yüzdesinden ince olan ve ağzın kenarına değen bölge. Yüzde büyüdükçe şerit genişler.' }]
     : [{ key: 'auto', label: pistolCat ? 'Tek parça gelen gövdeyi de böl (sürgü, gövde, kabza)' : 'Tek parça gelen gövdeyi de böl (namlu, el kundağı, gövde, kabza, dipçik)', type: 'check', value: true },
       ...(pistolCat ? [] : [{ type: 'info', label: 'Gövde modelde tek parçaysa, aşağıdaki kesme noktalarıyla Dipçik ve Ön kundak olarak da bölünür (0 = bölme). Değerler namludan dipçiğe doğru silah boyunun yüzdesidir.' },
         { key: 'cutStock', label: 'Dipçik başlangıcı %', type: 'range', min: 0, max: 95, value: defStock }, { key: 'cutFront', label: 'Ön kundak bitişi %', type: 'range', min: 0, max: 70, value: defFront }])]),
@@ -1239,6 +1242,8 @@ async function splitByParts() {
     let tg = lg; if (lg === body) { if (seg) { tg = segG[seg.lab[(y - seg.y0) * seg.w + (x - seg.x0)]]; if (!tg) continue; } else { const t = along(x); if (subS && !subS.empty && t >= cutS) tg = subS; else if (subF && !subF.empty && t < cutF) tg = subF; } }
     tg.u32[(y - tg.y0) * tg.w + (x - tg.x0)] = 0xffffffff; } }
   // with the shape cut its segments take the body's place; a separate piece named like a segment gets a number (Kabza, Kabza 2)
+  /* knives: the cutting edge (where the blade thins out, touching the blade's outline) leaves the blade group(s) for its own layer */
+  if (knifeCat && v.edge && !seg) { try { const E = await knifeEdge(d, groups.filter(gr => /^Ağız/.test(gr.name) && gr.u32), (v.edgeW || 40) / 100); if (E) groups.push(E); } catch (e) { api.log('knife edge', e && e.message); } }
   const outG = seg ? [...segG.made, ...groups.slice(1)] : groups;
   if (seg) { const used = {}; for (const G of outG) { const base = G.name.replace(/\s+\d+$/, ''); used[base] = (used[base] || 0) + 1; if (used[base] > 1) G.name = `${base} ${used[base]}`; } }
   const nl = outG.map(gr => { const n = new Layer(gr.name, d.W, d.H); Object.assign(n, { opacity: L.opacity, blend: L.blend, lockAlpha: L.lockAlpha, material: { ...L.material }, style: JSON.parse(JSON.stringify(L.style || {})) });
@@ -1248,6 +1253,30 @@ async function splitByParts() {
     ff.layers.splice(i, 1, ...nl.slice().reverse(), G); ff.active = i + nl.length; });
   toast(`${nl.length} katmana ayrıldı: ${outG.map(g => g.name).join(', ')}`, 4500);
 }
+/* the cutting edge of a knife: in every blade group on its own, the pixels whose model thickness (fold.js thicknessPage) is under
+   ratio x that blade's spine thickness (its 95th percentile), kept only where they connect to the blade's outline (a fuller in the middle stays).
+   Only flat pieces count as blades: full thickness under 45 % of the piece's mean width (measured on 12 knives: blades 0.16 - 0.39, handle parts\n   0.57 and more; a rounded handle part named Ağız also thins out
+   towards its outline and would get a false edge). The pixels move to one new group 'Keskin kenar'; null when no blade has an edge band
+   of at least 0.5 % of its pixels */
+async function knifeEdge(d, blades, ratio) {
+  if (!blades.length) return null; const W = d.W, H = d.H, R = d.side === 'R', th = thicknessPage(await api.guns.model(d.meta.id), d.meta, W, H), tAt = (x, y) => th[y * W + (R ? W - 1 - x : x)];
+  const ku = W / Math.abs(d.meta.z[1] - d.meta.z[0]), found = [];
+  for (const g of blades) { const bw = g.w, bh = g.h, own = new Uint8Array(bw * bh), tv = []; let n = 0;
+    for (let i = 0; i < bw * bh; i++) if (g.u32[i]) { own[i] = 1; n++; const v = tAt(g.x0 + i % bw, g.y0 + ((i / bw) | 0)); if (v > 0 && (n & 3) === 0) tv.push(v); }
+    if (n < 50 || tv.length < 10) continue; tv.sort((p, q) => p - q); const spine = tv[Math.floor(tv.length * 0.95)]; if (!(spine > 0)) continue;
+    const meanW = n / Math.max(bw, bh); if (2 * spine * ku > 0.45 * meanW) continue;   /* not flat: no blade */
+    const lim = spine * ratio, thin = new Uint8Array(bw * bh); for (let i = 0; i < bw * bh; i++) if (own[i] && tAt(g.x0 + i % bw, g.y0 + ((i / bw) | 0)) < lim) thin[i] = 1;
+    const edge = new Uint8Array(bw * bh), st = new Int32Array(bw * bh); let sp = 0, cnt = 0; const outside = (x, y) => x < 0 || y < 0 || x >= bw || y >= bh || !own[y * bw + x];
+    for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) { const i = y * bw + x; if (thin[i] && (outside(x - 1, y) || outside(x + 1, y) || outside(x, y - 1) || outside(x, y + 1))) { edge[i] = 1; st[sp++] = i; cnt++; } }
+    while (sp) { const i = st[--sp], x = i % bw; for (const j of [x > 0 ? i - 1 : -1, x < bw - 1 ? i + 1 : -1, i - bw, i + bw]) if (j >= 0 && j < bw * bh && thin[j] && !edge[j]) { edge[j] = 1; st[sp++] = j; cnt++; } }
+    if (cnt >= n * 0.005) found.push({ g, edge, cnt }); }
+  if (!found.length) return null;
+  const x0 = Math.min(...found.map(f => f.g.x0)), y0 = Math.min(...found.map(f => f.g.y0)), x1 = Math.max(...found.map(f => f.g.x1)), y1 = Math.max(...found.map(f => f.g.y1)), w = x1 - x0 + 1, h = y1 - y0 + 1;
+  const img = new ImageData(w, h), u32 = new Uint32Array(img.data.buffer); let px = 0;
+  for (const { g, edge } of found) for (let i = 0; i < edge.length; i++) if (edge[i]) { const X = g.x0 + i % g.w, Y = g.y0 + ((i / g.w) | 0); u32[(Y - y0) * w + (X - x0)] = 0xffffffff; g.u32[i] = 0; px++; }
+  return { name: 'Keskin kenar', parts: [], x0, y0, x1, y1, w, h, img, u32, px };
+}
+S.knifeEdge = knifeEdge;
 S.splitByParts = splitByParts; S.partStats = partStats; S.nameParts = nameParts; S.segmentBody = segmentBody;
 
 // ---------- autosave & crash recovery ----------
