@@ -82,7 +82,7 @@ function buildMenu() {
         m('Gauss bulanıklığı…', 'flt:blur', null), m('Hareket bulanıklığı…', 'flt:motion', null), m('Keskinleştir…', 'flt:sharpen', null), m('Gürültü ekle…', 'flt:noise', null), sep,
         m('Dalga…', 'flt:wave', null), m('Glitch…', 'flt:glitch', null), m('Pikselleştir…', 'flt:pixelate', null), m('Kabartma (Emboss)', 'flt:emboss', null), m('Kenar bul', 'flt:edges', null), sep,
         m('Skin: kenar aşınması…', 'flt:wear', null), m('Skin: kir / eskitme…', 'flt:grime', null) ] },
-      m('Katman stili (efektler)…', 'layerStyle', null), sep,
+      m('Katman stili (efektler)…', 'layerStyle', null), m('Bake (gölge ve kenar)…', 'bake', null), sep,
       m('Görüntü boyutu…', 'imageSize', 'CmdOrCtrl+Alt+I'), m('Tuval boyutu…', 'canvasSize', 'CmdOrCtrl+Alt+C'), sep,
       m('Bu yüzü diğer yüze aynala', 'mirrorSide', null), m('Dikişleri eşitle (sol / sağ kenar)…', 'seamMatch', null), m('Yüz değiştir (sol / sağ)', 'toggleSide', 'Tab', { registerAccelerator: false }) ] },
     { label: 'Katman', submenu: [

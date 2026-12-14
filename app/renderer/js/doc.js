@@ -415,6 +415,7 @@ export function materialMap(doc, s, k, kind, out = null) {
   const wm = face.wearMask, wbase = childrenOf(face.layers, null)[0];
   const flat = []; const walk = (pid, op, masks) => { let base = null; for (const ly of childrenOf(face.layers, pid)) { if (!ly.visible) { if (!ly.clip) base = false; continue; }
     if (ly.clip && base === false) continue;
+    if (ly.bake) continue;   /* the Bake group (bake.js) only shades the colour map; it has no material of its own */
     if (isPixel(ly) && ly.empty) { if (!ly.clip) base = false; continue; }
     let m2 = ly.mask && ly.maskOn ? [...masks, ly.mask] : masks; if (wm && pid == null && ly !== wbase && !ly.noWear && !isAdj(ly) && !ly.clip) m2 = [...m2, wm];
     if (isGroup(ly)) { walk(ly.id, op * ly.opacity, m2); base = null; continue; } if (isAdj(ly)) continue;
@@ -454,7 +455,7 @@ export async function serialize(doc, extra = {}) {
       // the base64 text exists only while this JSON is built; both Blobs were taken together above, so a cache change during
       // the conversion (another save, or the layer leaving the document) cannot mix two versions or drop the mask
       const png = pb ? await blobToB64(pb) : null, mask = mb ? await blobToB64(mb) : null;
-      layers.push({ id: ly.id, parent: ly.parent, kind: ly.kind || 'pixel', collapsed: ly.collapsed, name: ly.name, ownName: ly.ownName || undefined, visible: ly.visible, opacity: ly.opacity, blend: ly.blend, locked: ly.locked, lockAlpha: ly.lockAlpha, clip: ly.clip, material: ly.material, style: ly.style, text: ly.text, adj: ly.adj, mask, maskOn: ly.maskOn, noWear: ly.noWear || undefined, matBrush: ly.matBrush || undefined, png }); }
+      layers.push({ id: ly.id, parent: ly.parent, kind: ly.kind || 'pixel', collapsed: ly.collapsed, name: ly.name, ownName: ly.ownName || undefined, visible: ly.visible, opacity: ly.opacity, blend: ly.blend, locked: ly.locked, lockAlpha: ly.lockAlpha, clip: ly.clip, material: ly.material, style: ly.style, text: ly.text, adj: ly.adj, mask, maskOn: ly.maskOn, noWear: ly.noWear || undefined, matBrush: ly.matBrush || undefined, bake: ly.bake || undefined, png }); }
     faces[s] = { active: f.active, layers }; }
   return JSON.stringify({ app: 'kontra-skin-studio', version: 1, gun: doc.meta.id, meta: doc.meta.custom ? doc.meta : undefined, res: doc.res, W: doc.W, H: doc.H, wear: doc.wear || undefined, seam: doc.seam && (!doc.seam.on || doc.seam.w !== 16) ? doc.seam : undefined, faces, ...extra });
 }
@@ -480,7 +481,7 @@ export async function deserialize(json, meta, gunDir) {
     return out; };
   for (const s of ['L', 'R']) { const f = doc.faces[s], src = o.faces[s]; f.layers = [];
     const idMap = new Map();
-    for (const l of src.layers) { const ly = new Layer(l.ownName ? l.name : (LEGACY_NAMES[l.name] || l.name), doc.W, doc.H, l.kind || 'pixel'); Object.assign(ly, { visible: l.visible, opacity: l.opacity, blend: l.blend, locked: l.locked, lockAlpha: l.lockAlpha, clip: l.clip, material: l.material || { type: 'paint', ...MATERIALS.paint }, style: scaleStyle(l.style) || {}, text: scaleText(l.text) || null, adj: l.adj || null, collapsed: !!l.collapsed, maskOn: l.maskOn !== false, ownName: !!l.ownName, noWear: !!l.noWear, matBrush: l.matBrush || undefined });
+    for (const l of src.layers) { const ly = new Layer(l.ownName ? l.name : (LEGACY_NAMES[l.name] || l.name), doc.W, doc.H, l.kind || 'pixel'); Object.assign(ly, { visible: l.visible, opacity: l.opacity, blend: l.blend, locked: l.locked, lockAlpha: l.lockAlpha, clip: l.clip, material: l.material || { type: 'paint', ...MATERIALS.paint }, style: scaleStyle(l.style) || {}, text: scaleText(l.text) || null, adj: l.adj || null, collapsed: !!l.collapsed, maskOn: l.maskOn !== false, ownName: !!l.ownName, noWear: !!l.noWear, matBrush: l.matBrush || undefined, bake: l.bake || undefined });
       if (l.id != null) idMap.set(l.id, ly.id); ly._oldParent = l.parent ?? null;
       // each base64 string is dropped as soon as it is turned into bytes, so the parsed file shrinks layer by layer
       if (l.png) { const bytes = b64ToBytes(l.png); l.png = null; const img = await decode(bytes); put(ly.ctx, img); done(img); }

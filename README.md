@@ -106,6 +106,7 @@ When you are done, you export texture maps that are ready for Blender (or for Ro
 - **Wear levels.** The Wear slider in the document bar wears the paint from Factory New to Battle-Scarred, edges first, then surfaces; no pixel is deleted. File → Export all wear levels… writes the five levels to separate folders.
 - **🧵 Seam (soft join).** On the top and bottom faces of the gun the left and right halves no longer meet in a hard line in the middle; they blend softly. The 3D preview, the Roblox atlas and the Blender export carry the same blend; the side faces and the layers do not change.
 - **💡 Light and your own background in 3D.** Light direction, strength, colour, reflections and exposure, with presets. Your own PNG / JPG behind the model; renders and videos can use it.
+- **Bake (shadow and edges).** Image → Bake… computes shadow (AO), inner corners and edge light from the weapon's 3D model and adds them to both sides as layers, so textures do not look flat in the game.
 - **Cutting edge on knives.** Split into parts finds the blade's cutting edge from the model and puts it on its own "Cutting edge" layer; the band width can be set.
 - **Material on the brush.** Pick Chrome, Gold, Neon… in the brush and the stroke goes to a layer of that material.
 - **Export for Substance Painter (.spp)**, pattern angle and 🎲 random placement, "🎮 As in game" in 3D, project cards on the home screen.

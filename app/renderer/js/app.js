@@ -13,6 +13,7 @@ import { foldedObj } from './blenderobj.js';
 import { wearMask, wearName, WEAR_STOPS } from './wear.js';
 import { exportSubstanceFolder, SUBSTANCE_README, SUBSTANCE_README_EN } from './substance.js';
 import { foldWeight, foldDv, foldSeams, thicknessPage } from './fold.js';
+import { bakeModel, bakeCanvases } from './bake.js';
 import { setLang, tr, LANGS, currentLang } from './i18n.js';
 import { PERF, applyMode, setHistBudget, gpuInfo, gpuName, autoMode } from './perf.js';
 import { makeTools, TOOL_ORDER, tracePath, samplePath } from './tools.js';
@@ -543,7 +544,7 @@ function refreshSideTabs() { const d = S.doc; if (!d) return; const kn = d.meta.
   document.querySelectorAll('.side-tab small').forEach((el, i) => { const s = i ? 'R' : 'L'; el.textContent = ln && ln.to === s ? (s === 'R' ? '(sol yüzün aynası)' : '(sağ yüzün aynası)') : kn ? (i ? '(uç sağda)' : '(uç solda)') : (i ? '(namlu sağda)' : '(namlu solda)'); }); }
 
 // ---------- commands (menu + buttons) ----------
-const needDoc = new Set(['exportRoblox', 'exportSubstance', 'exportWear', 'exportAgain', 'seamMatch', 'viewRulers', 'viewGuides', 'viewGrid', 'viewSnap', 'gridSize', 'guideNew', 'guideClear', 'viewRotReset', 'viewRotL', 'viewRotR', 'transformDistort', 'transformWarp', 'pathToSel', 'pathFill', 'pathStroke', 'pathShape', 'pathText', 'pathDelete', 'layerGroup', 'layerUngroup', 'groupNew', 'maskAdd', 'maskFromSel', 'maskInvert', 'maskApply', 'maskDelete', 'maskToggle', 'maskEdit', 'splitParts', 'layerViaCut', 'imageSize', 'canvasSize', 'save', 'saveAs', 'place', 'export', 'exportSide', 'undo', 'redo', 'cut', 'copy', 'paste', 'fill', 'strokeSel', 'transform', 'flipH', 'flipV', 'defineBrush', 'definePattern', 'mirrorSide', 'toggleSide', 'layerNew', 'layerDup', 'layerDel', 'layerClip', 'layerMerge', 'layerFlatten', 'layerStyle', 'layerMaterial', 'layerViaCopy', 'layerUp', 'layerDown', 'selAll', 'selNone', 'selInvert', 'selGun', 'selLayer', 'selGrow', 'selShrink', 'selFeather', 'zoomIn', 'zoomOut', 'zoomFit', 'zoom100', 'viewLines', 'viewShade', 'viewParts', 'viewDim', 'view3d']);
+const needDoc = new Set(['exportRoblox', 'exportSubstance', 'exportWear', 'exportAgain', 'seamMatch', 'viewRulers', 'viewGuides', 'viewGrid', 'viewSnap', 'gridSize', 'guideNew', 'guideClear', 'viewRotReset', 'viewRotL', 'viewRotR', 'transformDistort', 'transformWarp', 'pathToSel', 'pathFill', 'pathStroke', 'pathShape', 'pathText', 'pathDelete', 'layerGroup', 'layerUngroup', 'groupNew', 'maskAdd', 'maskFromSel', 'maskInvert', 'maskApply', 'maskDelete', 'maskToggle', 'maskEdit', 'splitParts', 'bake', 'layerViaCut', 'imageSize', 'canvasSize', 'save', 'saveAs', 'place', 'export', 'exportSide', 'undo', 'redo', 'cut', 'copy', 'paste', 'fill', 'strokeSel', 'transform', 'flipH', 'flipV', 'defineBrush', 'definePattern', 'mirrorSide', 'toggleSide', 'layerNew', 'layerDup', 'layerDel', 'layerClip', 'layerMerge', 'layerFlatten', 'layerStyle', 'layerMaterial', 'layerViaCopy', 'layerUp', 'layerDown', 'selAll', 'selNone', 'selInvert', 'selGun', 'selLayer', 'selGrow', 'selShrink', 'selFeather', 'zoomIn', 'zoomOut', 'zoomFit', 'zoom100', 'viewLines', 'viewShade', 'viewParts', 'viewDim', 'view3d']);
 // commands that keep a pending move / free transform (besides zoom*, view*, theme:, lang:, perf*): undo cancels it, the transform commands and flips work on it
 const FLOAT_KEEP = new Set(['undo', 'redo', 'transform', 'transformDistort', 'transformWarp', 'flipH', 'flipV', 'requestClose', 'help', 'shortcuts', 'keymap', 'checkUpdate', 'gridSize', 'guideNew', 'guideClear', 'openGuns', 'gradientEdit']);
 S.cmd = async (c) => { idleKick();
@@ -644,6 +645,7 @@ S.cmd = async (c) => { idleKick();
     case 'maskEdit': if (!L || !L.mask) { toast('Bu katmanda maske yok.'); return; } S.maskEdit = !S.maskEdit; buildLayers(S); buildOptions(S); toast(S.maskEdit ? 'Maske düzenleniyor: siyah gizler, beyaz gösterir.' : 'Katman pikselleri düzenleniyor.'); break;    case 'layerStyle': await layerStyleDialog(S); buildLayers(S); break;
     case 'layerMaterial': await materialDialog(S); break;
     case 'splitParts': await splitByParts(); break;
+    case 'bake': await bakeCmd(); break;
     case 'layerViaCut': { if (!f.sel) { toast('Önce ayırmak istediğin yeri seç (Kement, Çerçeve ya da Parça Seç).'); return; } if (!L || L.locked) return; if (!isPixel(L)) { toast('Bu işlem piksel katmanları için.'); return; } const c2 = cutOut(L, f.sel, d.W, d.H), tok = beginPixels(L);
       const g2 = L.ctx; g2.save(); g2.globalCompositeOperation = 'destination-out'; g2.drawImage(f.sel, 0, 0); g2.restore(); L.touch(); const pix = endPixels(tok, 'Kes');
       /* the piece stays in the same group, right above its source */
@@ -1277,6 +1279,49 @@ async function knifeEdge(d, blades, ratio) {
   return { name: 'Keskin kenar', parts: [], x0, y0, x1, y1, w, h, img, u32, px };
 }
 S.knifeEdge = knifeEdge;
+// ---------- Bake (bake.js): shadow (AO + inner corners) and edge light from the 3D model, on both faces, as two layers on top ----------
+/* not a group: a group is composed on its own, so its multiply / screen layers would blend with nothing and cover the paint */
+/* the AO layer: grey = ao^contrast x (1 - cavity x k) (multiply), the edge layer: white with the blurred edge strength as alpha (screen).
+   Both faces get their own maps (page R is the model seen from the other side). With the live mirror on, only the source face is baked and the
+   mirror carries it over. d.bakeMaps keeps the raw maps for this session (Kenar Aşınması and Kir use them instead of the template lines) */
+const BAKE_DEF = { q: 'normal', ao: 70, aoC: 2, cav: 60, edge: 30, edgeW: 2 };
+async function bakeCmd() {
+  const d = S.doc; if (!d) return; if (d.meta.custom) { toast('Bake silah şablonlarında çalışır.'); return; } if (S.float) S.commitFloat('Taşı');
+  const o = { ...BAKE_DEF, ...(S.ui.bake || {}) };
+  const v = await dialog({ title: 'Bake (gölge ve kenar)', width: 580, fields: [
+    { type: 'info', label: 'Silahın 3D modelinden gölge (AO), iç köşe koyuluğu ve kenar ışığı hesaplanır, iki yüze de en üste iki "Bake" katmanı olarak eklenir. Dokular oyunda düz görünmez; gücü katmanların opaklığıyla sonradan da değişir. Kenar Aşınması ve Kir efektleri de bu kenarları kullanır.' },
+    { key: 'q', label: 'Kalite', type: 'select', value: o.q, options: [['fast', 'Hızlı'], ['normal', 'Normal'], ['high', 'Yüksek (yavaş)']] },
+    { key: 'ao', label: 'Gölge gücü %', type: 'range', min: 0, max: 100, value: o.ao },
+    { key: 'aoC', label: 'Gölge yoğunluğu', type: 'range', min: 1, max: 4, step: 0.1, value: o.aoC },
+    { key: 'cav', label: 'İç köşe koyuluğu %', type: 'range', min: 0, max: 100, value: o.cav },
+    { key: 'edge', label: 'Kenar ışığı %', type: 'range', min: 0, max: 100, value: o.edge },
+    { key: 'edgeW', label: 'Kenar ışığı genişliği (px)', type: 'range', min: 0, max: 20, step: 0.5, value: o.edgeW }], ok: 'Bake' });
+  if (!v) return; S.ui.bake = { ...v }; saveSettings();
+  const Q = { fast: { maxW: 768, dirs: 48 }, normal: { maxW: 1024, dirs: 96 }, high: { maxW: 2048, dirs: 160, shadow: 512 } }[v.q] || {};
+  const sides = d.mirrorLink ? [d.mirrorLink.from] : ['L', 'R'];
+  toast('Bake hesaplanıyor…', 60000); let r;
+  try { r = await bakeModel(await api.guns.model(d.meta.id), d.meta, d.W, d.H, { ...Q, sides, onProgress: (f) => toast(`Bake hesaplanıyor… ${Math.round(f * 100)}%`, 60000) }); }
+  catch (e) { api.log('bake', e && (e.stack || e.message)); toast('Bake yapılamadı: ' + (e && e.message), 6000); return; }
+  if (S.doc !== d) return;
+  d.bakeMaps = d.bakeMaps || {}; const W = d.W, H = d.H, before = {}, after = {};
+  for (const s of sides) { const R0 = r[s], c = bakeCanvases(R0); d.bakeMaps[s] = c; const f = d.faces[s]; before[s] = snapFace(f);
+    /* the AO grey at bake size, then scaled up smoothly */
+    const t = canvas(R0.w, R0.h, 'tmp'), tg = t.getContext('2d'), id = tg.createImageData(R0.w, R0.h), u = new Uint32Array(id.data.buffer), kc = v.cav / 100;
+    for (let i = 0; i < u.length; i++) { if (!R0.cov[i]) continue; const g = Math.round(255 * Math.pow(R0.ao[i] / 255, v.aoC) * (1 - kc * R0.cav[i] / 255)); u[i] = (255 << 24) | (g << 16) | (g << 8) | g; }
+    tg.putImageData(id, 0, 0);
+    const A = new Layer('Bake: gölge (AO)', W, H), E = new Layer('Bake: kenar ışığı', W, H);
+    for (const L of [A, E]) { L.noWear = true; L.bake = true; } A.blend = 'multiply'; A.opacity = v.ao / 100; E.blend = 'screen'; E.opacity = v.edge / 100;
+    { const g = A.ctx; g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; g.drawImage(t, 0, 0, W, H); g.globalCompositeOperation = 'destination-in'; g.drawImage(d.tpl[s].mask, 0, 0, W, H); g.globalCompositeOperation = 'source-over'; A.touch(); }
+    { const g = E.ctx; g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; if (v.edgeW > 0) g.filter = `blur(${v.edgeW * (d.res || 1)}px)`; g.drawImage(c.edge, 0, 0, W, H); g.filter = 'none'; if (v.edgeW > 0) { g.globalCompositeOperation = 'lighter'; g.drawImage(c.edge, 0, 0, W, H); g.globalCompositeOperation = 'source-over'; } g.globalCompositeOperation = 'destination-in'; g.drawImage(d.tpl[s].mask, 0, 0, W, H); g.globalCompositeOperation = 'source-over'; E.touch(); }
+    release(t);
+    /* a new bake replaces the old one; both layers go on top of the stack */
+    const keep = f.layers.filter(l => !l.bake); f.layers = [...keep, A, E]; f.active = Math.min(f.active, f.layers.length - 1); after[s] = snapFace(f); }
+  const bytes = sides.reduce((n, s) => n + onlyBytes(before[s].layers, after[s].layers), 0);
+  S.commit({ label: 'Bake', bytes, undo() { for (const s of sides) restoreFace(d.faces[s], before[s]); }, redo() { for (const s of sides) restoreFace(d.faces[s], after[s]); } });
+  for (const s of sides) S.faceRev[s]++; buildLayers(S); S.view.redraw(); update3d(true);
+  toast(sides.length === 2 ? 'Bake iki yüze de eklendi (en üstte iki "Bake" katmanı).' : 'Bake eklendi; aynalı yüz canlı aynayla güncellenir.', 4500);
+}
+S.bakeCmd = bakeCmd;
 S.splitByParts = splitByParts; S.partStats = partStats; S.nameParts = nameParts; S.segmentBody = segmentBody;
 
 // ---------- autosave & crash recovery ----------
@@ -1325,7 +1370,7 @@ api.onUpdate((u) => { const st = $('#stUpdate'); if (!st) return;
 const CMD_KEYS = [['new', 'Yeni skin', 'CmdOrCtrl+N'], ['newImage', 'Yeni boş resim', 'CmdOrCtrl+Alt+N'], ['open', 'Aç', 'CmdOrCtrl+O'], ['save', 'Kaydet', 'CmdOrCtrl+S'], ['saveAs', 'Farklı kaydet', 'CmdOrCtrl+Shift+S'], ['place', 'Fotoğraf yerleştir', 'CmdOrCtrl+Shift+P'],
   ['export', 'Dışa aktar', 'CmdOrCtrl+E'], ['exportRoblox', 'Roblox için dışa aktar', 'CmdOrCtrl+Shift+R'], ['undo', 'Geri al', 'CmdOrCtrl+Z'], ['redo', 'Yinele', 'CmdOrCtrl+Shift+Z'], ['transform', 'Serbest dönüştür', 'CmdOrCtrl+T'], ['fill', 'Doldur', 'Shift+F5'],
   ['layerNew', 'Yeni katman', 'CmdOrCtrl+Shift+N'], ['layerDup', 'Katmanı çoğalt', 'CmdOrCtrl+J'], ['layerGroup', 'Grupla', 'CmdOrCtrl+G'], ['layerUngroup', 'Grubu çöz', 'CmdOrCtrl+Shift+G'], ['layerMerge', 'Aşağı birleştir', 'CmdOrCtrl+Shift+E'], ['layerClip', 'Kırpma maskesi', 'CmdOrCtrl+Alt+G'],
-  ['splitParts', 'Parçalara ayır', 'CmdOrCtrl+Shift+K'], ['layerViaCut', 'Seçimi yeni katmana kes', 'CmdOrCtrl+Shift+J'], ['selAll', 'Tümünü seç', 'CmdOrCtrl+A'], ['selNone', 'Seçimi kaldır', 'CmdOrCtrl+D'], ['selInvert', 'Seçimi ters çevir', 'CmdOrCtrl+Shift+I'],
+  ['splitParts', 'Parçalara ayır', 'CmdOrCtrl+Shift+K'], ['bake', 'Bake (gölge ve kenar)', ''], ['layerViaCut', 'Seçimi yeni katmana kes', 'CmdOrCtrl+Shift+J'], ['selAll', 'Tümünü seç', 'CmdOrCtrl+A'], ['selNone', 'Seçimi kaldır', 'CmdOrCtrl+D'], ['selInvert', 'Seçimi ters çevir', 'CmdOrCtrl+Shift+I'],
   ['adj:hs', 'Ton / doygunluk', 'CmdOrCtrl+U'], ['adj:levels', 'Düzeyler', 'CmdOrCtrl+L'], ['adj:invert', 'Negatif', 'CmdOrCtrl+I'], ['zoomFit', 'Ekrana sığdır', 'CmdOrCtrl+0'], ['zoom100', '%100', 'CmdOrCtrl+1'], ['viewRulers', 'Cetveller', 'CmdOrCtrl+R'], ['viewGrid', 'Izgara', "CmdOrCtrl+'"], ['view3d', '3D önizleme', 'F3']];
 const accelFromEvent = (e) => { const k = e.key.length === 1 ? e.key.toUpperCase() : ({ ArrowUp: 'Up', ArrowDown: 'Down', ArrowLeft: 'Left', ArrowRight: 'Right', ' ': 'Space' }[e.key] || e.key); if (['Control', 'Shift', 'Alt', 'Meta'].includes(k)) return null; return [e.ctrlKey || e.metaKey ? 'CmdOrCtrl' : '', e.altKey ? 'Alt' : '', e.shiftKey ? 'Shift' : '', k].filter(Boolean).join('+'); };
 const pretty = (a) => (a || '—').replace('CmdOrCtrl', 'Ctrl');

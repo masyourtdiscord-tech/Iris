@@ -115,6 +115,20 @@ export async function run(S) {
         must(ne > 0 && ne < na, id + ': edge ' + ne + ' vs blade ' + na);
         out.push(id + ' ' + Math.round(ne / (ne + na) * 100) + '%'); }
       return 'cutting edge split off: ' + out.join(', '); });
+    await kase('bake', async () => {
+      /* Bake on both faces: two layers on top (multiply AO, screen edge light) that darken recesses, never touch the material map, survive save / open and go away with one undo */
+      await S.newDoc('deagle'); await wait(400); const db = S.doc;
+      for (const s of ['L', 'R']) { const f = db.faces[s], L = f.layers[f.layers.length - 1], g = L.ctx; g.fillStyle = '#c8a040'; g.fillRect(0, 0, db.W, db.H); L.touch(); }
+      const mtl0 = hashC(materialMap(db, 'L', 0.25, 'mtl')), col0 = flattenFace(db, 'L', '#000', 0.25), h0 = S.hist.pos;
+      const pr = S.bakeCmd(); await wait(300); document.querySelector('#modalRoot .modal .btn.accent').click(); await pr;
+      for (const s of ['L', 'R']) { const bl = db.faces[s].layers.filter(l => l.bake); must(bl.length === 2 && bl.every(l => !l.empty && l.noWear), s + ': bake layers ' + bl.map(l => l.name)); must(db.faces[s].layers.slice(-2).every(l => l.bake), s + ': bake layers not on top'); }
+      must(S.hist.pos === h0 + 1, 'not one undo step'); must(hashC(materialMap(db, 'L', 0.25, 'mtl')) === mtl0, 'the material map changed');
+      const col1 = flattenFace(db, 'L', '#000', 0.25), a = readPixels(col0), b = readPixels(col1); let darker = 0, n = 0; for (let i = 0; i < a.length; i += 4) { if (a[i + 3] < 255 || (a[i] === 0 && a[i + 1] === 0)) continue; n++; if (b[i] + b[i + 1] + b[i + 2] < a[i] + a[i + 1] + a[i + 2] - 30) darker++; }
+      must(darker > n * 0.02 && darker < n * 0.9, 'shaded pixels ' + darker + ' / ' + n);
+      /* Kir (grime) reads the baked inner corners: it runs on a paint layer and changes it */
+      { db.face.active = db.face.layers.findIndex(l => !l.bake && (l.kind || 'pixel') === 'pixel' && !l.empty); const GL = db.layer, gh0 = hashC(GL.canvas), gp = S.cmd('flt:grime'); await wait(400); document.querySelector('#modalRoot .modal .btn.accent').click(); await gp; await wait(100); must(hashC(GL.canvas) !== gh0, 'grime with the bake changed nothing'); }
+      const p2 = OUT + 'bake.kskin'; await S.saveTo(p2); await S.openProject(p2); await wait(600); const d2 = S.doc; must(d2.faces.L.layers.filter(l => l.bake).length === 2, 'bake flag lost on reopen');
+      S.cmd('undo'); return 'two bake layers per face; ' + Math.round(darker / n * 100) + '% of the gun shaded; material map unchanged; one undo step; kept on reopen'; });
     await kase('small_fixes', async () => {
       const z = readPixels(canvas(4, 4), 0, 0, 0, 3); must(z.length === 0, 'zero-width read'); const z2 = readPixels(canvas(4, 4), 1, 1, -2, 2); must(z2.length === 0, 'negative read');
       const f = squareToQuad([[0, 0], [10, 0], [0, 10], [10, 10]]); let bad = 0; for (let u = 0; u <= 1; u += 0.05) for (let v = 0; v <= 1; v += 0.05) { const [x, y] = f(u, v); if (!Number.isFinite(x) || !Number.isFinite(y)) bad++; } must(!bad, bad + ' non-finite points of a folded quad');
