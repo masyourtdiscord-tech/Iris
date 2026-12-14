@@ -209,6 +209,7 @@ Sayılar uygulamanın bütün süreçlerinin ayrılmış belleğidir (MB). Her a
 - Bedeli: dışa aktarma zayıf donanımda uzar, çünkü haritalar art arda üretilir. Bu belgede ekran kartı yokken yaklaşık 6,5 sn yerine 10 sn, dahili Intel'de 2,5 sn yerine 3,5 sn sürdü; RTX'te fark yok.
 - Dışa aktarılan dokular değişmedi: `npm run gold` 0.4.0 ile bit bit aynı sonucu verir.
 - 0.5'te boş katmanlar tuval tutmuyor ve geri alma adımları seçimin kutusuyla sınırlı (bellek planının 9. ve 6. adımları). Sonraki adım `docs/memory-plan.md` dosyasındadır: görünmeyen yüzü 8 GB altı bilgisayarlarda sıkıştırılmış saklamak.
+- 0.4.1 → 0.5.0 (`npm run mem`, 14 Aralık 2026, özel bellek MB, her ayar bir kez): Hafif, ekran kartı yok: boşta 836 → 657, dışa aktarma tepesi 946 → 918, dönüştürme tepesi 988 → 860, kaydetme tepesi 938 → 785, açma tepesi 1113 → 939. Hafif, Intel UHD: boşta 1137 → 815, dışa aktarma tepesi 1645 → 1452, dönüştürme tepesi 1399 → 969, kaydetme tepesi 1363 → 922, açma tepesi 1564 → 1473. Yukarıdaki hız tablosu hâlâ 0.4.1 ölçümüdür: 0.5.0 bir önceki commit ile aynı hızda boyar ve dışa aktarır (aynı test tek başına, ekran kartı yok, Normal: boyama 51 fps, dışa aktarma 7.7 s).
 
 ### Geliştiriciler için: test bayrakları
 

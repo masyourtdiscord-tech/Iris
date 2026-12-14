@@ -223,6 +223,7 @@ The numbers are the committed memory of all of the app's processes (MB). Every s
 - The cost: export takes longer on weak hardware, because the maps are built one after another. With this document it took about 10 s instead of 6.5 s without a GPU, and 3.5 s instead of 2.5 s on integrated Intel; no difference on the RTX.
 - Exported textures did not change: `npm run gold` gives a bit-identical result to 0.4.0.
 - In 0.5 empty layers hold no canvas and undo steps cover only the selection's box (steps 9 and 6 of the memory plan). The next step is in `docs/memory-plan.md`: keeping the hidden side compressed on PCs under 8 GB.
+- 0.4.1 → 0.5.0 (`npm run mem`, December 14, 2026, private MB, one run each): Light, no GPU: idle 836 → 657, export peak 946 → 918, transform peak 988 → 860, save peak 938 → 785, open peak 1113 → 939. Light, Intel UHD: idle 1137 → 815, export peak 1645 → 1452, transform peak 1399 → 969, save peak 1363 → 922, open peak 1564 → 1473. The speed table above is still the 0.4.1 measurement: 0.5.0 paints and exports at the same speed as the commit before it (same test run alone, no GPU, Normal: 51 fps painting, 7.7 s export).
 
 ### For developers: test flags
 
