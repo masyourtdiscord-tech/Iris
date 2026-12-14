@@ -3,7 +3,9 @@
 Her sürümde gelenler. En yeni sürüm en üstte.
 Kaynak: README ve git geçmişi (`main` ve ayrıntılı geçmiş için `yerel-gecmis` dalı).
 
-## Yayınlanmamış
+## 0.5.0 (2026-12-14)
+
+Yeni boyama özellikleri, daha az bellek ve yayın öncesi temizlik.
 
 ### Yeni
 
@@ -26,6 +28,10 @@ Kaynak: README ve git geçmişi (`main` ve ayrıntılı geçmiş için `yerel-ge
 - **Dikişleri Eşitle** iki yarının buluştuğu orta çizgiyi eşitler.
 - Seçenek çubuğu sığmayınca ‹ › okları çıkar; "Parçaya kilitle" boyutun hemen yanında.
 - Hatalar kırmızı bir kutuda kalır, sonraki bildirim onları silmez; dışa aktarma ilerlemeyi gösterir.
+- **Daha az bellek.** Boş bir katman, üzerine bir şey boyanana kadar hiç bellek tutmaz (yeni belgede, yeni katmanda, aynalanan boş katmanda). Doldur, Sil, Kontur, Kova, Degrade ve Şekil geri alma için tüm katmanı değil yalnız seçimin ya da parçanın kutusunu saklar; Kova ve Doldur da yalnız o kutuyu doldurur. Serbest dönüştürme ve taşıma, başlarken katmanın iki tam kopyasını almaz.
+- Menü adları tek biçimde (yalnız ilk harf büyük: "Yeni katman", "Görüntü boyutu…"); aynı komutun iki yazımı ve iki çevirisi kalmadı. Eski projelerdeki varsayılan katman adları ("Arka Plan", ayar katmanları) açılınca yeni yazıma geçer.
+- **Erişilebilirlik:** pencereler ekran okuyuculara pencere olarak tanıtılır, Tab tuşu açık pencerenin içinde kalır ve kapanınca odak eski yerine döner; klavyeyle gezerken odak halkası görünür; sistemde "hareketi azalt" açıksa geçişler kapanır; dar pencerelerde panel sütunu ve pencere satırları daralır. Katman Stili penceresi de diğerleriyle aynı pencere yapısını kullanır.
+- Çeviri artık metin kutularının ipucu yazısını, görsel açıklamalarını (alt), seçenek gruplarını, düğme değerlerini ve pencere başlığını da kapsar.
 
 ### Düzeltmeler
 
@@ -35,9 +41,12 @@ Kaynak: README ve git geçmişi (`main` ve ayrıntılı geçmiş için `yerel-ge
 - Katmanlar: en alta sürükleme, boşa bırakma geçmişe yazılmaz, gizli üst katman birleştirilmez, yüz değişince çoklu seçim temizlenir, katman adları ve kopyaları arayüz dilinde, yeni katman numarası tekrar etmez; opaklık / malzeme / ayar katmanı değişikliği 3D'de anında görünür.
 - Degrade düzenleyicide duraklar sürüklenir; kalem yolunu doldurma / kontur seçimi, maskeyi ve kilidi dikkate alır; Doldur ve Sil grup / ayar / metin katmanında boşa adım yazmaz; boş resim açmak değnek / kova "parça" modunu bozmaz; eksik şablon ve taşınmış proje anlaşılır mesaj verir; Roblox dışa aktarımı üzerine yazmadan sorar; 3D paneli ekran dışına kaçmaz, video kaydı sürerken düğmeler bekler; komut aramada Yinele bir kez görünür.
 
+- Sağlamlık: geri alma / yineleme adımı hata verirse geçmiş kaymaz ve geçmiş panelinden atlarken arayüz bir kez yenilenir; bozuk kayıtlı fırça ya da desen sessizce kaybolmaz (konsola yazılır), kaydedilemezse uyarı çıkar; bilinmeyen ayarlama komutu ve hata veren filtre katmanı bozmaz, önizlemeyi temizler; negatif parlaklık / doygunluk filtresi geçersiz olmaz; sıfır boyutlu piksel okuma hata vermez; kendi üstüne katlanan perspektif köşeleri sonsuz nokta üretmez; degrade simgesi sayfada iki kez çizilince boş kalmaz; 3D ışık düğmesinin seçili çerçevesi görünür.
+
 ### Test
 
 - Yeni: `sptest`, `fixtest`, `tooltest`, `robloxtest`, `weartest`, `uxtest`.
+- `tools/check-i18n.mjs` (`npm run check-i18n`, CI'da): `source.json` koddaki metinlerle, dil dosyaları `source.json` ile birebir mi; eksik, eskimiş, boş, yer tutucusu farklı ya da yalnız büyük/küçük harfle ayrılan anahtar kalmasın. `i18n-extract.mjs --check` hiçbir şey yazmadan denetler.
 
 ## 0.4.2 (2026-12-11)
 

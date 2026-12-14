@@ -8,7 +8,7 @@ export const HELP = {
   <li><b>Boya kovası (G)</b>: “Tüm parça” ile tek tıkla bir parçayı renk ya da desenle (karbon, kamuflaj…) doldur.</li>
   <li><b>Kırpma maskesi (Ctrl+Alt+G)</b>: üstteki katman sadece alttaki katmanın boyalı yerlerinde görünür. Desen ya da fotoğrafı bir şeklin içine koymanın en kolay yolu.</li>
   <li><b>Düz çizgi</b>: fırçayla <kbd>Ctrl</kbd> basılı sürükle, bırakınca düz bir çizgi çizilir (<kbd>Shift</kbd>: 45° adımlarla, <kbd>Esc</kbd>: vazgeç). Silgi ve diğer boya araçlarında da çalışır.</li>
-  <li><b>Diğer yüze aynala</b> (Görüntü → Bu Yüzü Diğer Yüze Aynala): diğer yüz bu yüze bağlanır; sen o yüzü düzenleyene kadar buradaki her değişikliği kendiliğinden izler.</li></ul>
+  <li><b>Diğer yüze aynala</b> (Görüntü → Bu yüzü diğer yüze aynala): diğer yüz bu yüze bağlanır; sen o yüzü düzenleyene kadar buradaki her değişikliği kendiliğinden izler.</li></ul>
   <h4>3. Fotoğraf ve fırça ekle</h4><p>Fotoğrafı pencereye <b>sürükleyip bırak</b>, <kbd>Ctrl+V</kbd> ile yapıştır ya da Dosya → Fotoğraf Yerleştir. Yeni katman olur ve serbest dönüştürme açılır: köşelerden büyüt, dışarıdan döndür, <kbd>Enter</kbd> ile uygula. Bir seçim varken yerleştirilen fotoğraf seçimin içine konur (katman maskesiyle).</p>
   <p>Kendi fırçan: Fırçalar panelinde “+ Fırça” (PNG, JPG ya da Photoshop <b>.abr</b>). Ya da bir şekil seçip “Seçimden fırça”. Desenler için aynısı Desenler sekmesinde.</p>
   <h4>4. Malzeme</h4><p>Her katmanın bir <b>malzemesi</b> var (Katmanlar panelinde sarı etiket): boya, parlak lake, metal, altın kakma, krom, kauçuk, gravür, neon… 3D önizleme ve dışa aktarılan haritalar bunu kullanır.</p>

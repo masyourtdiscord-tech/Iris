@@ -1,7 +1,7 @@
 {
   "name": "iris-skin-studio",
   "productName": "Iris",
-  "version": "0.4.2",
+  "version": "0.5.0",
   "description": "Iris",
   "main": "app/main.js",
   "author": "Iris",
@@ -17,6 +17,7 @@
     "fuzz": "electron . --selftest=fuzztest",
     "templates": "node tools/make-templates.mjs",
     "check-assets": "node tools/check-assets.mjs --quiet",
+    "check-i18n": "node tools/check-i18n.mjs",
     "dist": "node tools/dist.mjs",
     "dist:full": "node tools/dist.mjs --full"
   },

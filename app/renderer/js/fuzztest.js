@@ -106,7 +106,7 @@ export async function run(S) {
     if (S.float) out.push('a float is left open'); if (S.live) out.push('S.live is left set');
     return out; };
   const floatBad = () => { const F = S.float, d = doc(), o = []; if (!F) return o;
-    for (const [k, c] of [['img', F.img], ['base', F.base], ['tok.before', F.tok && F.tok.before]]) if (!c || !(c.width > 0)) o.push('float ' + k + ' released');
+    for (const [k, c] of [['img', F.img]]) if (!c || !(c.width > 0)) o.push('float ' + k + ' released');
     if (F.sel0 && (F.sel0.width !== d.W || F.sel0.height !== d.H)) o.push('float sel0 size ' + F.sel0.width + 'x' + F.sel0.height);
     const lv = S.live && S.live.canvas; if (!lv || !(lv.width > 0)) o.push('float live canvas released');
     return o; };

@@ -101,6 +101,19 @@ When you are done, you export texture maps that are ready for Blender (or for Ro
 - **Languages.** English, Deutsch, Русский, Türkçe (View → Language or the home screen). The choice is remembered.
 - **Custom shortcuts.** Help → Customize Shortcuts: tool keys and menu shortcuts can be changed.
 
+### New in v0.5
+
+- **Wear levels.** The Wear slider in the document bar wears the paint from Factory New to Battle-Scarred, edges first, then surfaces; no pixel is deleted. File → Export all wear levels… writes the five levels to separate folders.
+- **🧵 Seam (soft join).** On the top and bottom faces of the gun the left and right halves no longer meet in a hard line in the middle; they blend softly. The 3D preview, the Roblox atlas and the Blender export carry the same blend; the side faces and the layers do not change.
+- **💡 Light and your own background in 3D.** Light direction, strength, colour, reflections and exposure, with presets. Your own PNG / JPG behind the model; renders and videos can use it.
+- **Material on the brush.** Pick Chrome, Gold, Neon… in the brush and the stroke goes to a layer of that material.
+- **Export for Substance Painter (.spp)**, pattern angle and 🎲 random placement, "🎮 As in game" in 3D, project cards on the home screen.
+- **Roblox glow** is written as a grey EmissiveMask (EmissiveMaskContent).
+- **Less memory.** An empty layer holds no memory until something is painted on it. Fill, Delete, Stroke, Paint Bucket, Gradient and Shape keep only the box of the selection or part for undo. Free transform no longer copies the whole layer when it starts.
+- **Accessibility.** Dialogs are announced as dialogs, Tab stays inside the open dialog; a focus ring shows while you move with the keyboard; "reduce motion" in the system turns transitions off; the layout tightens in narrow windows.
+- **Translation** also covers placeholders, image descriptions, option groups and button values; menu names use one style ("New layer").
+- Everything that changed: [CHANGELOG.md](CHANGELOG.md).
+
 ### New in v0.4.2
 
 - **Command search (Ctrl+K).** Type part of a command's name in your language (blur, layer, mirror…), pick it with the arrow keys and press Enter. Every menu command is there, with its shortcut.
@@ -209,7 +222,7 @@ The numbers are the committed memory of all of the app's processes (MB). Every s
 - Where the gain comes from: one copy per undo step, smaller template data, no per-layer mask cache, temporary canvases released when a job ends and when the app is idle, and an export that builds one map at a time.
 - The cost: export takes longer on weak hardware, because the maps are built one after another. With this document it took about 10 s instead of 6.5 s without a GPU, and 3.5 s instead of 2.5 s on integrated Intel; no difference on the RTX.
 - Exported textures did not change: `npm run gold` gives a bit-identical result to 0.4.0.
-- The next steps are in `docs/memory-plan.md` (no canvas for empty layers, keeping the hidden side compressed).
+- In 0.5 empty layers hold no canvas and undo steps cover only the selection's box (steps 9 and 6 of the memory plan). The next step is in `docs/memory-plan.md`: keeping the hidden side compressed on PCs under 8 GB.
 
 ### For developers: test flags
 
@@ -270,6 +283,8 @@ npm test
 ```
 
 `npm test` first runs the source check (every script is parsed; comments that swallow the rest of a line are caught), then opens the app and runs the self test. The self test uses its own profile and never touches your settings or backups. For a weak computer: `npm test -- --lowend`.
+
+For the translations, `npm run check-i18n`: `source.json` must match the texts in the code, and `en.json`, `de.json` and `ru.json` must match `source.json` (no missing, stale, empty or placeholder-mismatched keys). CI runs it on every push. Before a release, run in this order: `npm test`, `npm run check-assets`, `npm run check-i18n`, `npm run mem`, `npm run perf`, then `npm run dist`.
 
 The test drives the app with its real tools:
 - bucket, part select, brush, eraser, smudge;

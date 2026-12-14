@@ -62,7 +62,7 @@ export async function run(S) {
 
     await kase('palette', async () => { const items = await api.menu.items(); must(items.length > 80 && items.every(i => i.cmd && i.label), 'items ' + items.length);
       await S.cmd('palette'); await wait(150); const box = document.getElementById('palette'); must(box, 'opened'); const inp = box.querySelector('input');
-      const before = S.doc.faces[S.doc.side].layers.length; const { tr } = await import('./i18n.js'); inp.value = tr('Yeni Katman').toLowerCase(); inp.dispatchEvent(new Event('input')); await wait(50);
+      const before = S.doc.faces[S.doc.side].layers.length; const { tr } = await import('./i18n.js'); inp.value = tr('Yeni katman').toLowerCase(); inp.dispatchEvent(new Event('input')); await wait(50);
       const first = box.querySelector('.pl-item.on .pl-l'); must(first, 'a result'); const label = first.textContent; await shot('palette_open');
       key(inp, 'Enter'); await wait(300); must(!document.getElementById('palette'), 'closed after Enter'); const after = S.doc.faces[S.doc.side].layers.length;
       must(after === before + 1, `layers ${before} -> ${after} (ran "${label}")`);

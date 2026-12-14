@@ -27,7 +27,8 @@ export function memLedger() { const o = { count: 0, bytes: 0, tags: {} };
 export function release(...cs) { for (const c of cs) if (c && ((typeof HTMLCanvasElement !== 'undefined' && c instanceof HTMLCanvasElement) || (typeof OffscreenCanvas !== 'undefined' && c instanceof OffscreenCanvas))) c.width = c.height = 0; }
 export function ctx2d(c) { return c.getContext('2d', { willReadFrequently: false }); }
 // read pixels from a copy, never from the canvas itself: a read-back makes Chromium move that canvas to the slow CPU path
-export function readPixels(src, x = 0, y = 0, w = src.width, h = src.height) { const c = canvas(w, h, 'tmp'); try { const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(src, x, y, w, h, 0, 0, w, h); return g.getImageData(0, 0, w, h).data; } finally { release(c); } }
+// an empty or negative rectangle (zero-size layer, a probe outside a 0 px source) returns no pixels instead of throwing IndexSizeError
+export function readPixels(src, x = 0, y = 0, w = src.width, h = src.height) { w = Math.floor(w) || 0; h = Math.floor(h) || 0; if (w <= 0 || h <= 0) return new Uint8ClampedArray(0); const c = canvas(w, h, 'tmp'); try { const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(src, x, y, w, h, 0, 0, w, h); return g.getImageData(0, 0, w, h).data; } finally { release(c); } }
 export function cloneCanvas(c, tag = 'misc') { const n = canvas(c.width, c.height, tag); n.getContext('2d').drawImage(c, 0, 0); return n; }
 export function loadImage(src) { return new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('Görsel yüklenemedi: ' + String(src).slice(0, 80))); i.src = src; }); }
 export function fileUrl(p) { return 'file:///' + p.replace(/\\/g, '/').split('/').map(encodeURIComponent).join('/').replace(/^([A-Za-z])%3A/, '$1:'); }
@@ -64,8 +65,14 @@ function errorBox(msg) { let b = document.getElementById('toastErr'); if (!b) { 
 // onChange(values) gives a live preview; resolves to values or null.
 // select options are [value, label] or [value, label, true]: true marks a name the user typed, which is never translated.
 // Dialogs stack: one opened from another sits on top (first in #modalRoot) and only the top one answers Enter / Escape.
-export function dialog({ title, fields = [], body = null, ok = 'Tamam', cancel = 'İptal', onChange = null, width = null }) {
+// title may be text or nodes; extra: footer buttons on the left (before İptal / Tamam); modalStyle replaces the width style;
+// enterFromInput false: Enter typed in an input box does not close the dialog (dialogs whose boxes are edited live).
+// Accessibility: role="dialog", aria-modal, aria-labelledby (the title); Tab / Shift+Tab stay inside the top dialog; focus goes back where it was on close.
+let dlgSeq = 0;
+const FOCUSABLE = 'button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),a[href],[tabindex]:not([tabindex="-1"])';
+export function dialog({ title, fields = [], body = null, ok = 'Tamam', cancel = 'İptal', onChange = null, width = null, extra = null, modalStyle = null, enterFromInput = true }) {
   return new Promise((resolve) => {
+    const opener = document.activeElement;
     const vals = {}; const root = document.getElementById('modalRoot');
     const mb = h('div', { class: 'mb' });
     /* number boxes: an empty or half-typed value keeps the last good one, the value is held to min / max, and the box keeps what is being typed until it is left */
@@ -97,15 +104,21 @@ export function dialog({ title, fields = [], body = null, ok = 'Tamam', cancel =
     }
     if (body) mb.append(body);
     const mf = h('div', { class: 'mf' }); let okBtn = null, done = false;
+    if (extra) mf.append(...[extra].flat(), h('span', { style: 'flex:1' }));
     if (cancel) mf.append(h('button', { class: 'btn', onclick: () => close(null) }, cancel));
     if (ok) mf.append(okBtn = h('button', { class: 'btn accent', onclick: () => close(vals) }, ok));
-    const m = h('div', { class: 'modal', style: width ? `width:${width}px` : '' }, h('h3', {}, title), mb, mf);
+    const tid = 'dlgTitle' + (++dlgSeq);
+    const m = h('div', { class: 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': tid, style: modalStyle || (width ? `width:${width}px` : '') }, h('h3', { id: tid }, title), mb, mf);
     const back = h('div', { class: 'back', style: `z-index:${50 + root.children.length}`, onmousedown: (e) => { if (e.target === back) close(null); } }, m);
-    const close = (v) => { if (done) return; done = true; back.remove(); document.removeEventListener('keydown', key, true); resolve(v); };
+    const close = (v) => { if (done) return; done = true; back.remove(); document.removeEventListener('keydown', key, true); if (opener && opener.isConnected && typeof opener.focus === 'function' && !root.firstElementChild) { try { opener.focus({ preventScroll: true }); } catch (e) { /* focus is a courtesy */ } } resolve(v); };
     /* Enter on a button inside the dialog is left to the button (İptal, body buttons); a dialog whose box someone else removed is closed as cancelled */
     const key = (e) => { if (!back.isConnected) { close(null); return; } if (root.firstElementChild !== back) return;
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(null); }
-      else if (e.key === 'Enter' && !e.isComposing && e.target.tagName !== 'TEXTAREA' && !(e.target.tagName === 'BUTTON' && m.contains(e.target))) { e.preventDefault(); e.stopPropagation(); close(ok ? vals : null); } };
+      else if (e.key === 'Tab') { /* focus trap: Tab past the last control comes back to the first, Shift+Tab before the first goes to the last */
+        const list = [...m.querySelectorAll(FOCUSABLE)].filter(el => el.offsetParent !== null || el === document.activeElement); if (!list.length) { e.preventDefault(); return; }
+        const i = list.indexOf(document.activeElement);
+        if (e.shiftKey && i <= 0) { e.preventDefault(); list[list.length - 1].focus(); } else if (!e.shiftKey && (i === -1 || i === list.length - 1)) { e.preventDefault(); list[0].focus(); } }
+      else if (e.key === 'Enter' && !e.isComposing && e.target.tagName !== 'TEXTAREA' && !(e.target.tagName === 'BUTTON' && m.contains(e.target)) && (enterFromInput || e.target.tagName !== 'INPUT')) { e.preventDefault(); e.stopPropagation(); close(ok ? vals : null); } };
     document.addEventListener('keydown', key, true);
     root.prepend(back);
     const first = m.querySelector('input,select'); if (first) { first.focus(); if (first.type === 'text') first.select(); } else if (okBtn) okBtn.focus();

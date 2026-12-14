@@ -1,6 +1,6 @@
 // All tools. Each tool: { id, name, key, icon, opts: [...], down(e,p), move(e,p), up(e,p), overlay(g,view), cursorRadius() }
 import { canvas, release, clamp, toast, dialog, hex2rgb, readPixels } from './util.js';
-import { Stroke, combineSel, maskFromPath, partMask, floodMask, maskFromAlphaArray, fillThrough, maskBBox, rectClip, drawLocked } from './paint.js';
+import { Stroke, combineSel, maskFromPath, partMask, floodMask, maskFromAlphaArray, fillThrough, maskBBox, rectClip, drawLocked, selBox, padBox } from './paint.js';
 import { beginPixels, endPixels } from './history.js';
 import { Layer, composeFace, MATERIALS } from './doc.js';
 
@@ -14,7 +14,7 @@ const ICON = {
   brush: '<path d="M20.7 3.3a1 1 0 00-1.4 0L10 12.6l1.4 1.4 9.3-9.3a1 1 0 000-1.4zM8.5 14c-2 0-3.5 1.5-3.5 3.5 0 1-.8 1.9-2 2 1 1 2.3 1.5 3.5 1.5 2.5 0 4.5-2 4.5-4.5 0-.9-.3-1.7-.9-2.3z"/>',
   clone: '<path d="M9 3h6v4h-2v2h5l2 4v2H4v-2l2-4h5V7H9zM5 17h14v4H5z"/>',
   eraser: '<path d="M15.1 3.6l5.3 5.3a2 2 0 010 2.8L12 20H6.5l-3-3a2 2 0 010-2.8l8.8-8.8a2 2 0 012.8 0zM6 13.5l4.5 4.5h1l2.5-2.5L9.5 11z"/>',
-  gradient: '<defs><linearGradient id="gg"><stop offset="0" stop-color="currentColor"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/></linearGradient></defs><rect x="3" y="5" width="18" height="14" rx="2" fill="url(#gg)" stroke="currentColor"/>',
+  gradient: '<defs><linearGradient id="{gid}"><stop offset="0" stop-color="currentColor"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/></linearGradient></defs><rect x="3" y="5" width="18" height="14" rx="2" fill="url(#{gid})" stroke="currentColor"/>',
   bucket: '<path d="M10 2l8 8-7 7-7-7 4-4-2-2zm9 11s2 2.3 2 3.5a2 2 0 01-4 0c0-1.2 2-3.5 2-3.5zM5 10h11L11 15z"/>',
   smudge: '<path d="M9 3c1 0 2 1 2 2v5l1-1c.8-.8 2-.8 2.8 0L16 10c.8.8.8 2 0 2.8L11 18H7l-3-3V8c0-1 1-2 2-2s2 1 2 2V5c0-1 .5-2 1-2z"/>',
   dodge: '<circle cx="9" cy="9" r="5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12.5 12.5L20 20" stroke="currentColor" stroke-width="2.5"/>',
@@ -25,7 +25,9 @@ const ICON = {
   rotate: '<path d="M12 4a8 8 0 107.4 5h-2.2A6 6 0 1112 6v3l4-4-4-4z"/>',
   zoom: '<circle cx="10" cy="10" r="6" fill="none" stroke="currentColor" stroke-width="2"/><path d="M14.5 14.5L20 20" stroke="currentColor" stroke-width="2.5"/><path d="M7 10h6M10 7v6" stroke="currentColor" stroke-width="2"/>',
 };
-export const iconSvg = (id) => `<svg viewBox="0 0 24 24" fill="currentColor">${ICON[id] || ''}</svg>`;
+/* an icon with its own <defs> (the gradient) gets a fresh id on every copy: the same id twice in the page made the second copy paint with the first one's gradient (or nothing once that was removed) */
+let iconSeq = 0;
+export const iconSvg = (id) => { const s = ICON[id] || '', gid = s.includes('{gid}') ? 'icg' + (++iconSeq) : ''; return `<svg viewBox="0 0 24 24" fill="currentColor">${gid ? s.replace(/\{gid\}/g, gid) : s}</svg>`; };
 const selOp = (e, def) => (e.shiftKey && e.altKey) ? 'int' : e.shiftKey ? 'add' : e.altKey ? 'sub' : def;
 const pressureOf = (e) => (e.pointerType === 'pen' ? (e.pressure || 0.5) : 1);
 /* click counter for double-clicks: Electron's pointerdown always reports e.detail = 0, so a down within 400 ms and 5 screen px of the last one counts as the next click */
@@ -116,7 +118,7 @@ export function makeTools(S) {
   T.burn = paintTool('burn', 'Yakma (Koyulaştır)', 'O', 'burn', { icon: 'dodge' });
 
   // ---------- selection tools ----------
-  T.marquee = { id: 'marquee', name: 'Seçim Çerçevesi', key: 'M', icon: 'marquee', snaps: true,
+  T.marquee = { id: 'marquee', name: 'Seçim çerçevesi', key: 'M', icon: 'marquee', snaps: true,
     opts: [{ k: 'shape', type: 'seg', options: [['rect', 'Dikdörtgen'], ['ellipse', 'Elips']] }, { k: 'op', type: 'seg', options: [['new', 'Yeni'], ['add', 'Ekle'], ['sub', 'Çıkar'], ['int', 'Kesiştir']] }, { k: 'feather', label: 'Yumuşatma', type: 'number', min: 0, max: 200, unit: 'px' }],
     down(e, p) { this.a = p; this.b = p; this.op = selOp(e, S.opts.marquee.op); }, move(e, p) { if (!this.a) return; let [x, y] = p; if (e.shiftKey && this.op !== 'add') { const d = Math.max(Math.abs(x - this.a[0]), Math.abs(y - this.a[1])); x = this.a[0] + Math.sign(x - this.a[0]) * d; y = this.a[1] + Math.sign(y - this.a[1]) * d; } this.b = [x, y]; S.view.redrawOver(); },
     up() { if (!this.a) return; const [x0, y0] = this.a, [x1, y1] = this.b; this.a = null; S.view.redrawOver(); const D = doc();
@@ -140,7 +142,7 @@ export function makeTools(S) {
       const m = maskFromPath(D.W, D.H, g => { g.moveTo(...pts[0]); for (const q of pts) g.lineTo(...q); g.closePath(); }, S.opts.lasso.feather); S.applySel(m, this.op, 'Kement'); },
     overlay(g, v) { if (!this.pts) return; g.setLineDash([5, 4]); g.strokeStyle = '#fff'; g.beginPath(); this.pts.forEach((q, i) => { const [x, y] = v.toScr(...q); i ? g.lineTo(x, y) : g.moveTo(x, y); }); if (this.hover && S.opts.lasso.kind === 'poly') g.lineTo(...v.toScr(...this.hover)); g.stroke(); g.setLineDash([]); } };
 
-  T.wand = { id: 'wand', name: 'Parça Seç / Sihirli Değnek', key: 'W', icon: 'wand',
+  T.wand = { id: 'wand', name: 'Parça seç / Sihirli değnek', key: 'W', icon: 'wand',
     opts: [{ k: 'mode', type: 'seg', options: [['part', 'Silah parçası'], ['color', 'Renk (değnek)']] }, { k: 'op', type: 'seg', options: [['new', 'Yeni'], ['add', 'Ekle'], ['sub', 'Çıkar'], ['int', 'Kesiştir']] },
       { k: 'tol', label: 'Tolerans', type: 'range', min: 0, max: 255 }, { k: 'contig', label: 'Bitişik', type: 'check' }, { k: 'all', label: 'Tüm katmanlar', type: 'check' }],
     down(e, [x, y]) { const D = doc(), op = selOp(e, S.opts.wand.op); let m;
@@ -166,7 +168,7 @@ export function makeTools(S) {
     up() { if (this.grp) { S.endGroupMove(this.grp); this.grp = null; return; } if (this.drag) { this.drag = null; S.commitFloat('Taşı'); } },
     nudge(dx, dy) { if (!editable(false)) return; S.beginFloat('move'); if (!S.float) return; S.float.cx += dx; S.float.cy += dy; S.updateFloat(); S.commitFloat('Kaydır'); } };
 
-  T.transform = { id: 'transform', name: 'Serbest Dönüştür', key: '', icon: 'move', hidden: true, snaps: true,
+  T.transform = { id: 'transform', name: 'Serbest dönüştür', key: '', icon: 'move', hidden: true, snaps: true,
     opts: [{ k: 'tinfo', type: 'transformInfo' }],
     hit(p) { const F = S.float, v = S.view; if (!F) return null; const cs = S.floatCorners(); const [mx, my] = v.toScr(...p);
       if (F.mode === 'distort' || F.mode === 'warp') { const arr = F.mode === 'distort' ? F.q : F.P, key = F.mode === 'distort' ? 'q' : 'P';
@@ -226,10 +228,10 @@ export function makeTools(S) {
       if (mt) { const id = g.getImageData(0, 0, D.W, D.H), p = id.data; for (let i = 0; i < p.length; i += 4) { const a = (p[i] * 0.3 + p[i + 1] * 0.59 + p[i + 2] * 0.11) / 255 * p[i + 3]; p[i] = p[i + 1] = p[i + 2] = 255; p[i + 3] = a; } g.putImageData(id, 0, 0);
         const tok = beginPixels(mt), mg = mt.ctx; mg.save(); mg.globalAlpha = o.opacity / 100; mg.globalCompositeOperation = 'destination-out'; if (m) mg.drawImage(m, 0, 0); else mg.fillRect(0, 0, D.W, D.H); mg.globalCompositeOperation = 'lighter'; mg.drawImage(t, 0, 0); mg.restore(); mt.touch(); release(t, ownM); S.commit(endPixels(tok, 'Maske degradesi')); return; }
       /* transparency lock keeps the blend mode (drawLocked); source-atop alone painted every mode as Normal */
-      const tok = beginPixels(L); const lg = L.ctx; if (L.lockAlpha) drawLocked(lg, L.canvas, t, o.blendMode || 'source-over', o.opacity / 100, { x: 0, y: 0, w: D.W, h: D.H }); else { lg.save(); lg.globalAlpha = o.opacity / 100; lg.globalCompositeOperation = o.blendMode || 'source-over'; lg.drawImage(t, 0, 0); lg.restore(); } L.touch(); release(t, ownM); S.commit({ ...endPixels(tok, 'Degrade'), usesColor: true }); },
+      const tok = beginPixels(L, m ? padBox(selBox(m), 2, D.W, D.H) : null); const lg = L.ctx; if (L.lockAlpha) drawLocked(lg, L.canvas, t, o.blendMode || 'source-over', o.opacity / 100, { x: 0, y: 0, w: D.W, h: D.H }); else { lg.save(); lg.globalAlpha = o.opacity / 100; lg.globalCompositeOperation = o.blendMode || 'source-over'; lg.drawImage(t, 0, 0); lg.restore(); } L.touch(); release(t, ownM); S.commit({ ...endPixels(tok, 'Degrade'), usesColor: true }); },
     overlay(g, v) { if (!this.a) return; const [ax, ay] = v.toScr(...this.a), [bx, by] = v.toScr(...this.b); g.strokeStyle = '#fff'; g.lineWidth = 2; g.beginPath(); g.moveTo(ax, ay); g.lineTo(bx, by); g.stroke(); g.fillStyle = S.fg; g.beginPath(); g.arc(ax, ay, 5, 0, 7); g.fill(); g.stroke(); g.fillStyle = S.bg; g.beginPath(); g.arc(bx, by, 5, 0, 7); g.fill(); g.stroke(); } };
 
-  T.bucket = { id: 'bucket', name: 'Boya Kovası', key: 'G', icon: 'bucket',
+  T.bucket = { id: 'bucket', name: 'Boya kovası', key: 'G', icon: 'bucket',
     opts: [{ k: 'target', type: 'seg', options: [['part', 'Tüm parça'], ['color', 'Benzer renk'], ['sel', 'Seçim / katman']] }, { k: 'source', type: 'seg', options: [['fg', 'Renk'], ['pattern', 'Desen'], ['tint', 'Desen + renk']] }, { k: 'patScale', label: 'Desen ölçeği', type: 'range', min: 10, max: 800, unit: '%' }, { k: 'patAngle', label: 'Desen açısı', type: 'range', min: -180, max: 180, unit: '°' }, { type: 'buttons', items: [['🎲 Rastgele yerleşim', 'patShuffle']] },
       { k: 'tol', label: 'Tolerans', type: 'range', min: 0, max: 255 }, { k: 'contig', label: 'Bitişik', type: 'check' }, { k: 'all', label: 'Tüm katmanlar', type: 'check' }, { k: 'opacity', label: 'Opaklık', type: 'range', min: 1, max: 100, unit: '%' }],
     down(e, [x, y]) { if (!editable()) return; const D = doc(), o = S.opts.bucket, L = layer(); let m = null;
@@ -245,7 +247,7 @@ export function makeTools(S) {
         if (k > 0) { mg.globalAlpha = o.opacity / 100 * k; mg.globalCompositeOperation = 'lighter'; if (m) { const t2 = canvas(D.W, D.H, 'tmp'), t2g = t2.getContext('2d'); t2g.fillStyle = '#fff'; t2g.fillRect(0, 0, D.W, D.H); t2g.globalCompositeOperation = 'destination-in'; t2g.drawImage(m, 0, 0); mg.drawImage(t2, 0, 0); release(t2); } else { mg.fillStyle = '#fff'; mg.fillRect(0, 0, D.W, D.H); } }
         mg.restore(); mt.touch(); release(ownM); S.commit(endPixels(tok, 'Maskeyi doldur')); return; }
       /* patScale % is relative to the full-size texture: a Hafif document (res 0.5) draws the tile at half size in its own pixels */
-      const tok = beginPixels(L); const usePat = o.source === 'pattern' || o.source === 'tint'; fillThrough(L, m, { color: S.fg, pattern: usePat ? S.pattern && S.pattern.tile : null, tint: o.source === 'tint' ? S.fg : null, patScale: o.patScale / 100 * (D.res || 1), patAngle: o.patAngle || 0, patOx: (o.patOx || 0) * (D.res || 1), patOy: (o.patOy || 0) * (D.res || 1), opacity: o.opacity / 100, W: D.W, H: D.H }); release(ownM); S.commit({ ...endPixels(tok, 'Boya kovası'), usesColor: o.source !== 'pattern' }); } };
+      const tok = beginPixels(L, m ? padBox(selBox(m), 2, D.W, D.H) : null); const usePat = o.source === 'pattern' || o.source === 'tint'; fillThrough(L, m, { color: S.fg, pattern: usePat ? S.pattern && S.pattern.tile : null, tint: o.source === 'tint' ? S.fg : null, patScale: o.patScale / 100 * (D.res || 1), patAngle: o.patAngle || 0, patOx: (o.patOx || 0) * (D.res || 1), patOy: (o.patOy || 0) * (D.res || 1), opacity: o.opacity / 100, W: D.W, H: D.H }); release(ownM); S.commit({ ...endPixels(tok, 'Boya kovası'), usesColor: o.source !== 'pattern' }); } };
 
   T.eyedropper = { id: 'eyedropper', name: 'Damlalık', key: 'I', icon: 'eyedropper', opts: [{ k: 'sample', type: 'seg', options: [['all', 'Tüm katmanlar'], ['layer', 'Bu katman']] }, { k: 'avg', type: 'select', label: 'Örnek', options: [['1', 'Tek nokta'], ['3', '3×3 ortalama'], ['5', '5×5 ortalama']] }],
     down(e, p) { this.pick(e, p); }, move(e, p) { if (e.buttons) this.pick(e, p); },
@@ -274,7 +276,7 @@ export function makeTools(S) {
       const draw = (g) => { this.path(g, a, b); if (o.fill && o.kind !== 'line') { g.fillStyle = S.fg; g.fill(); } if (o.stroke || o.kind === 'line') { g.lineWidth = o.width; g.lineJoin = 'round'; g.lineCap = 'round'; g.strokeStyle = o.fill && o.kind !== 'line' ? S.bg : S.fg; g.stroke(); } };
       if (o.newLayer) { S.addLayer('Şekil', (L) => draw(L.ctx)); }
       else { /* while a layer mask is being edited the shape goes into the mask (black hides, white shows), never into the layer's pixels */
-        const mt = S.maskTarget(), L = mt || layer(), tok = beginPixels(L); const t = canvas(D.W, D.H, 'tmp'), tg = t.getContext('2d'); draw(tg); if (face().sel) { /* clip to the selection */ tg.globalCompositeOperation = 'destination-in'; tg.drawImage(face().sel, 0, 0); }
+        const mt = S.maskTarget(), L = mt || layer(), tok = beginPixels(L, face().sel ? padBox(selBox(face().sel), 2, D.W, D.H) : null); const t = canvas(D.W, D.H, 'tmp'), tg = t.getContext('2d'); draw(tg); if (face().sel) { /* clip to the selection */ tg.globalCompositeOperation = 'destination-in'; tg.drawImage(face().sel, 0, 0); }
         if (mt) { const mg = mt.ctx; mg.save(); mg.globalCompositeOperation = 'destination-out'; mg.drawImage(t, 0, 0); const id = tg.getImageData(0, 0, D.W, D.H), q = id.data; for (let i = 0; i < q.length; i += 4) { const al = (q[i] * 0.3 + q[i + 1] * 0.59 + q[i + 2] * 0.11) / 255 * q[i + 3]; q[i] = q[i + 1] = q[i + 2] = 255; q[i + 3] = al; } tg.putImageData(id, 0, 0); mg.globalCompositeOperation = 'lighter'; mg.drawImage(t, 0, 0); mg.restore(); mt.touch(); release(t); S.commit(endPixels(tok, 'Şekil')); return; }
         L.ctx.save(); L.ctx.globalCompositeOperation = L.lockAlpha ? 'source-atop' : 'source-over'; L.ctx.drawImage(t, 0, 0); L.ctx.restore(); L.touch(); release(t); S.commit({ ...endPixels(tok, 'Şekil'), usesColor: true }); } },
     overlay(g, v) { if (!this.a) return; g.save(); v.docXf(g); this.path(g, this.a, this.b); g.restore(); g.strokeStyle = '#4c8dff'; g.lineWidth = 1.5; g.setLineDash([4, 3]); g.stroke(); g.setLineDash([]); } };
@@ -302,7 +304,7 @@ export function makeTools(S) {
         g.fillStyle = '#fff'; g.strokeStyle = '#2d8ceb'; g.fillRect(x - 4, y - 4, 8, 8); g.strokeRect(x - 4, y - 4, 8, 8); } } };
 
   // ---------- navigation ----------
-  T.hand = { id: 'hand', name: 'El (Kaydır)', key: 'H', icon: 'hand', opts: [{ k: 'info', type: 'info', label: 'Sürükle: kaydır · Boşluk tuşunu basılı tut: her araçta el' }],
+  T.hand = { id: 'hand', name: 'El (kaydır)', key: 'H', icon: 'hand', opts: [{ k: 'info', type: 'info', label: 'Sürükle: kaydır · Boşluk tuşunu basılı tut: her araçta el' }],
     down(e) { this.last = [e.offsetX, e.offsetY]; }, move(e) { if (!this.last || !e.buttons) return; S.view.pan(e.offsetX - this.last[0], e.offsetY - this.last[1]); this.last = [e.offsetX, e.offsetY]; }, up() { this.last = null; } };
   T.rotate = { id: 'rotate', name: 'Görünümü Döndür', key: 'R', icon: 'rotate', opts: [{ k: 'info', type: 'info', label: 'Sürükle: döndür (Shift: 15° adım) · Çift tık ya da Esc: sıfırla' }, { k: 'rb', type: 'buttons', items: [['Sıfırla (0°)', 'viewRotReset'], ['-90°', 'viewRotL'], ['+90°', 'viewRotR']] }],
     clicks: clickCounter(),

@@ -18,11 +18,22 @@ export class View {
     this.scale = 0.2; this.ox = 0; this.oy = 0; this.rot = 0; this.dpr = window.devicePixelRatio || 1;
     this.need = true; this.needOver = true; this.ants = null; this.antsKey = ''; this.phase = 0; this.mouse = null; this.lastViewChange = 0;
     this.cache = {}; this._st = {}; this._cDoc = null; this.opts = { lines: true, linesAlpha: 0.85, shade: false, shadeAlpha: 0.55, parts: false, dim: true, rulers: false, guides: true, grid: false, gridSize: 64, snap: true };
-    new ResizeObserver(() => this.resize()).observe(el.parentElement); this.resize();
+    /* every timer, observer and listener the view starts is kept here, so destroy() can stop them all */
+    this._dead = false;
+    this._ro = new ResizeObserver(() => this.resize()); this._ro.observe(el.parentElement); this.resize();
     // a new device pixel ratio (window moved to a monitor with another scaling) keeps the CSS size, so the observer above stays silent
-    const dprWatch = () => { const m = matchMedia(`(resolution: ${window.devicePixelRatio || 1}dppx)`); m.addEventListener('change', () => { this.resize(); dprWatch(); }, { once: true }); }; dprWatch();
-    const loop = () => { if (this.need) { this.need = false; this.needOver = true; this.draw(); } if (this.needOver) { this.needOver = false; this.drawOver(); } requestAnimationFrame(loop); }; requestAnimationFrame(loop);
-    setInterval(() => { if (this.S.doc && this.S.doc.face.sel) { this.phase ^= 1; this.needOver = true; } }, 380);
+    const dprWatch = () => { if (this._dead) return; const m = matchMedia('(resolution: ' + (window.devicePixelRatio || 1) + 'dppx)'), on = () => { this._mq = null; this.resize(); dprWatch(); }; m.addEventListener('change', on, { once: true }); this._mq = { m, on }; }; dprWatch();
+    const loop = () => { if (this._dead) return; if (this.need) { this.need = false; this.needOver = true; this.draw(); } if (this.needOver) { this.needOver = false; this.drawOver(); } this._raf = requestAnimationFrame(loop); }; this._raf = requestAnimationFrame(loop);
+    this._antsTimer = setInterval(() => { if (this.S.doc && this.S.doc.face.sel) { this.phase ^= 1; this.needOver = true; } }, 380);
+  }
+  /* stops the view: the resize observer, the DPR media query, the frame loop, the marching-ants timer and the pending ants timeout; the cached composites are released */
+  destroy() {
+    if (this._dead) return; this._dead = true;
+    if (this._ro) { this._ro.disconnect(); this._ro = null; }
+    if (this._mq) { this._mq.m.removeEventListener('change', this._mq.on); this._mq = null; }
+    cancelAnimationFrame(this._raf); clearInterval(this._antsTimer); clearTimeout(this._antsT);
+    for (const k of Object.keys(this.cache)) { relEntry(this.cache[k]); delete this.cache[k]; }
+    if (typeof this.dropSt === 'function') this.dropSt();
   }
   resize() { const r = this.el.parentElement.getBoundingClientRect(); this.dpr = window.devicePixelRatio || 1; for (const c of [this.el, this.over]) { c.width = Math.max(1, Math.round(r.width * this.dpr)); c.height = Math.max(1, Math.round(r.height * this.dpr)); } this.cw = r.width; this.ch = r.height; this.antsKey = ''; this.dropSt(); this.need = true; }
   get doc() { return this.S.doc; }

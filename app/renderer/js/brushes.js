@@ -1,6 +1,6 @@
 // Brush tips, brush presets, Photoshop .abr import, and fill patterns.
 // A tip is a canvas whose alpha is the paint coverage (white RGB). Presets add spacing and dynamics.
-import { canvas, loadImage, imageFromBytes, canvasToPngBytes, clamp } from './util.js';
+import { canvas, loadImage, imageFromBytes, canvasToPngBytes, clamp, toast } from './util.js';
 import { bytesToB64, b64ToBytes } from './doc.js';
 
 const TIP = 256;
@@ -139,11 +139,13 @@ const plain = (v) => v === null || ['number', 'boolean', 'string'].includes(type
 export async function saveBrushOverrides(list) {
   const out = {}; for (const b of list.filter(b => b.builtin)) { const spec = BUILTIN.find(s => s[0] === b.id); if (!spec) continue; const def = { ...DEF, ...spec[3] }, ov = {};
     for (const [k, v] of Object.entries(b)) if (!FIXED.has(k) && plain(v) && (v ?? null) !== (def[k] ?? null)) ov[k] = v; if (Object.keys(ov).length) out[b.id] = ov; }
-  await window.api.user.writeJson(BUILTIN_FILE, out);
+  try { await window.api.user.writeJson(BUILTIN_FILE, out); } catch (e) { console.warn('brushes-builtin.json not saved', e); }
 }
 export async function saveUserBrushes(list) {
   const out = []; for (const b of list.filter(b => !b.builtin)) { const { tip, ...rest } = b; out.push({ ...rest, tipPng: loadedTipPng.get(tip) || bytesToB64(await canvasToPngBytes(tip)) }); }
-  await window.api.user.writeJson('brushes.json', out); await saveBrushOverrides(list);
+  /* a failed write keeps the old file; the brushes stay usable in this session */
+  try { await window.api.user.writeJson('brushes.json', out); } catch (e) { console.warn('brushes.json not saved', e); toast('Fırçalar kaydedilemedi; bu oturumda kullanılabilir.'); }
+  await saveBrushOverrides(list);
 }
 // builtins: the built-in brush objects that get the saved settings back (default: the list of the last defaultBrushes() call)
 export async function loadUserBrushes(builtins = lastBuiltins) {
@@ -151,16 +153,16 @@ export async function loadUserBrushes(builtins = lastBuiltins) {
   if (ov && typeof ov === 'object') for (const b of builtins) { const o = ov[b.id]; if (o && typeof o === 'object') for (const [k, v] of Object.entries(o)) if (!FIXED.has(k) && plain(v)) b[k] = v; }
   const arr = await window.api.user.readJson('brushes.json', []); const out = []; if (!Array.isArray(arr)) return out;
   // tips saved by older versions (unlimited .abr tips) are scaled down to TIP_MAX here for painting only; the stored original is kept (loadedTipPng)
-  for (const b of arr) { try { const img = await imageFromBytes(b64ToBytes(b.tipPng)); let c = canvas(img.width, img.height); c.getContext('2d').drawImage(img, 0, 0); if (Math.max(c.width, c.height) > TIP_MAX) { c = squareTip(c, TIP_MAX); loadedTipPng.set(c, b.tipPng); } const { tipPng, ...rest } = b; out.push({ ...rest, tip: c }); } catch (e) { } }
+  for (const b of arr) { try { const img = await imageFromBytes(b64ToBytes(b.tipPng)); let c = canvas(img.width, img.height); c.getContext('2d').drawImage(img, 0, 0); if (Math.max(c.width, c.height) > TIP_MAX) { c = squareTip(c, TIP_MAX); loadedTipPng.set(c, b.tipPng); } const { tipPng, ...rest } = b; out.push({ ...rest, tip: c }); } catch (e) { console.warn('brushes.json: a saved brush could not be read and was skipped', b && b.name, e); } }
   return out;
 }
 export async function saveUserPatterns(list) {
   const out = []; for (const p of list.filter(p => !p.builtin)) out.push({ id: p.id, name: p.name, png: bytesToB64(await canvasToPngBytes(p.tile)) });
-  await window.api.user.writeJson('patterns.json', out);
+  try { await window.api.user.writeJson('patterns.json', out); } catch (e) { console.warn('patterns.json not saved', e); toast('Desenler kaydedilemedi; bu oturumda kullanılabilir.'); }
 }
 export async function loadUserPatterns() {
   const arr = await window.api.user.readJson('patterns.json', []); const out = []; if (!Array.isArray(arr)) return out;
-  for (const p of arr) { try { const img = await imageFromBytes(b64ToBytes(p.png)); const c = canvas(img.width, img.height); c.getContext('2d').drawImage(img, 0, 0); out.push({ id: p.id, name: p.name, tile: c }); } catch (e) { } }
+  for (const p of arr) { try { const img = await imageFromBytes(b64ToBytes(p.png)); const c = canvas(img.width, img.height); c.getContext('2d').drawImage(img, 0, 0); out.push({ id: p.id, name: p.name, tile: c }); } catch (e) { console.warn('patterns.json: a saved pattern could not be read and was skipped', p && p.name, e); } }
   return out;
 }
 export const DEFAULT_SWATCHES = ['#000000', '#ffffff', '#5b606a', '#2b2e35', '#8d929b', '#c9a456', '#e8c66a', '#b87333', '#7a1f1f', '#d43a2f', '#ff7a1a', '#ffd23a', '#3fa34d', '#1f6f5c', '#2a9df4', '#1f3d8a', '#6a3fd0', '#b03ad4', '#ff4fa3', '#e9dcc0', '#6b4a2b', '#3a2416', '#00e5ff', '#39ff14'];

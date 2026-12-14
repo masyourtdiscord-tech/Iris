@@ -67,5 +67,9 @@ jobs:
           Write-Host "$($files.Count) file(s) passed node --check"
           exit 0
 
-      # tools/i18n-extract.mjs is not run here: it has no check mode, it always rewrites
-      # app/renderer/i18n/source.json (and missing.json), so it cannot act as a gate.
+      # Translations: source.json must match the code (i18n-extract.mjs --check, writes nothing) and every
+      # language file must match source.json (no missing, stale or empty keys, same placeholders, no case-only duplicates).
+      - name: Translation check (tools/check-i18n.mjs)
+        run: |
+          node tools/check-i18n.mjs
+          exit $LASTEXITCODE

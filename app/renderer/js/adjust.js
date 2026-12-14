@@ -4,7 +4,7 @@ import { currentLang, tr } from './i18n.js';
 import { canvas, release, dialog, h, clamp, hex2rgb, toast } from './util.js';
 import { beginPixels, endPixels } from './history.js';
 import { MATERIALS, descendantIds } from './doc.js';
-import { adjPixels } from './adjcore.js';
+import { adjPixels, adjFilter } from './adjcore.js';
 
 // apply fn(srcCanvas) -> canvas to the active layer, only inside the selection. The result is always a new canvas that only the caller
 // holds (the preview in S.live, or a copy drawn into the layer): runAdjust releases it once it is drawn or replaced.
@@ -28,18 +28,18 @@ const memo = new Map();
 function memoize(slot, key, make) { const m = memo.get(slot); if (m && m.key === key) return m.val; memo.delete(slot); const val = make(); memo.set(slot, { key, val }); return val; }
 
 const ADJ = {
-  bc: { title: 'Parlaklık / Kontrast', fields: [{ key: 'b', label: 'Parlaklık', type: 'range', min: -100, max: 100, value: 0 }, { key: 'c', label: 'Kontrast', type: 'range', min: -100, max: 100, value: 0 }],
-    fn: (v) => viaFilter(`brightness(${1 + v.b / 100}) contrast(${1 + v.c / 100})`) },
-  hs: { title: 'Ton / Doygunluk', fields: [{ key: 'h', label: 'Ton', type: 'range', min: -180, max: 180, value: 0 }, { key: 's', label: 'Doygunluk', type: 'range', min: -100, max: 100, value: 0 }, { key: 'l', label: 'Açıklık', type: 'range', min: -100, max: 100, value: 0 }],
-    fn: (v) => viaFilter(`hue-rotate(${v.h}deg) saturate(${1 + v.s / 100}) brightness(${1 + v.l / 100})`) },
+  bc: { title: 'Parlaklık / kontrast', fields: [{ key: 'b', label: 'Parlaklık', type: 'range', min: -100, max: 100, value: 0 }, { key: 'c', label: 'Kontrast', type: 'range', min: -100, max: 100, value: 0 }],
+    fn: (v) => viaFilter(adjFilter('bc', v)) },
+  hs: { title: 'Ton / doygunluk', fields: [{ key: 'h', label: 'Ton', type: 'range', min: -180, max: 180, value: 0 }, { key: 's', label: 'Doygunluk', type: 'range', min: -100, max: 100, value: 0 }, { key: 'l', label: 'Açıklık', type: 'range', min: -100, max: 100, value: 0 }],
+    fn: (v) => viaFilter(adjFilter('hs', v)) },
   levels: { title: 'Düzeyler', fields: [{ key: 'lo', label: 'Siyah nokta', type: 'range', min: 0, max: 253, value: 0 }, { key: 'gm', label: 'Orta ton (gama)', type: 'range', min: 10, max: 300, value: 100 }, { key: 'hi', label: 'Beyaz nokta', type: 'range', min: 2, max: 255, value: 255 }],
     fn: (v) => viaPixels(d => adjPixels('levels', v, d)) },
-  balance: { title: 'Renk Dengesi', fields: [{ key: 'r', label: 'Camgöbeği ↔ Kırmızı', type: 'range', min: -100, max: 100, value: 0 }, { key: 'g', label: 'Macenta ↔ Yeşil', type: 'range', min: -100, max: 100, value: 0 }, { key: 'b', label: 'Sarı ↔ Mavi', type: 'range', min: -100, max: 100, value: 0 }],
-    fn: (v) => viaPixels(d => { for (let i = 0; i < d.length; i += 4) { const l = (d[i] + d[i + 1] + d[i + 2]) / 765, w = 4 * l * (1 - l) * 0.9 + 0.1; d[i] += v.r * w; d[i + 1] += v.g * w; d[i + 2] += v.b * w; } }) },
-  bw: { title: 'Siyah Beyaz', instant: true, fn: () => viaFilter('grayscale(1)') },
-  invert: { title: 'Negatif', instant: true, fn: () => viaFilter('invert(1)') },
-  tint: { title: 'Renk Tonu (Tint)', fields: [{ key: 'c', label: 'Renk', type: 'color', value: '#c9a456' }, { key: 'a', label: 'Güç', type: 'range', min: 0, max: 100, value: 100 }],
-    fn: (v) => { const [r, g, b] = hex2rgb(v.c); return viaPixels(d => { for (let i = 0; i < d.length; i += 4) { const l = (d[i] * 0.3 + d[i + 1] * 0.59 + d[i + 2] * 0.11) / 255, k = v.a / 100; const tr = l < 0.5 ? 2 * l * r : 255 - 2 * (1 - l) * (255 - r), tg = l < 0.5 ? 2 * l * g : 255 - 2 * (1 - l) * (255 - g), tb = l < 0.5 ? 2 * l * b : 255 - 2 * (1 - l) * (255 - b); d[i] += (tr - d[i]) * k; d[i + 1] += (tg - d[i + 1]) * k; d[i + 2] += (tb - d[i + 2]) * k; } }); } },
+  balance: { title: 'Renk dengesi', fields: [{ key: 'r', label: 'Camgöbeği ↔ Kırmızı', type: 'range', min: -100, max: 100, value: 0 }, { key: 'g', label: 'Macenta ↔ Yeşil', type: 'range', min: -100, max: 100, value: 0 }, { key: 'b', label: 'Sarı ↔ Mavi', type: 'range', min: -100, max: 100, value: 0 }],
+    fn: (v) => viaPixels(d => adjPixels('balance', v, d)) },
+  bw: { title: 'Siyah beyaz', instant: true, fn: () => viaFilter(adjFilter('bw', {})) },
+  invert: { title: 'Negatif', instant: true, fn: () => viaFilter(adjFilter('invert', {})) },
+  tint: { title: 'Renk tonu (Tint)', fields: [{ key: 'c', label: 'Renk', type: 'color', value: '#c9a456' }, { key: 'a', label: 'Güç', type: 'range', min: 0, max: 100, value: 100 }],
+    fn: (v) => viaPixels(d => adjPixels('tint', v, d)) },
   blur: { title: 'Gauss Bulanıklığı', fields: [{ key: 'r', label: 'Yarıçap (px)', type: 'range', min: 0, max: 100, step: 0.5, value: 4, px: true }], fn: (v) => viaFilter(`blur(${v.r}px)`) },
   sharpen: { title: 'Keskinleştir', fields: [{ key: 'a', label: 'Miktar', type: 'range', min: 0, max: 300, value: 80 }, { key: 'r', label: 'Yarıçap (px)', type: 'range', min: 0.5, max: 10, step: 0.5, value: 1.5, px: true }],
     fn: (v) => (src) => { const W = src.width, H = src.height, bl = canvas(W, H, 'tmp'), bg = bl.getContext('2d', { willReadFrequently: true }); bg.filter = `blur(${v.r}px)`; bg.drawImage(src, 0, 0); const B = bg.getImageData(0, 0, W, H).data; release(bl); const c = canvas(W, H, 'tmp'), g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(src, 0, 0); const id = g.getImageData(0, 0, W, H), d = id.data, k = v.a / 100; for (let i = 0; i < d.length; i += 4) { d[i] += (d[i] - B[i]) * k; d[i + 1] += (d[i + 1] - B[i + 1]) * k; d[i + 2] += (d[i + 2] - B[i + 2]) * k; } g.putImageData(id, 0, 0); return c; } },
@@ -56,12 +56,12 @@ function valueNoise(W, H, cell, seed) { const gw = Math.ceil(W / cell) + 2, gh =
 function linesBlur(S, r) { const d = S.doc, t = d.tpl[d.side], c = canvas(d.W, d.H, 'tmp'), g = c.getContext('2d', { willReadFrequently: true }); g.filter = `blur(${Math.max(0.5, r)}px)`; g.drawImage(t.lines, 0, 0); g.filter = 'none'; const data = g.getImageData(0, 0, d.W, d.H).data; release(c); return data; }
 Object.assign(ADJ, {
   posterize: { title: 'Posterleştir', fields: [{ key: 'n', label: 'Düzey', type: 'range', min: 2, max: 32, value: 5 }], fn: (v) => viaPixels(d => adjPixels('posterize', v, d)) },
-  threshold: { title: 'Eşik', fields: [{ key: 't', label: 'Eşik düzeyi', type: 'range', min: 1, max: 254, value: 128 }], fn: (v) => viaPixels(d => { for (let i = 0; i < d.length; i += 4) { const l = d[i] * 0.3 + d[i + 1] * 0.59 + d[i + 2] * 0.11; d[i] = d[i + 1] = d[i + 2] = l >= v.t ? 255 : 0; } }) },
+  threshold: { title: 'Eşik', fields: [{ key: 't', label: 'Eşik düzeyi', type: 'range', min: 1, max: 254, value: 128 }], fn: (v) => viaPixels(d => adjPixels('threshold', v, d)) },
   motion: { title: 'Hareket Bulanıklığı', fields: [{ key: 'a', label: 'Açı', type: 'range', min: 0, max: 180, value: 0 }, { key: 'd', label: 'Uzaklık (px)', type: 'range', min: 1, max: 300, value: 40, px: true }],
     fn: (v) => (src) => { const c = canvas(src.width, src.height, 'tmp'), g = c.getContext('2d'), n = Math.min(48, Math.max(6, Math.round(v.d / 3))), a = v.a * Math.PI / 180; g.globalCompositeOperation = 'lighter'; g.globalAlpha = 1 / n; for (let k = 0; k < n; k++) { const t = (k / (n - 1) - 0.5) * v.d; g.drawImage(src, Math.cos(a) * t, -Math.sin(a) * t); } return c; } },
   wave: { title: 'Dalga', fields: [{ key: 'amp', label: 'Genlik (px)', type: 'range', min: 1, max: 200, value: 20, px: true }, { key: 'len', label: 'Dalga boyu (px)', type: 'range', min: 10, max: 2000, value: 240, px: true }, { key: 'dir', label: 'Yön', type: 'select', value: 'h', options: [['h', 'Yatay kayma'], ['v', 'Dikey kayma']] }],
     fn: (v) => (src) => { const W = src.width, H = src.height, c = canvas(W, H, 'tmp'), g = c.getContext('2d'); if (v.dir === 'h') for (let y = 0; y < H; y += 2) g.drawImage(src, 0, y, W, 2, Math.sin(y / v.len * Math.PI * 2) * v.amp, y, W, 2); else for (let x = 0; x < W; x += 2) g.drawImage(src, x, 0, 2, H, x, Math.sin(x / v.len * Math.PI * 2) * v.amp, 2, H); return c; } },
-  edges: { title: 'Kenar Bul', instant: true, fn: () => viaPixels((d, W, H) => { const s = new Uint8ClampedArray(d); const L = (i) => s[i] * 0.3 + s[i + 1] * 0.59 + s[i + 2] * 0.11;
+  edges: { title: 'Kenar bul', instant: true, fn: () => viaPixels((d, W, H) => { const s = new Uint8ClampedArray(d); const L = (i) => s[i] * 0.3 + s[i + 1] * 0.59 + s[i + 2] * 0.11;
     for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) { const i = (y * W + x) * 4, r = W * 4; const gx = -L(i - r - 4) - 2 * L(i - 4) - L(i + r - 4) + L(i - r + 4) + 2 * L(i + 4) + L(i + r + 4), gy = -L(i - r - 4) - 2 * L(i - r) - L(i - r + 4) + L(i + r - 4) + 2 * L(i + r) + L(i + r + 4); const m = 255 - Math.min(255, Math.hypot(gx, gy)); d[i] = d[i + 1] = d[i + 2] = m; } }) },
   glitch: { title: 'Glitch', fields: [{ key: 'shift', label: 'Renk kayması (px)', type: 'range', min: 0, max: 80, value: 12, px: true }, { key: 'slices', label: 'Dilim sayısı', type: 'range', min: 0, max: 80, value: 18 }, { key: 'off', label: 'Dilim kayması (px)', type: 'range', min: 0, max: 400, value: 90, px: true }, { key: 'seed', label: 'Rastgelelik', type: 'range', min: 1, max: 99, value: 7 }],
     fn: (v) => viaPixels((d, W, H) => { const s = new Uint8ClampedArray(d); nseed = v.seed * 7919; const sh = Math.round(v.shift); for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const i = (y * W + x) * 4, xr = Math.min(W - 1, x + sh), xb = Math.max(0, x - sh); d[i] = s[(y * W + xr) * 4]; d[i + 2] = s[(y * W + xb) * 4 + 2]; d[i + 3] = Math.max(s[i + 3], s[(y * W + xr) * 4 + 3], s[(y * W + xb) * 4 + 3]); }
@@ -77,10 +77,15 @@ Object.assign(ADJ, {
 const onMask = (fn) => (src) => { const W = src.width, H = src.height, gr = canvas(W, H, 'tmp'), gg = gr.getContext('2d'); gg.fillStyle = '#000'; gg.fillRect(0, 0, W, H); gg.drawImage(src, 0, 0);
   const out = fn(gr), c = canvas(W, H, 'tmp'), g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(out, 0, 0); const id = g.getImageData(0, 0, W, H), d = id.data;
   for (let i = 0; i < d.length; i += 4) { const a = (d[i] * 0.3 + d[i + 1] * 0.59 + d[i + 2] * 0.11) * d[i + 3] / 255; d[i] = d[i + 1] = d[i + 2] = 255; d[i + 3] = a; } g.putImageData(id, 0, 0); if (out !== gr) release(out); release(gr); return c; };
+// an unknown key (stale keymap, old menu) does nothing; a filter that throws leaves the layer as it was and clears the preview
 export async function runAdjust(S, key) {
+  if (!ADJ[key]) { console.warn('runAdjust: unknown adjustment', key); return; }
+  try { await adjustLayer(S, key); } catch (e) { console.warn('runAdjust', key, e); memo.clear(); if (S.live) { S.live = null; S.view.redraw(); } toast('Bu ayarlama uygulanamadı.'); }
+}
+async function adjustLayer(S, key) {
   /* while the layer mask is edited (S.maskTarget) the filter changes that mask, for the preview, the commit and its undo step; the layer's own kind / text do not matter then */
   const A = ADJ[key], L = S.doc.layer; if (!L) return; const mt = S.maskTarget ? S.maskTarget() : null;
-  if (!mt && (L.kind || 'pixel') !== 'pixel') { toast('Ayarlamalar boya katmanlarında çalışır; tüm görüntü için Katman → Yeni Ayarlama Katmanı kullan.'); return; } if (A.gunOnly && S.doc.meta.custom) { toast('Bu efekt silah şablonu gerektirir.'); return; } if (L.locked) { toast('Katman kilitli.'); return; } if (!mt && L.text) { toast('Metin katmanı: önce sağ tık → Rasterleştir.'); return; }
+  if (!mt && (L.kind || 'pixel') !== 'pixel') { toast('Ayarlamalar boya katmanlarında çalışır; tüm görüntü için Katman → Yeni ayarlama katmanı kullan.'); return; } if (A.gunOnly && S.doc.meta.custom) { toast('Bu efekt silah şablonu gerektirir.'); return; } if (L.locked) { toast('Katman kilitli.'); return; } if (!mt && L.text) { toast('Metin katmanı: önce sağ tık → Rasterleştir.'); return; }
   const sel = S.doc.face.sel, T = mt || L, fx = (v) => mt ? onMask(A.fn(v, S)) : A.fn(v, S); memo.clear();
   if (A.instant) { const tok = beginPixels(T); const out = processed(T, sel, fx({})); T.ctx.clearRect(0, 0, out.width, out.height); T.ctx.drawImage(out, 0, 0); release(out); T.touch(); S.commit(endPixels(tok, A.title)); return; }
   /* each preview is a new canvas that only `last` and S.live hold: the one it replaces is released once S.live points at the new one (a mask preview goes in S.live.mask, as the brush's does) */
@@ -126,28 +131,24 @@ export async function layerStyleDialog(S) {
   const st = {}; for (const d of STYLE_DEFS) st[d.k] = { on: false, ...pxStyle(d.def, S), ...(old[d.k] || {}) };
   let cur = STYLE_DEFS.find(d => st[d.k].on)?.k || 'bevel';
   const apply = () => { L.style = JSON.parse(JSON.stringify(st)); L.touch(); S.view.redraw(); };
-  return new Promise((resolve) => {
-    const root = document.getElementById('modalRoot'); const list = h('div', { style: 'display:flex;flex-direction:column;gap:2px;min-width:200px;border-right:1px solid var(--line);padding-right:10px' }), pane = h('div', { style: 'flex:1;display:grid;gap:10px;align-content:start;min-width:340px' });
-    const drawList = () => { list.innerHTML = ''; list.append(h('div', { class: 'hint', style: 'margin-bottom:4px' }, 'Hazır stiller:'), h('div', { style: 'display:flex;flex-wrap:wrap;gap:4px;margin-bottom:8px' }, STYLE_PRESETS.map(([n, p]) => h('button', { class: 'btn small', onclick: () => { for (const d of STYLE_DEFS) st[d.k] = { on: false, ...pxStyle(d.def, S) }; for (const [k, v] of Object.entries(p)) st[k] = { ...st[k], ...pxStyle(v, S) }; cur = Object.keys(p)[0]; apply(); drawList(); drawPane(); } }, n))));
-      for (const d of STYLE_DEFS) { const c = h('input', { type: 'checkbox', checked: st[d.k].on }); c.onclick = (e) => { e.stopPropagation(); st[d.k].on = c.checked; cur = d.k; apply(); drawList(); drawPane(); };
-        list.append(h('div', { style: `display:flex;gap:8px;align-items:center;padding:5px 6px;border-radius:4px;cursor:pointer;${cur === d.k ? 'background:var(--acc2);color:#fff' : ''}`, onclick: () => { cur = d.k; drawList(); drawPane(); } }, c, d.label)); } };
-    const drawPane = () => { const d = STYLE_DEFS.find(x => x.k === cur), e = st[cur]; pane.innerHTML = ''; pane.append(h('b', {}, d.label, e.on ? null : h('span', { style: 'font-weight:normal;opacity:.7;margin-left:8px' }, '(kapalı — soldan işaretle)')));
-      for (const [k, label, a, b, step] of d.f) { let inp;
-        if (a === 'color') { inp = h('input', { type: 'color', value: e[k] }); inp.oninput = () => { e[k] = inp.value; e.on = true; apply(); }; }
-        else if (a === 'select') { inp = h('select', {}, b.map(([v, l]) => h('option', { value: v, selected: e[k] === v }, l))); inp.onchange = () => { e[k] = inp.value; e.on = true; apply(); }; }
-        else if (a === 'pattern') { inp = h('select', {}, S.patterns.map(p => h('option', { value: p.id, selected: e[k] === p.id, 'data-noi18n': p.builtin ? null : '' }, p.name))); inp.onchange = () => { e[k] = inp.value; e.on = true; apply(); }; }
-        else { const r = h('input', { type: 'range', min: a, max: b, step: step || 1, value: e[k] }), n = h('input', { type: 'number', min: a, max: b, step: step || 1, value: e[k], style: 'width:64px' }); r.oninput = () => { e[k] = +r.value; n.value = r.value; e.on = true; apply(); }; n.onchange = () => { e[k] = +n.value; r.value = n.value; e.on = true; apply(); }; inp = h('span', { style: 'display:flex;gap:6px;align-items:center' }, r, n); }
-        pane.append(h('div', { class: 'row two' }, h('label', {}, label), inp)); }
-      drawList(); };
-    // closes once: Enter on a focused button used to close here and then click that button too (two undo steps, or commit then revert for İptal)
-    let done = false;
-    const close = (ok) => { if (done) return; done = true; root.innerHTML = ''; document.removeEventListener('keydown', key, true); if (!ok) { L.style = prev; L.touch(); S.view.redraw(); resolve(false); return; } const neu = JSON.parse(JSON.stringify(st)); for (const k of Object.keys(neu)) if (!neu[k].on) delete neu[k]; L.style = neu; S.pushProp(L, 'style', old, neu, 'Katman stili'); resolve(true); };
-    const key = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(false); } else if (e.key === 'Enter' && e.target.tagName !== 'INPUT' && !(e.target.tagName === 'BUTTON' && m.contains(e.target))) { e.preventDefault(); e.stopPropagation(); close(true); } };
-    document.addEventListener('keydown', key, true);
-    const m = h('div', { class: 'modal', style: 'width:720px;max-width:none' }, h('h3', {}, 'Katman Stili — ', h('span', L.ownName || L.text ? { 'data-noi18n': '' } : {}, L.name)), h('div', { class: 'mb', style: 'display:flex;gap:14px' }, list, pane),
-      h('div', { class: 'mf' }, h('button', { class: 'btn', onclick: () => { for (const d of STYLE_DEFS) st[d.k].on = false; apply(); drawPane(); } }, 'Hepsini kapat'), h('span', { style: 'flex:1' }), h('button', { class: 'btn', onclick: () => close(false) }, 'İptal'), h('button', { class: 'btn accent', onclick: () => close(true) }, 'Tamam')));
-    root.innerHTML = ''; root.append(h('div', { class: 'back' }, m)); drawPane();
-  });
+  /* the shared dialog() (role="dialog", focus trap, Escape / Enter, stacking); Enter typed in a number box does not close it, the boxes change the style live */
+  const list = h('div', { style: 'display:flex;flex-direction:column;gap:2px;min-width:200px;border-right:1px solid var(--line);padding-right:10px' }), pane = h('div', { style: 'flex:1;display:grid;gap:10px;align-content:start;min-width:340px' });
+  const drawList = () => { list.innerHTML = ''; list.append(h('div', { class: 'hint', style: 'margin-bottom:4px' }, 'Hazır stiller:'), h('div', { style: 'display:flex;flex-wrap:wrap;gap:4px;margin-bottom:8px' }, STYLE_PRESETS.map(([n, p]) => h('button', { class: 'btn small', onclick: () => { for (const d of STYLE_DEFS) st[d.k] = { on: false, ...pxStyle(d.def, S) }; for (const [k, v] of Object.entries(p)) st[k] = { ...st[k], ...pxStyle(v, S) }; cur = Object.keys(p)[0]; apply(); drawList(); drawPane(); } }, n))));
+    for (const d of STYLE_DEFS) { const c = h('input', { type: 'checkbox', checked: st[d.k].on }); c.onclick = (e) => { e.stopPropagation(); st[d.k].on = c.checked; cur = d.k; apply(); drawList(); drawPane(); };
+      list.append(h('div', { style: `display:flex;gap:8px;align-items:center;padding:5px 6px;border-radius:4px;cursor:pointer;${cur === d.k ? 'background:var(--acc2);color:#fff' : ''}`, onclick: () => { cur = d.k; drawList(); drawPane(); } }, c, d.label)); } };
+  const drawPane = () => { const d = STYLE_DEFS.find(x => x.k === cur), e = st[cur]; pane.innerHTML = ''; pane.append(h('b', {}, d.label, e.on ? null : h('span', { style: 'font-weight:normal;opacity:.7;margin-left:8px' }, '(kapalı — soldan işaretle)')));
+    for (const [k, label, a, b, step] of d.f) { let inp;
+      if (a === 'color') { inp = h('input', { type: 'color', value: e[k] }); inp.oninput = () => { e[k] = inp.value; e.on = true; apply(); }; }
+      else if (a === 'select') { inp = h('select', {}, b.map(([v, l]) => h('option', { value: v, selected: e[k] === v }, l))); inp.onchange = () => { e[k] = inp.value; e.on = true; apply(); }; }
+      else if (a === 'pattern') { inp = h('select', {}, S.patterns.map(p => h('option', { value: p.id, selected: e[k] === p.id, 'data-noi18n': p.builtin ? null : '' }, p.name))); inp.onchange = () => { e[k] = inp.value; e.on = true; apply(); }; }
+      else { const r = h('input', { type: 'range', min: a, max: b, step: step || 1, value: e[k] }), n = h('input', { type: 'number', min: a, max: b, step: step || 1, value: e[k], style: 'width:64px' }); r.oninput = () => { e[k] = +r.value; n.value = r.value; e.on = true; apply(); }; n.onchange = () => { e[k] = +n.value; r.value = n.value; e.on = true; apply(); }; inp = h('span', { style: 'display:flex;gap:6px;align-items:center' }, r, n); }
+      pane.append(h('div', { class: 'row two' }, h('label', {}, label), inp)); }
+    drawList(); };
+  drawPane();
+  const off = h('button', { class: 'btn', onclick: () => { for (const d of STYLE_DEFS) st[d.k].on = false; apply(); drawPane(); } }, 'Hepsini kapat');
+  const v = await dialog({ title: ['Katman stili — ', h('span', L.ownName || L.text ? { 'data-noi18n': '' } : {}, L.name)], body: h('div', { style: 'display:flex;gap:14px' }, list, pane), extra: off, modalStyle: 'width:720px;max-width:none', enterFromInput: false });
+  if (!v) { L.style = prev; L.touch(); S.view.redraw(); return false; }
+  const neu = JSON.parse(JSON.stringify(st)); for (const k of Object.keys(neu)) if (!neu[k].on) delete neu[k]; L.style = neu; S.pushProp(L, 'style', old, neu, 'Katman stili'); return true;
 }
 // ---------- material ----------
 export async function materialDialog(S) {
@@ -229,7 +230,7 @@ export function helpDialog(kind, S = window.S) {
       ['[ ]', 'Fırça boyutu küçült / büyüt'], ['Shift + [ ]', 'Sertlik azalt / artır'], ['1…0', 'Opaklık %10…%100'], ['X', 'Ön plan / arka plan değiştir'], ['D', 'Siyah / beyaz'], ['Tab', 'Sol yüz ↔ Sağ yüz'],
       [ck('undo', 'redo'), 'Geri al / yinele'], [ck('transform'), 'Serbest dönüştür'], [ck('layerDup'), 'Katmanı çoğalt'], [ck('layerNew'), 'Yeni katman'], [ck('layerMerge'), 'Aşağı birleştir'], [ck('layerClip'), 'Kırpma maskesi'],
       [ck('selAll', 'selNone', 'selInvert'), 'Tümünü seç / seçimi kaldır / ters çevir'], ['Shift / Alt (seçimde)', 'Seçime ekle / çıkar'], [ck('adj:hs'), 'Ton / doygunluk'], [ck('adj:levels'), 'Düzeyler'], [ck('adj:invert'), 'Negatif'], [ck('zoomFit', 'zoom100'), 'Sığdır / %100'], ['Tekerlek', 'Yakınlaştır'], [ck('view3d'), '3D önizleme'], [ck('save'), 'Kaydet'], [ck('export'), 'Dokuları dışa aktar']];
-    return dialog({ title: 'Klavye Kısayolları', cancel: null, ok: 'Kapat', width: 620, body: h('table', {}, rows.map(([k, d]) => h('tr', {}, h('td', {}, h('kbd', {}, k)), h('td', {}, d)))) });
+    return dialog({ title: 'Klavye kısayolları', cancel: null, ok: 'Kapat', width: 620, body: h('table', {}, rows.map(([k, d]) => h('tr', {}, h('td', {}, h('kbd', {}, k)), h('td', {}, d)))) });
   }
   const body = h('div', { class: 'help', 'data-noi18n': '' }); body.innerHTML = HELP[currentLang()] || HELP.tr;
   return dialog({ title: 'Kılavuz', cancel: null, ok: 'Anladım', width: 720, body });

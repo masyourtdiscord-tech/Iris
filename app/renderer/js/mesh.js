@@ -8,12 +8,13 @@ export function squareToQuad(q) {
   if (Math.abs(sx) < 1e-9 && Math.abs(sy) < 1e-9) { a = x1 - x0; b = x3 - x0; c = x0; d = y1 - y0; e = y3 - y0; f = y0; }
   else { const dx1 = x1 - x2, dx2 = x3 - x2, dy1 = y1 - y2, dy2 = y3 - y2, den = dx1 * dy2 - dx2 * dy1 || 1e-9; g = (sx * dy2 - dx2 * sy) / den; h = (dx1 * sy - sx * dy1) / den;
     a = x1 - x0 + g * x1; b = x3 - x0 + h * x3; c = x0; d = y1 - y0 + g * y1; e = y3 - y0 + h * y3; f = y0; }
-  return (u, v) => { const w = g * u + h * v + 1; return [(a * u + b * v + c) / w, (d * u + e * v + f) / w]; };
+  /* a quad folded through itself puts w = 0 on the fold line: the divisor keeps its sign but never gets closer to 0 than 1e-6, so no point becomes Infinity / NaN */
+  return (u, v) => { let w = g * u + h * v + 1; if (Math.abs(w) < 1e-6) w = w < 0 ? -1e-6 : 1e-6; return [(a * u + b * v + c) / w, (d * u + e * v + f) / w]; };
 }
 const bern = (t) => { const s = 1 - t; return [s * s * s, 3 * s * s * t, 3 * s * t * t, t * t * t]; };
 // P: 16 points row-major (4 rows of 4), each [x,y]
 export function bezierPatch(P) { return (u, v) => { const bu = bern(u), bv = bern(v); let x = 0, y = 0; for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) { const w = bu[i] * bv[j], p = P[j * 4 + i]; x += w * p[0]; y += w * p[1]; } return [x, y]; }; }
-export function gridFromQuad(q) { const m = squareToQuad(q), P = []; for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) P.push(bilerp(q, i / 3, j / 3)); void m; return P; }
+export function gridFromQuad(q) { const P = []; for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) P.push(bilerp(q, i / 3, j / 3)); return P; }
 function bilerp(q, u, v) { const top = [q[0][0] + (q[1][0] - q[0][0]) * u, q[0][1] + (q[1][1] - q[0][1]) * u], bot = [q[3][0] + (q[2][0] - q[3][0]) * u, q[3][1] + (q[2][1] - q[3][1]) * u]; return [top[0] + (bot[0] - top[0]) * v, top[1] + (bot[1] - top[1]) * v]; }
 
 function drawTri(g, img, s0, s1, s2, d0, d1, d2) {

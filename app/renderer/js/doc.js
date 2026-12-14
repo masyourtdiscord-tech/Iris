@@ -27,16 +27,31 @@ export const MATERIALS = {
 let UID = 0;
 // kind: 'pixel' (paintable), 'group' (folder: its children have parent = group id), 'adj' (adjustment layer)
 // mask: optional canvas whose alpha hides the layer (white = visible); maskOn switches it
+// A pixel layer has no canvas until something needs one (memory plan step 9): a new or empty layer costs nothing.
+// .canvas / .ctx allocate the full-size canvas on first access, the safe default for every writer; readers that only draw or
+// read a layer check .empty first and skip it. Setting .canvas = null makes the layer empty again (the old canvas is not released:
+// history may still hold it). Group and adjustment layers keep their 1 x 1 placeholder canvas.
+// Layer.lazyAllocs counts the allocations made through the getter (the tests read it).
 export class Layer {
   constructor(name, w, h, kind = 'pixel') {
     this.id = ++UID; this.name = name; this.kind = kind; this.parent = null; this.collapsed = false;
-    this.canvas = kind === 'pixel' ? canvas(w, h, 'layer') : canvas(1, 1, 'layer'); this.ctx = this.canvas.getContext('2d'); this.w = w; this.h = h;
+    this.w = w; this.h = h; this._c = kind === 'pixel' ? null : canvas(1, 1, 'layer'); this._g = null;
     this.visible = true; this.opacity = 1; this.blend = 'source-over'; this.locked = false; this.lockAlpha = false; this.clip = false;
     this.material = { type: 'paint', ...MATERIALS.paint }; this.style = {}; this.text = null; this.rev = 0; this.mask = null; this.maskOn = true; this.adj = null;
   }
+  get canvas() { if (!this._c) { this._c = canvas(this.w, this.h, 'layer'); this._g = null; Layer.lazyAllocs++; if (Layer.onLazy) Layer.onLazy(this); } return this._c; }
+  set canvas(c) { this._c = c || null; this._g = null; }
+  get ctx() { if (!this._g) this._g = this.canvas.getContext('2d'); return this._g; }
+  set ctx(g) { this._g = g || null; }
+  /* no pixels at all (never painted, or emptied); a layer that was painted and then erased has a canvas and is not empty */
+  get empty() { return !this._c; }
+  /* the pixel size without allocating: the canvas's when there is one, else the document size the canvas would get */
+  get cw() { return this._c ? this._c.width : this.w; }
+  get chh() { return this._c ? this._c.height : this.h; }
   touch() { this.rev++; }
   addMask(fill = true, from = null) { const m = canvas(this.w, this.h, 'mask'), g = m.getContext('2d'); if (from) g.drawImage(from, 0, 0); else if (fill) { g.fillStyle = '#fff'; g.fillRect(0, 0, this.w, this.h); } this.mask = m; this.maskOn = true; this.touch(); return m; }
 }
+Layer.lazyAllocs = 0; Layer.onLazy = null;   /* tests: called with the layer on every allocation through the getter */
 export const isGroup = (l) => l.kind === 'group', isAdj = (l) => l.kind === 'adj', isPixel = (l) => !l.kind || l.kind === 'pixel';
 export const childrenOf = (layers, pid) => layers.filter(l => (l.parent ?? null) === pid);
 export function ancestorsVisible(layers, l) { let p = l.parent; while (p != null) { const g = layers.find(x => x.id === p); if (!g) break; if (!g.visible) return false; p = g.parent; } return true; }
@@ -132,7 +147,7 @@ export class Doc {
   // a fresh plain image: background (colour or transparent) + an empty layer, one face only
   initImage(bgColor) {
     const f = this.faces.L; const layers = [];
-    if (bgColor) { const bg = new Layer('Arka Plan', this.W, this.H); bg.ctx.fillStyle = bgColor; bg.ctx.fillRect(0, 0, this.W, this.H); layers.push(bg); }
+    if (bgColor) { const bg = new Layer('Arka plan', this.W, this.H); bg.ctx.fillStyle = bgColor; bg.ctx.fillRect(0, 0, this.W, this.H); layers.push(bg); }
     layers.push(new Layer('Katman 1', this.W, this.H)); f.layers = layers; f.active = layers.length - 1;
     this.faces.R.layers = [new Layer('Katman 1', this.W, this.H)]; this.faces.R.active = 0;
   }
@@ -295,7 +310,8 @@ function composeNodes(ctx, acc, L, nodes, W, H, xf, live, tw, th, depth) {
     if (isGroup(ly)) { const sub = tmp('grp' + (depth + 1) + key, tw, th); composeNodes(sub.getContext('2d'), sub, L, childrenOf(L, ly.id), W, H, xf, live, tw, th, depth + 1);
       if (ly.mask && ly.maskOn) { const sg = sub.getContext('2d'); sg.globalCompositeOperation = 'destination-in'; drawLayerImage(sg, ly, ly.mask, xf, W, H); sg.globalCompositeOperation = 'source-over'; }
       g.drawImage(sub, 0, 0); return; }
-    const isLive = !!live && live.layer === ly, src = isLive ? live.canvas || ly.canvas : ly.canvas, mo = isLive ? live.mask || null : null, mask = mo || ly.mask;
+    const isLive = !!live && live.layer === ly; if (ly.empty && !(isLive && live.canvas)) return;
+    const src = isLive ? live.canvas || ly.canvas : ly.canvas, mo = isLive ? live.mask || null : null, mask = mo || ly.mask;
     if (!(mask && ly.maskOn)) { drawStyled(g, ly, src, xf, W, H, tw, th, key); return; }
     /* screen compose (the view and the eyedropper pass [scale, ox, oy]) of an unstyled layer: the layer and its mask are scaled into a
        target-size scratch, like group masks. Every flatten passes a 4th entry, so exports and 3D maps keep the full-size path and its exact pixels */
@@ -306,6 +322,7 @@ function composeNodes(ctx, acc, L, nodes, W, H, xf, live, tw, th, depth) {
   while (i < nodes.length) {
     const base = nodes[i]; let j = i + 1; while (j < nodes.length && nodes[j].clip && !isAdj(nodes[j])) j++;
     if (!base.visible) { i = j; continue; }
+    if (base.empty && isPixel(base) && !(live && live.layer === base && live.canvas)) { i = j; continue; }   /* an empty layer and everything clipped to it draw nothing */
     if (isAdj(base)) { applyAdjLayer(ctx, acc, base, xf, W, H, tw, th, depth); i = j; continue; }
     const worn = depth === 0 && wears(base);
     if (j === i + 1 && worn) { const t = tmp('wr0', tw, th), tg = t.getContext('2d'); render(tg, base, 'a' + depth); wearIn(tg, xf, W, H); ctx.save(); ctx.globalAlpha = base.opacity; ctx.globalCompositeOperation = base.blend; ctx.drawImage(t, 0, 0); ctx.restore(); }
@@ -333,7 +350,7 @@ function composeFaceBody(g, face, W, H, xf, live, tw, th) {
 function composeFaceInner(g, face, W, H, xf, live, tw, th) {
   const L = face.layers, simple = !WEAR && !(live && live.mask) && L.every(l => isPixel(l) && l.parent == null && !(l.mask && l.maskOn));
   if (simple && !L.some(l => l.clip)) { // fast path: plain stack straight onto g
-    for (const ly of L) { if (!ly.visible) continue; g.save(); g.globalAlpha = ly.opacity; g.globalCompositeOperation = ly.blend; drawStyled(g, ly, live && live.layer === ly ? live.canvas : ly.canvas, xf, W, H, tw, th, 'f'); g.restore(); }
+    for (const ly of L) { const isLive = !!live && live.layer === ly; if (!ly.visible || (ly.empty && !isLive)) continue; g.save(); g.globalAlpha = ly.opacity; g.globalCompositeOperation = ly.blend; drawStyled(g, ly, isLive ? live.canvas : ly.canvas, xf, W, H, tw, th, 'f'); g.restore(); }
     return; }
   const acc = tmp('acc0', tw, th); composeNodes(acc.getContext('2d'), acc, L, childrenOf(L, null), W, H, xf, live, tw, th, 0); g.drawImage(acc, 0, 0);
 }
@@ -398,6 +415,7 @@ export function materialMap(doc, s, k, kind, out = null) {
   const wm = face.wearMask, wbase = childrenOf(face.layers, null)[0];
   const flat = []; const walk = (pid, op, masks) => { let base = null; for (const ly of childrenOf(face.layers, pid)) { if (!ly.visible) { if (!ly.clip) base = false; continue; }
     if (ly.clip && base === false) continue;
+    if (isPixel(ly) && ly.empty) { if (!ly.clip) base = false; continue; }
     let m2 = ly.mask && ly.maskOn ? [...masks, ly.mask] : masks; if (wm && pid == null && ly !== wbase && !ly.noWear && !isAdj(ly) && !ly.clip) m2 = [...m2, wm];
     if (isGroup(ly)) { walk(ly.id, op * ly.opacity, m2); base = null; continue; } if (isAdj(ly)) continue;
     if (ly.clip && base) flat.push({ ly, op: op * ly.opacity, masks: m2, base }); else { flat.push({ ly, op: op * ly.opacity, masks: m2, base: null }); base = { ly, masks: m2 }; } } };
@@ -420,6 +438,9 @@ export function materialMap(doc, s, k, kind, out = null) {
 // ---------- project file (.kskin = gzip JSON with PNG layers) ----------
 // counters for the tests: PNG images encoded by serialize and decoded by deserialize
 export const ioStats = { pngEncodes: 0, pngDecodes: 0 };
+/* default layer names older versions wrote in title case (0.4 and before): a project from then shows them with today's name, so they translate.
+   A name the user typed (ownName) is never changed */
+const LEGACY_NAMES = { 'Arka Plan': 'Arka plan', 'Ton / Doygunluk': 'Ton / doygunluk', 'Parlaklık / Kontrast': 'Parlaklık / kontrast', 'Renk Dengesi': 'Renk dengesi', 'Renk Tonu': 'Renk tonu', 'Siyah Beyaz': 'Siyah beyaz' };
 export async function serialize(doc, extra = {}) {
   const faces = {};
   for (const s of ['L', 'R']) { const f = doc.faces[s]; const layers = [];
@@ -428,7 +449,7 @@ export async function serialize(doc, extra = {}) {
       // unchanged layers reuse their last PNG, kept as a Blob (saves and autosaves only encode what changed)
       // rev / width are taken before encoding: a stroke made while an autosave is encoding must not be marked as saved
       let pb = ly._pngBlob, mb = ly._maskBlob;
-      if (ly._pngRev !== ly.rev || ly._pngW !== ly.canvas.width) { const rev = ly.rev, cw = ly.canvas.width; pb = isPixel(ly) ? await canvasToPngBlob(ly.canvas) : null; if (pb) ioStats.pngEncodes++;
+      if (ly._pngRev !== ly.rev || ly._pngW !== ly.cw) { const rev = ly.rev, cw = ly.cw; pb = isPixel(ly) && !ly.empty ? await canvasToPngBlob(ly.canvas) : null; if (pb) ioStats.pngEncodes++;
         mb = ly.mask ? await canvasToPngBlob(ly.mask) : null; if (mb) ioStats.pngEncodes++; ly._pngBlob = pb; ly._maskBlob = mb; ly._pngRev = rev; ly._pngW = cw; }
       // the base64 text exists only while this JSON is built; both Blobs were taken together above, so a cache change during
       // the conversion (another save, or the layer leaving the document) cannot mix two versions or drop the mask
@@ -459,7 +480,7 @@ export async function deserialize(json, meta, gunDir) {
     return out; };
   for (const s of ['L', 'R']) { const f = doc.faces[s], src = o.faces[s]; f.layers = [];
     const idMap = new Map();
-    for (const l of src.layers) { const ly = new Layer(l.name, doc.W, doc.H, l.kind || 'pixel'); Object.assign(ly, { visible: l.visible, opacity: l.opacity, blend: l.blend, locked: l.locked, lockAlpha: l.lockAlpha, clip: l.clip, material: l.material || { type: 'paint', ...MATERIALS.paint }, style: scaleStyle(l.style) || {}, text: scaleText(l.text) || null, adj: l.adj || null, collapsed: !!l.collapsed, maskOn: l.maskOn !== false, ownName: !!l.ownName, noWear: !!l.noWear, matBrush: l.matBrush || undefined });
+    for (const l of src.layers) { const ly = new Layer(l.ownName ? l.name : (LEGACY_NAMES[l.name] || l.name), doc.W, doc.H, l.kind || 'pixel'); Object.assign(ly, { visible: l.visible, opacity: l.opacity, blend: l.blend, locked: l.locked, lockAlpha: l.lockAlpha, clip: l.clip, material: l.material || { type: 'paint', ...MATERIALS.paint }, style: scaleStyle(l.style) || {}, text: scaleText(l.text) || null, adj: l.adj || null, collapsed: !!l.collapsed, maskOn: l.maskOn !== false, ownName: !!l.ownName, noWear: !!l.noWear, matBrush: l.matBrush || undefined });
       if (l.id != null) idMap.set(l.id, ly.id); ly._oldParent = l.parent ?? null;
       // each base64 string is dropped as soon as it is turned into bytes, so the parsed file shrinks layer by layer
       if (l.png) { const bytes = b64ToBytes(l.png); l.png = null; const img = await decode(bytes); put(ly.ctx, img); done(img); }

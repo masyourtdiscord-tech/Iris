@@ -1,7 +1,9 @@
 # Memory plan (next round)
 
-**Status (2026-12-11, release 0.4.1).** Steps 0, 1, 2, 3, 4, 5, 7 and 8 are done and measured (see "Bellek ölçümleri" in the README).
-- Not done: step 6 (tight undo rectangles, cropped selection snapshots), steps 9 and 10 (Phase B) and steps 11 and 12 (Phase C).
+**Status (2026-12-14, release 0.5.0).** Steps 0 to 9 are done; 0-5, 7 and 8 were measured for 0.4.1 (see "Bellek ölçümleri" in the README).
+- Step 9 (0.5.0): empty pixel layers have no canvas (doc.js Layer: canvas / ctx getters, empty, cw / chh, Layer.lazyAllocs); compose, material maps, save, thumbnails, mirror, duplicate, pick and resize skip them; history keeps before = null for them. Checked by `--selftest=releasetest`.
+- Step 6 (0.5.0), as built: selections carry _bb (alpha > 0 box: combineSel, partMask, maskFromAlphaArray, invertMask, morphMask; selBox() scans any other canvas once); Fill, Stroke, Delete, Paint Bucket, Gradient and Shape undo only the selection / part box + 2 px; fillThrough fills only that box for Normal-blend colour and untransformed-pattern fills (a transformed pattern, another blend mode or the transparency lock keep the full-size fill, which rounds differently in a box); the free transform keeps no base copy and no snapshot while floating and takes its undo rectangle at commit. Not built: cropped selection snapshots in history.
+- Not done: step 10 (parking the hidden face) and steps 11 and 12 (Phase C), left for after 0.5.
 - Differences from the text below:
   - step 2: the view keeps the below / above composites between strokes in both modes and frees them 5 s after the last live frame; the stroke scratch of the symmetry slot is freed by the idle timer, not after every stroke;
   - step 4 (d): templates are decoded at full size with createImageBitmap and closed at once (no resized decode);

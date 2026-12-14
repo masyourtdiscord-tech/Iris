@@ -14,7 +14,10 @@ const keep = (s) => {
   if (/^(\\|\*\))/.test(s)) return false;                                                   // Windows performance-counter paths (main.js)
   if (/^(source|destination|color-|soft-|hard-|lighter|multiply|screen|overlay|darken|lighten|difference|exclusion|hue|saturation|luminosity|image\/|data:|file:|blob:|rgba?\(|#[0-9a-f]{3,8}$|\.\/|\.\.\/|https?:)/i.test(s)) return false;
   if (/^[\w$.-]+$/.test(s) && !TR.test(s) && !/^[A-ZÇĞİÖŞÜ]/.test(s)) return false;           // identifiers, keys
-  if (/[{};]|=>|\bpx\b.*:|var\(--|^[.#\[][\w-]/.test(s.replace(/\{\d+\}/g, '')) && !TR.test(s)) return false;   // css / code
+  /* a capitalised sentence that ends in . ! ? or … is text even with a ';' and no Turkish letter ("Video kaydediliyor; bitince tekrar dene.") */
+  const sentence = /^[A-ZÇĞİÖŞÜ][^{}<>=]*\s[^{}<>=]*[.!?…]$/.test(s);
+  if (/[{};]|=>|\bpx\b.*:|var\(--|^[.#\[][\w-]/.test(s.replace(/\{\d+\}/g, '')) && !TR.test(s) && !sentence) return false;   // css / code
+  if (/^\((min-|max-)?[a-z-]+:/.test(s) && !TR.test(s)) return false;                        // media queries: `(resolution: ${dpr}dppx)`
   // accelerators and key lists ("Shift+F6", "Ctrl+Z / Ctrl+Shift+Z"), but not Turkish words that start the same ("Altın", "Alt orta") or key hints with words ("Alt + tık: kaynak")
   if (/^(CmdOrCtrl|Shift|Alt|F\d+|Tab|Ctrl)(?![A-Za-zçğıöşüÇĞİÖŞÜ])/.test(s) && !/[A-Za-zçğıöşüÇĞİÖŞÜ]{2}/.test(s.replace(/(CmdOrCtrl|Ctrl|Shift|Alt|Meta|Tab|Esc|Enter|Space|F\d+)(?![A-Za-zçğıöşüÇĞİÖŞÜ])/g, ''))) return false;
   if (/^[MmLlCcZz]\s*-?[\d.]/.test(s) || /^[\d\s.,\-+×x%:#]+$/.test(s)) return false;          // svg paths, numbers
@@ -42,6 +45,8 @@ function walk(node, parent) {
   if (!node || typeof node.type !== 'string') return;
   if (node.type === 'ImportDeclaration' || node.type === 'ExportAllDeclaration' || node.type === 'ImportExpression') return;
   if (node.type === 'TaggedTemplateExpression') return;
+  /* doc.js LEGACY_NAMES: old layer names read from older projects and renamed on load; never shown, so never translated */
+  if (node.type === 'VariableDeclarator' && node.id && node.id.name === 'LEGACY_NAMES') return;
   if (isLog(node)) { for (const a of node.arguments) walkTr(a); return; }
   if (isTr(node)) { for (const a of node.arguments) { const s = a.type === 'Literal' && typeof a.value === 'string' ? a.value : a.type === 'TemplateLiteral' ? a.quasis.map((q, i) => (q.value.cooked ?? q.value.raw) + (i < a.expressions.length ? `{${i}}` : '')).join('') : null; if (s !== null && !s.includes('\n') && trKeep(s)) out.add(s.trim()); } }
   if (node.type === 'Literal' && typeof node.value === 'string') { if (keep(node.value)) out.add(node.value.trim()); return; }
@@ -55,14 +60,25 @@ function walk(node, parent) {
 }
 for (const f of files) {
   const src = fs.readFileSync(path.join(ROOT, f), 'utf8');
-  if (f.endsWith('.html')) { for (const m of src.matchAll(/>([^<>{}]+)</g)) if (keep(m[1])) out.add(m[1].trim()); for (const m of src.matchAll(/(?:title|placeholder)="([^"]+)"/g)) if (keep(m[1])) out.add(m[1].trim()); continue; }
+  if (f.endsWith('.html')) { for (const m of src.matchAll(/>([^<>{}]+)</g)) if (keep(m[1])) out.add(m[1].trim()); for (const m of src.matchAll(/(?:title|placeholder|aria-label|alt|label|value)="([^"]+)"/g)) if (keep(m[1])) out.add(m[1].trim()); continue; }
   let ast; const isModule = /^\s*(import|export)\b/m.test(src);
   try { ast = acorn.parse(src, { ecmaVersion: 'latest', sourceType: isModule ? 'module' : 'script', allowHashBang: true, allowReturnOutsideFunction: !isModule }); } catch (e) { console.error('PARSE ERROR', f, e.message); process.exitCode = 1; continue; }
   walk(ast, null);
 }
 for (const g of fs.readdirSync(path.join(ROOT, 'assets/guns'))) { try { out.add(JSON.parse(fs.readFileSync(path.join(ROOT, 'assets/guns', g, 'meta.json'), 'utf8')).category); } catch { } }
+/* keys only met at run time, never as one literal in the code: pieces of tips glued with " · " and name patterns of copies, which i18n.js
+   translates piece by piece (trCore / bySegments / trPattern). Kept in source.json so check-i18n does not call them stale */
+const RUNTIME = ['sağ tık: diğer araçlar', 'sağ tık: menü', 'sağ tık: sil', 'sağ tık: grup', 'Ctrl+tık: çoklu seçim', 'çift tık: düzenle', '{0} kopya', '{0} (aynalı)', '{0} (kesilen)', '{0} parça', '{0} katman', 'Kurtarılamadı:', 'Parmak', 'Işık'];
+for (const s of RUNTIME) out.add(s);
 const list = [...out].filter(Boolean).sort();
 const D = path.join(ROOT, 'app/renderer/i18n'); fs.mkdirSync(D, { recursive: true });
+/* --check: write nothing; exit 1 when source.json is not what the code holds now (CI, tools/check-i18n.mjs) */
+if (process.argv.includes('--check')) {
+  let cur = []; try { cur = JSON.parse(fs.readFileSync(path.join(D, 'source.json'), 'utf8')); } catch { }
+  const want = new Set(list), have = new Set(cur), add = list.filter(s => !have.has(s)), gone = cur.filter(s => !want.has(s));
+  if (add.length || gone.length) { console.error(`i18n-extract --check: source.json is out of date (${add.length} new, ${gone.length} gone). Run: node tools/i18n-extract.mjs`); for (const s of add.slice(0, 20)) console.error('  + ' + s); for (const s of gone.slice(0, 20)) console.error('  - ' + s); process.exit(1); }
+  console.log('i18n-extract --check: source.json is up to date (' + list.length + ' strings)'); process.exit(0);
+}
 fs.writeFileSync(path.join(D, 'source.json'), JSON.stringify(list, null, 1));
 console.log('strings:', list.length);
 for (const l of ['en', 'ru', 'de']) { const p = path.join(D, l + '.json'); if (!fs.existsSync(p)) continue; const d = JSON.parse(fs.readFileSync(p, 'utf8')); const miss = list.filter(k => !(k in d)); console.log(l, 'missing', miss.length); if (l === 'en' && miss.length) fs.writeFileSync(path.join(D, 'missing.json'), JSON.stringify(miss, null, 1)); }

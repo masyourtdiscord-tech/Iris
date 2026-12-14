@@ -61,55 +61,55 @@ function buildMenu() {
   const sep = { type: 'separator' };
   const tpl = [
     { label: 'Dosya', submenu: [
-      m('Yeni Skin (silah seç)…', 'new', 'CmdOrCtrl+N'), m('Yeni Boş Resim…', 'newImage', 'CmdOrCtrl+Alt+N'), m('Aç… (proje ya da resim)', 'open', 'CmdOrCtrl+O'), sep,
-      m('Kaydet', 'save', 'CmdOrCtrl+S'), m('Farklı Kaydet…', 'saveAs', 'CmdOrCtrl+Shift+S'), sep,
-      m('Fotoğraf Yerleştir…', 'place', 'CmdOrCtrl+Shift+P'), sep,
-      m('Dışa Aktar (skin dokuları / resim)…', 'export', 'CmdOrCtrl+E'), m('Aynı Klasöre Yeniden Dışa Aktar', 'exportAgain', 'CmdOrCtrl+Alt+Shift+E'), m('Tüm Aşınma Seviyelerini Dışa Aktar…', 'exportWear', null), m('Roblox İçin Dışa Aktar (mesh + SurfaceAppearance)…', 'exportRoblox', 'CmdOrCtrl+Shift+R'), m('Substance Painter İçin Dışa Aktar (.spp)…', 'exportSubstance', null), m('Resim Olarak Kaydet (PNG / JPG / WebP)…', 'exportSide', 'CmdOrCtrl+Alt+E'), sep,
+      m('Yeni Skin (silah seç)…', 'new', 'CmdOrCtrl+N'), m('Yeni boş resim…', 'newImage', 'CmdOrCtrl+Alt+N'), m('Aç… (proje ya da resim)', 'open', 'CmdOrCtrl+O'), sep,
+      m('Kaydet', 'save', 'CmdOrCtrl+S'), m('Farklı kaydet…', 'saveAs', 'CmdOrCtrl+Shift+S'), sep,
+      m('Fotoğraf yerleştir…', 'place', 'CmdOrCtrl+Shift+P'), sep,
+      m('Dışa aktar (skin dokuları / resim)…', 'export', 'CmdOrCtrl+E'), m('Aynı klasöre yeniden dışa aktar', 'exportAgain', 'CmdOrCtrl+Alt+Shift+E'), m('Tüm aşınma seviyelerini dışa aktar…', 'exportWear', null), m('Roblox için dışa aktar (mesh + SurfaceAppearance)…', 'exportRoblox', 'CmdOrCtrl+Shift+R'), m('Substance Painter için dışa aktar (.spp)…', 'exportSubstance', null), m('Resim olarak kaydet (PNG / JPG / WebP)…', 'exportSide', 'CmdOrCtrl+Alt+E'), sep,
       { role: 'quit', label: 'Çıkış' } ] },
     { label: 'Düzen', submenu: [
-      m('Geri Al', 'undo', 'CmdOrCtrl+Z'), m('Yinele', 'redo', 'CmdOrCtrl+Shift+Z'), m('Yinele ', 'redo', 'CmdOrCtrl+Y', { visible: false }), sep,
+      m('Geri al', 'undo', 'CmdOrCtrl+Z'), m('Yinele', 'redo', 'CmdOrCtrl+Shift+Z'), m('Yinele ', 'redo', 'CmdOrCtrl+Y', { visible: false }), sep,
       m('Kes', 'cut', 'CmdOrCtrl+X'), m('Kopyala', 'copy', 'CmdOrCtrl+C'), m('Yapıştır', 'paste', 'CmdOrCtrl+V'), sep,
       m('Doldur…', 'fill', 'Shift+F5'), m('Kontur (Stroke)…', 'strokeSel', null), sep,
-      m('Serbest Dönüştür', 'transform', 'CmdOrCtrl+T'), { label: 'Dönüştür', submenu: [m('Perspektif (köşeleri serbest)', 'transformDistort', null), m('Çarpıtma (bük)', 'transformWarp', null), sep, m('Yatay Çevir', 'flipH', null), m('Dikey Çevir', 'flipV', null)] }, sep,
-      m('Seçimden Fırça Tanımla…', 'defineBrush', null), m('Seçimden Desen Tanımla…', 'definePattern', null), sep,
-      m('Fırça İçe Aktar (PNG / Photoshop .abr)…', 'importBrush', null), m('Desen İçe Aktar…', 'importPattern', null) ] },
+      m('Serbest dönüştür', 'transform', 'CmdOrCtrl+T'), { label: 'Dönüştür', submenu: [m('Perspektif (köşeleri serbest)', 'transformDistort', null), m('Çarpıtma (bük)', 'transformWarp', null), sep, m('Yatay çevir', 'flipH', null), m('Dikey çevir', 'flipV', null)] }, sep,
+      m('Seçimden fırça tanımla…', 'defineBrush', null), m('Seçimden desen tanımla…', 'definePattern', null), sep,
+      m('Fırça içe aktar (PNG / Photoshop .abr)…', 'importBrush', null), m('Desen içe aktar…', 'importPattern', null) ] },
     { label: 'Görüntü', submenu: [
       { label: 'Ayarlamalar', submenu: [
-        m('Parlaklık / Kontrast…', 'adj:bc', null), m('Ton / Doygunluk…', 'adj:hs', 'CmdOrCtrl+U'), m('Düzeyler…', 'adj:levels', 'CmdOrCtrl+L'),
-        m('Renk Dengesi…', 'adj:balance', 'CmdOrCtrl+B'), m('Siyah Beyaz', 'adj:bw', 'CmdOrCtrl+Shift+U'), m('Negatif', 'adj:invert', 'CmdOrCtrl+I'), m('Renk Tonu (Tint)…', 'adj:tint', null), sep,
+        m('Parlaklık / kontrast…', 'adj:bc', null), m('Ton / doygunluk…', 'adj:hs', 'CmdOrCtrl+U'), m('Düzeyler…', 'adj:levels', 'CmdOrCtrl+L'),
+        m('Renk dengesi…', 'adj:balance', 'CmdOrCtrl+B'), m('Siyah beyaz', 'adj:bw', 'CmdOrCtrl+Shift+U'), m('Negatif', 'adj:invert', 'CmdOrCtrl+I'), m('Renk tonu (Tint)…', 'adj:tint', null), sep,
         m('Posterleştir…', 'adj:posterize', null), m('Eşik…', 'adj:threshold', null) ] },
       { label: 'Filtre', submenu: [
-        m('Gauss Bulanıklığı…', 'flt:blur', null), m('Hareket Bulanıklığı…', 'flt:motion', null), m('Keskinleştir…', 'flt:sharpen', null), m('Gürültü Ekle…', 'flt:noise', null), sep,
-        m('Dalga…', 'flt:wave', null), m('Glitch…', 'flt:glitch', null), m('Pikselleştir…', 'flt:pixelate', null), m('Kabartma (Emboss)', 'flt:emboss', null), m('Kenar Bul', 'flt:edges', null), sep,
-        m('Skin: Kenar Aşınması…', 'flt:wear', null), m('Skin: Kir / Eskitme…', 'flt:grime', null) ] },
-      m('Katman Stili (Efektler)…', 'layerStyle', null), sep,
-      m('Görüntü Boyutu…', 'imageSize', 'CmdOrCtrl+Alt+I'), m('Tuval Boyutu…', 'canvasSize', 'CmdOrCtrl+Alt+C'), sep,
-      m('Bu Yüzü Diğer Yüze Aynala', 'mirrorSide', null), m('Dikişleri Eşitle (sol / sağ kenar)…', 'seamMatch', null), m('Yüz Değiştir (Sol / Sağ)', 'toggleSide', 'Tab', { registerAccelerator: false }) ] },
+        m('Gauss bulanıklığı…', 'flt:blur', null), m('Hareket bulanıklığı…', 'flt:motion', null), m('Keskinleştir…', 'flt:sharpen', null), m('Gürültü ekle…', 'flt:noise', null), sep,
+        m('Dalga…', 'flt:wave', null), m('Glitch…', 'flt:glitch', null), m('Pikselleştir…', 'flt:pixelate', null), m('Kabartma (Emboss)', 'flt:emboss', null), m('Kenar bul', 'flt:edges', null), sep,
+        m('Skin: kenar aşınması…', 'flt:wear', null), m('Skin: kir / eskitme…', 'flt:grime', null) ] },
+      m('Katman stili (efektler)…', 'layerStyle', null), sep,
+      m('Görüntü boyutu…', 'imageSize', 'CmdOrCtrl+Alt+I'), m('Tuval boyutu…', 'canvasSize', 'CmdOrCtrl+Alt+C'), sep,
+      m('Bu yüzü diğer yüze aynala', 'mirrorSide', null), m('Dikişleri eşitle (sol / sağ kenar)…', 'seamMatch', null), m('Yüz değiştir (sol / sağ)', 'toggleSide', 'Tab', { registerAccelerator: false }) ] },
     { label: 'Katman', submenu: [
-      m('Yeni Katman', 'layerNew', 'CmdOrCtrl+Shift+N'), m('Katmanı Çoğalt', 'layerDup', 'CmdOrCtrl+J'), m('Katmanı Sil', 'layerDel', null), sep,
-      m('Yeni Grup', 'groupNew', null), m('Grupla', 'layerGroup', 'CmdOrCtrl+G'), m('Grubu Çöz', 'layerUngroup', 'CmdOrCtrl+Shift+G'), sep,
-      { label: 'Katman Maskesi', submenu: [m('Maske Ekle (tümünü göster)', 'maskAdd', null), m('Seçimden Maske', 'maskFromSel', null), m('Maskeyi Düzenle / Katmana Dön', 'maskEdit', '\\', { registerAccelerator: false }), sep,
-        m('Maskeyi Aç / Kapat', 'maskToggle', null), m('Maskeyi Ters Çevir', 'maskInvert', null), m('Maskeyi Uygula', 'maskApply', null), m('Maskeyi Sil', 'maskDelete', null)] },
-      { label: 'Yeni Ayarlama Katmanı', submenu: [['hs', 'Ton / Doygunluk'], ['bc', 'Parlaklık / Kontrast'], ['levels', 'Düzeyler'], ['balance', 'Renk Dengesi'], ['tint', 'Renk Tonu'], ['bw', 'Siyah Beyaz'], ['invert', 'Negatif'], ['posterize', 'Posterleştir'], ['threshold', 'Eşik']].map(([k, l]) => ({ ...m(l + '…', 'adjLayer:' + k, null), label: LABELS[l + '…'] || (LABELS[l] ? LABELS[l] + '…' : l + '…') })) }, sep,
-      m('Kırpma Maskesi Oluştur / Kaldır', 'layerClip', 'CmdOrCtrl+Alt+G'), m('Aşağı Birleştir', 'layerMerge', 'CmdOrCtrl+Shift+E'), m('Görünenleri Birleştir', 'layerFlatten', null), sep,
-      m('Katman Stili…', 'layerStyle', null), m('Malzeme…', 'layerMaterial', null), sep,
-      m('Silah Parçalarına Ayır (dipçik, gövde, namlu…)…', 'splitParts', 'CmdOrCtrl+Shift+K'), sep,
-      m('Seçimi Yeni Katmana Kopyala', 'layerViaCopy', null), m('Seçimi Yeni Katmana Kes', 'layerViaCut', 'CmdOrCtrl+Shift+J'), m('Katmanı Yukarı Al', 'layerUp', 'CmdOrCtrl+]'), m('Katmanı Aşağı Al', 'layerDown', 'CmdOrCtrl+[') ] },
+      m('Yeni katman', 'layerNew', 'CmdOrCtrl+Shift+N'), m('Katmanı çoğalt', 'layerDup', 'CmdOrCtrl+J'), m('Katmanı sil', 'layerDel', null), sep,
+      m('Yeni grup', 'groupNew', null), m('Grupla', 'layerGroup', 'CmdOrCtrl+G'), m('Grubu çöz', 'layerUngroup', 'CmdOrCtrl+Shift+G'), sep,
+      { label: 'Katman maskesi', submenu: [m('Maske ekle (tümünü göster)', 'maskAdd', null), m('Seçimden maske', 'maskFromSel', null), m('Maskeyi düzenle / katmana dön', 'maskEdit', '\\', { registerAccelerator: false }), sep,
+        m('Maskeyi aç / kapat', 'maskToggle', null), m('Maskeyi ters çevir', 'maskInvert', null), m('Maskeyi uygula', 'maskApply', null), m('Maskeyi sil', 'maskDelete', null)] },
+      { label: 'Yeni ayarlama katmanı', submenu: [['hs', 'Ton / doygunluk'], ['bc', 'Parlaklık / kontrast'], ['levels', 'Düzeyler'], ['balance', 'Renk dengesi'], ['tint', 'Renk tonu'], ['bw', 'Siyah beyaz'], ['invert', 'Negatif'], ['posterize', 'Posterleştir'], ['threshold', 'Eşik']].map(([k, l]) => ({ ...m(l + '…', 'adjLayer:' + k, null), label: LABELS[l + '…'] || (LABELS[l] ? LABELS[l] + '…' : l + '…') })) }, sep,
+      m('Kırpma maskesi oluştur / kaldır', 'layerClip', 'CmdOrCtrl+Alt+G'), m('Aşağı birleştir', 'layerMerge', 'CmdOrCtrl+Shift+E'), m('Görünenleri birleştir', 'layerFlatten', null), sep,
+      m('Katman stili…', 'layerStyle', null), m('Malzeme…', 'layerMaterial', null), sep,
+      m('Silah parçalarına ayır (dipçik, gövde, namlu…)…', 'splitParts', 'CmdOrCtrl+Shift+K'), sep,
+      m('Seçimi yeni katmana kopyala', 'layerViaCopy', null), m('Seçimi yeni katmana kes', 'layerViaCut', 'CmdOrCtrl+Shift+J'), m('Katmanı yukarı al', 'layerUp', 'CmdOrCtrl+]'), m('Katmanı aşağı al', 'layerDown', 'CmdOrCtrl+[') ] },
     { label: 'Seç', submenu: [
-      m('Tümü', 'selAll', 'CmdOrCtrl+A'), m('Seçimi Kaldır', 'selNone', 'CmdOrCtrl+D'), m('Ters Çevir', 'selInvert', 'CmdOrCtrl+Shift+I'), sep,
-      m('Silahın Tamamı', 'selGun', null), m('Katman Saydamlığını Seç', 'selLayer', null), sep,
+      m('Tümü', 'selAll', 'CmdOrCtrl+A'), m('Seçimi kaldır', 'selNone', 'CmdOrCtrl+D'), m('Ters çevir', 'selInvert', 'CmdOrCtrl+Shift+I'), sep,
+      m('Silahın tamamı', 'selGun', null), m('Katman saydamlığını seç', 'selLayer', null), sep,
       m('Genişlet…', 'selGrow', null), m('Daralt…', 'selShrink', null), m('Yumuşat (Feather)…', 'selFeather', 'Shift+F6') ] },
     { label: 'Görünüm', submenu: [
-      m('Yakınlaştır', 'zoomIn', 'CmdOrCtrl+='), m('Uzaklaştır', 'zoomOut', 'CmdOrCtrl+-'), m('Ekrana Sığdır', 'zoomFit', 'CmdOrCtrl+0'), m('%100', 'zoom100', 'CmdOrCtrl+1'), sep,
-      m('Cetveller', 'viewRulers', 'CmdOrCtrl+R'), m('Kılavuzları Göster', 'viewGuides', 'CmdOrCtrl+;'), m('Izgara', 'viewGrid', "CmdOrCtrl+'"), m('Yapış (kılavuz, ızgara, kenar)', 'viewSnap', 'CmdOrCtrl+Shift+;'), m('Izgara Aralığı…', 'gridSize', null),
-      m('Yeni Kılavuz…', 'guideNew', null), m('Kılavuzları Temizle', 'guideClear', null), sep,
-      m('Görünümü Döndür: Sıfırla', 'viewRotReset', null), m('Görünümü 90° Sola', 'viewRotL', null), m('Görünümü 90° Sağa', 'viewRotR', null), sep,
-      m('Şablon Çizgileri', 'viewLines', 'CmdOrCtrl+H'), m('Gölge (Biçim)', 'viewShade', null), m('Parça Renkleri', 'viewParts', null), m('Silah Dışını Karart', 'viewDim', null), sep,
+      m('Yakınlaştır', 'zoomIn', 'CmdOrCtrl+='), m('Uzaklaştır', 'zoomOut', 'CmdOrCtrl+-'), m('Ekrana sığdır', 'zoomFit', 'CmdOrCtrl+0'), m('%100', 'zoom100', 'CmdOrCtrl+1'), sep,
+      m('Cetveller', 'viewRulers', 'CmdOrCtrl+R'), m('Kılavuzları göster', 'viewGuides', 'CmdOrCtrl+;'), m('Izgara', 'viewGrid', "CmdOrCtrl+'"), m('Yapış (kılavuz, ızgara, kenar)', 'viewSnap', 'CmdOrCtrl+Shift+;'), m('Izgara aralığı…', 'gridSize', null),
+      m('Yeni kılavuz…', 'guideNew', null), m('Kılavuzları temizle', 'guideClear', null), sep,
+      m('Görünümü döndür: sıfırla', 'viewRotReset', null), m('Görünümü 90° sola', 'viewRotL', null), m('Görünümü 90° sağa', 'viewRotR', null), sep,
+      m('Şablon çizgileri', 'viewLines', 'CmdOrCtrl+H'), m('Gölge (biçim)', 'viewShade', null), m('Parça renkleri', 'viewParts', null), m('Silah dışını karart', 'viewDim', null), sep,
       { label: 'Tema', submenu: [m('Orta gri (Photoshop klasik)', 'theme:medium', null), m('Koyu', 'theme:dark', null), m('Açık', 'theme:light', null)] },
-      { label: 'Performans', submenu: [pm('Otomatik (bilgisayara göre)', 'auto'), pm('Normal (tam çözünürlük)', 'normal'), pm('Hafif (zayıf bilgisayar, yarım çözünürlük)', 'hafif'), sep, m('Performans Bilgisi…', 'perfInfo', null)] },
+      { label: 'Performans', submenu: [pm('Otomatik (bilgisayara göre)', 'auto'), pm('Normal (tam çözünürlük)', 'normal'), pm('Hafif (zayıf bilgisayar, yarım çözünürlük)', 'hafif'), sep, m('Performans bilgisi…', 'perfInfo', null)] },
       { label: 'Dil / Language', submenu: [['tr', 'Türkçe'], ['en', 'English'], ['ru', 'Русский'], ['de', 'Deutsch']].map(([c, n]) => ({ label: n, click: () => send('lang:' + c) })) }, sep,
-      m('3D Önizleme', 'view3d', 'F3'), { role: 'togglefullscreen', label: 'Tam Ekran' }, { role: 'toggleDevTools', label: 'Geliştirici Araçları' } ] },
-    { label: 'Yardım', submenu: [ m('Kılavuz', 'help', 'F1'), m('Komut Ara…', 'palette', 'CmdOrCtrl+K'), m('Klavye Kısayolları', 'shortcuts', null), m('Kısayolları Özelleştir…', 'keymap', null), sep, m('Güncellemeleri Denetle', 'checkUpdate', null), sep, m('Şablon Paketi Ekle…', 'importPack', null), m('Şablon Paketleri Klasörünü Aç', 'openPacks', null), m('Şablon Klasörünü Aç', 'openGuns', null) ] },
+      m('3D önizleme', 'view3d', 'F3'), { role: 'togglefullscreen', label: 'Tam ekran' }, { role: 'toggleDevTools', label: 'Geliştirici araçları' } ] },
+    { label: 'Yardım', submenu: [ m('Kılavuz', 'help', 'F1'), m('Komut ara…', 'palette', 'CmdOrCtrl+K'), m('Klavye kısayolları', 'shortcuts', null), m('Kısayolları özelleştir…', 'keymap', null), sep, m('Güncellemeleri denetle', 'checkUpdate', null), sep, m('Şablon paketi ekle…', 'importPack', null), m('Şablon paketleri klasörünü aç', 'openPacks', null), m('Şablon klasörünü aç', 'openGuns', null) ] },
   ];
   const tr = (items) => items.map(it => { if (it.submenu) it.submenu = tr(it.submenu); if (it.role && it.label) it.label = LABELS[it.label] || it.label; else if (it.label && !it.click && LABELS[it.label]) it.label = LABELS[it.label]; return it; });
   // a broken custom shortcut must not leave the app with an old or empty menu: build once more with the default shortcuts
@@ -152,7 +152,7 @@ function kskinArg(argv, cwd) { const a = (argv || []).slice(1).find(s => typeof 
 // ---------- IPC ----------
 // templates whose folder is missing (e.g. a set left out of a checkout) are simply not listed
 /* Templates come from two places: the ones shipped with the app (GUNS) and template packs the user added, kept in
-   <userData>\templates\<id> (Şablon Paketi Ekle…). Packs survive updates, so extra sets (models of other games, the
+   <userData>\templates\<id> (Şablon paketi ekle…). Packs survive updates, so extra sets (models of other games, the
    user's own) never have to be part of a published build. A shipped template wins over a pack with the same id. */
 const PACKS = () => path.join(app.getPath('userData'), 'templates');
 /* the files a template needs to open (a pack missing one is not listed, instead of failing when its card is clicked) */

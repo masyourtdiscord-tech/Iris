@@ -6,8 +6,14 @@ export const LANGS = [['tr', 'Türkçe'], ['en', 'English'], ['ru', 'Русск�
 let lang = 'tr', exact = new Map(), patterns = [], cache = new Map(), observer = null;
 /* gen: bumped on every language switch, so a node translated under an older language (for example detached while switching) is redone from its Turkish source. seq / curDict: the newest setLang call wins. */
 let gen = 0, seq = 0, curDict = {};
-const SKIP_TAGS = new Set(['SCRIPT', 'STYLE', 'TEXTAREA', 'CANVAS', 'svg', 'path']);
-const ATTRS = ['title', 'placeholder', 'aria-label'];
+const SKIP_TAGS = new Set(['SCRIPT', 'STYLE', 'CANVAS', 'svg', 'path']);
+/* a textarea's text is what the user typed and is never translated; its attributes (placeholder, title) are */
+const TEXT_SKIP = new Set(['TEXTAREA']);
+/* label: <optgroup label> / <option label>; alt: images. value is added per element for <input type="button|submit|reset"> (attrsOf) */
+const ATTRS = ['title', 'placeholder', 'aria-label', 'alt', 'label'];
+const ALL_ATTRS = [...ATTRS, 'value'];
+const BTN_INPUT = /^(button|submit|reset)$/i;
+const attrsOf = (el) => (el.tagName === 'INPUT' && BTN_INPUT.test(el.type) ? ALL_ATTRS : ATTRS);
 const esc = (s) => s.replace(/[.*+?^$(){}|[\]\\]/g, '\\$&');
 const WORD = /[A-Za-zçğıöşüÇĞİÖŞÜ]/, XY = /\b[xyXY]\b/g;
 
@@ -85,27 +91,33 @@ function doText(n, ok) {
   /* our own write: nothing to do, unless it was written under an older language; then start again from the Turkish source */
   if (n.__trOut !== undefined && src === n.__trOut) { if (n.__trGen === gen) return; src = n.__trSrc; }
   if (!src || !src.trim()) return;
+  if (n.parentElement && TEXT_SKIP.has(n.parentElement.tagName)) return;
   if (!ok && n.parentElement && skip(n.parentElement)) return;
   const out = tr(src); n.__trSrc = src; n.__trOut = out; n.__trGen = gen; if (out !== n.nodeValue) n.nodeValue = out;
 }
 function doAttrs(el, ok) {
   if (!el.getAttribute || (!ok && skip(el))) return;
-  for (const a of ATTRS) { const cur = el.getAttribute(a); if (!cur) continue; const key = '__tr_' + a, r = el[key]; let v = cur;
+  for (const a of attrsOf(el)) { const cur = el.getAttribute(a); if (!cur) continue; const key = '__tr_' + a, r = el[key]; let v = cur;
     if (r && r.out === cur) { if (r.gen === gen) continue; v = r.src; } const out = tr(v); el[key] = { src: v, out, gen }; if (out !== cur) el.setAttribute(a, out); }
 }
 function walk(root) {
   if (root.nodeType === 3) { doText(root); return; }
   if (root.nodeType !== 1 || skip(root)) return;
   doAttrs(root, true);
-  const it = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, { acceptNode: (n) => n.nodeType === 1 && skipEl(n) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT });
+  if (TEXT_SKIP.has(root.tagName)) return;
+  /* a textarea is visited (its attributes are translated) but its text children are rejected */
+  const it = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, { acceptNode: (n) => n.nodeType === 1 && skipEl(n) ? NodeFilter.FILTER_REJECT : n.nodeType === 3 && n.parentElement && TEXT_SKIP.has(n.parentElement.tagName) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT });
   for (let n = it.nextNode(); n; n = it.nextNode()) { if (n.nodeType === 3) doText(n, true); else doAttrs(n, true); }
 }
+/* the window title lives in <head>, outside the observed body: translated from its Turkish source on every language switch */
+let titleSrc = null, titleOut = null;
+function doTitle() { if (titleSrc === null || document.title !== titleOut) titleSrc = document.title; titleOut = tr(titleSrc); if (document.title !== titleOut) document.title = titleOut; }
 // put the Turkish source back everywhere (switching back to Turkish or to another language)
 function restore(root) {
   const it = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
   for (let n = it.nextNode(); n; n = it.nextNode()) {
     if (n.nodeType === 3) { if (n.__trSrc !== undefined && n.nodeValue === n.__trOut) n.nodeValue = n.__trSrc; n.__trSrc = n.__trOut = undefined; }
-    else for (const a of ATTRS) { const r = n['__tr_' + a]; if (r) { if (n.getAttribute(a) === r.out) n.setAttribute(a, r.src); n['__tr_' + a] = undefined; } }
+    else for (const a of ALL_ATTRS) { const r = n['__tr_' + a]; if (r) { if (n.getAttribute(a) === r.out) n.setAttribute(a, r.src); n['__tr_' + a] = undefined; } }
   }
 }
 function connect() {
@@ -117,7 +129,7 @@ function connect() {
       else for (const n of m.addedNodes) { if (n.isConnected) walk(n); }
     }
   });
-  observer.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ATTRS });
+  observer.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ALL_ATTRS });
 }
 function disconnect() { if (observer) { observer.disconnect(); observer = null; } }
 
@@ -131,6 +143,7 @@ export async function setLang(code, load) {
   if (my !== seq) return curDict;
   disconnect(); restore(document.body); gen++;
   lang = code; curDict = dict; compile(dict); document.documentElement.lang = code;
+  doTitle();
   if (code !== 'tr') { walk(document.body); connect(); }
   return dict;
 }

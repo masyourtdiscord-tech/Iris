@@ -3,8 +3,8 @@
 import { clamp, hex2rgb } from './util.js';
 
 export const ADJ_TYPES = [
-  ['hs', 'Ton / Doygunluk'], ['bc', 'Parlaklık / Kontrast'], ['levels', 'Düzeyler'], ['balance', 'Renk Dengesi'], ['tint', 'Renk Tonu'],
-  ['bw', 'Siyah Beyaz'], ['invert', 'Negatif'], ['posterize', 'Posterleştir'], ['threshold', 'Eşik'],
+  ['hs', 'Ton / doygunluk'], ['bc', 'Parlaklık / kontrast'], ['levels', 'Düzeyler'], ['balance', 'Renk dengesi'], ['tint', 'Renk tonu'],
+  ['bw', 'Siyah beyaz'], ['invert', 'Negatif'], ['posterize', 'Posterleştir'], ['threshold', 'Eşik'],
 ];
 export const ADJ_DEFAULTS = { hs: { h: 0, s: 0, l: 0 }, bc: { b: 0, c: 0 }, levels: { lo: 0, gm: 100, hi: 255 }, balance: { r: 0, g: 0, b: 0 }, tint: { c: '#c9a456', a: 100 }, bw: {}, invert: {}, posterize: { n: 5 }, threshold: { t: 128 } };
 export const ADJ_FIELDS = {
@@ -17,8 +17,10 @@ export const ADJ_FIELDS = {
 export function adjFilter(type, v) {
   // a value missing in a stored layer (older or hand-edited project) falls back to the default instead of NaN / an invalid filter
   v = { ...ADJ_DEFAULTS[type], ...v };
-  if (type === 'hs') return `hue-rotate(${v.h}deg) saturate(${1 + v.s / 100}) brightness(${1 + v.l / 100})`;
-  if (type === 'bc') return `brightness(${1 + v.b / 100}) contrast(${1 + v.c / 100})`;
+  /* CSS filters reject negative amounts (the whole filter string is then ignored): a value under -100 is kept at 0 */
+  const amt = (x) => Math.max(0, 1 + (Number(x) || 0) / 100);
+  if (type === 'hs') return `hue-rotate(${Number(v.h) || 0}deg) saturate(${amt(v.s)}) brightness(${amt(v.l)})`;
+  if (type === 'bc') return `brightness(${amt(v.b)}) contrast(${amt(v.c)})`;
   if (type === 'bw') return 'grayscale(1)'; if (type === 'invert') return 'invert(1)';
   return null;
 }

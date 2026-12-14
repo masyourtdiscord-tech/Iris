@@ -48,7 +48,7 @@ Bitince Blender'a hazır doku haritalarını dışa aktarırsın.
 - **Yüzler arası aynalama.** Sol yüzü sağa aynalayabilir ya da tek bir katmanı diğer yüze kopyalayabilirsin. Metinler ters dönmez.
 - **Canlı 3D önizleme (F3).** Blender kitiyle aynı projeksiyonu kullanır. FPS görünümü ve üç ışık seçeneği var.
 - **Geçmiş ve proje.** Geçmiş panelinden istediğin adıma dönebilirsin. Proje `.kskin` dosyasına kaydedilir; katmanlar korunur.
-- **Silah parçalarına ayırma (Ctrl+Shift+K).** Bir katmanı ayrı katmanlara böler: dipçik, gövde, namlu, şarjör, kabza, dürbün, sürgü… Modelde gövdeyle tek parça olan dipçik, ayarlanabilir bir kesme noktasıyla ayrılır. Başka bir yeri ayırmak için Seçimi Yeni Katmana Kes (Ctrl+Shift+J) kullanılır.
+- **Silah parçalarına ayırma (Ctrl+Shift+K).** Bir katmanı ayrı katmanlara böler: dipçik, gövde, namlu, şarjör, kabza, dürbün, sürgü… Modelde gövdeyle tek parça olan dipçik, ayarlanabilir bir kesme noktasıyla ayrılır. Başka bir yeri ayırmak için Seçimi yeni katmana kes (Ctrl+Shift+J) kullanılır.
 - **Katman stili.** Photoshop'taki gibi efekt listesi var ve her efektin kendi ayarları bulunur:
   - eğim ve kabartma, kontur (dışarıda / içeride / ortada);
   - iç gölge, iç parıltı;
@@ -90,10 +90,23 @@ Bitince Blender'a hazır doku haritalarını dışa aktarırsın.
   - OBJ'nin UV'leri bu atlasa göredir. Roblox'un 20.000 üçgen sınırı için mesh otomatik parçalara bölünür.
   - Boy stud cinsinden ayarlanır. Klasöre Türkçe kurulum notu (`ROBLOX_KURULUM.txt`) yazılır.
 - **Otomatik kaydetme ve kurtarma.** Birkaç dakikada bir arka planda yedek alınır. Uygulama düzgün kapanmazsa sonraki açılışta kurtarma önerilir.
-- **Otomatik güncelleme.** Kurulu uygulama yeni sürümü GitHub Releases'tan indirir ve “Yeniden başlat ve güncelle” der. Yardım → Güncellemeleri Denetle ile elle de denetlenir.
+- **Otomatik güncelleme.** Kurulu uygulama yeni sürümü GitHub Releases'tan indirir ve “Yeniden başlat ve güncelle” der. Yardım → Güncellemeleri denetle ile elle de denetlenir.
   - Bunun çalışması için repo herkese açık olmalı ve sürüm GitHub Releases'a `latest.yml` ile yüklenmeli: `npm run dist` sonrası `dist/` içindeki kurulum `.exe`'si, `.blockmap` ve `latest.yml` sürüme eklenir. Gizli repoda güncelleyici sürümü göremez.
 - **Diller.** Türkçe, English, Русский, Deutsch (Görünüm → Dil ya da açılış ekranı). Seçim hatırlanır.
 - **Kısayol özelleştirme.** Yardım → Kısayolları Özelleştir: araç tuşları ve menü kısayolları değiştirilebilir.
+
+### v0.5'te gelenler
+
+- **Aşınma seviyeleri.** Belge çubuğundaki Aşınma kaydırıcısı Fabrikadan Yeni → Savaş Görmüş arasında boyayı önce kenarlardan, sonra yüzeylerden aşındırır; hiçbir pikseli silmez. Dosya → Tüm aşınma seviyelerini dışa aktar… beş seviyeyi ayrı klasörlere yazar.
+- **🧵 Dikiş (yumuşak geçiş).** Silahın üst ve alt yüzlerinde sol ve sağ yarı ortada sert bir çizgiyle buluşmaz, yumuşakça birbirine geçer. 3D önizleme, Roblox atlası ve Blender dışa aktarımı aynı geçişi taşır; yan yüzler ve katmanlar değişmez.
+- **3D'de 💡 Işık ve kendi arka planın.** Işığın yönü, gücü, rengi, yansımalar ve pozlama; hazır ışıklar. Arka plana kendi PNG / JPG resmin; render ve video onunla çıkabilir.
+- **Fırçaya malzeme.** Fırçada Krom, Altın, Neon… seçilince darbe o malzemenin katmanına gider.
+- **Substance Painter İçin Dışa Aktar (.spp)**, desen açısı ve 🎲 rastgele yerleşim, 3D'de "🎮 Oyundaki gibi", açılış ekranında proje kartları.
+- **Roblox ışıma** gri bir EmissiveMask olarak yazılır (EmissiveMaskContent).
+- **Daha az bellek.** Boş katman, üzerine bir şey boyanana kadar hiç bellek tutmaz. Doldur, Sil, Kontur, Kova, Degrade ve Şekil geri alma için yalnız seçimin ya da parçanın kutusunu saklar. Serbest dönüştürme başlarken katmanın tam kopyalarını almaz.
+- **Erişilebilirlik.** Pencereler ekran okuyuculara pencere olarak tanıtılır, Tab tuşu açık pencerenin içinde kalır; klavyeyle gezerken odak halkası görünür; sistemde "hareketi azalt" açıksa geçişler kapanır; dar pencerelerde düzen daralır.
+- **Çeviri** ipucu yazılarını, görsel açıklamalarını, seçenek gruplarını ve düğme değerlerini de kapsar; menü adları tek biçimde yazılır ("Yeni katman").
+- Tüm değişiklikler: [CHANGELOG.md](CHANGELOG.md).
 
 ### v0.4.2'de gelenler
 
@@ -102,7 +115,7 @@ Bitince Blender'a hazır doku haritalarını dışa aktarırsın.
 - **Favori ve son kullanılan silahlar.** Silah kartındaki yıldıza tıkla: silah, açılış ekranının en üstünde Favoriler'de durur. Son açtığın silahlar Son kullanılanlar'da listelenir.
 - **Yeniden dışa aktar (Ctrl+Alt+Shift+E).** Dokuları, klasör sormadan, en son dışa aktardığın klasöre yeniden yazar.
 - **Sürükleyerek fırça boyutu.** Alt'a basılı tutup sağ tuşla sürükle: sağa/sola boyut, yukarı/aşağı yuvarlak fırçanın sertliği değişir (Photoshop'taki gibi).
-- **Şablon paketleri.** Yardım → Şablon Paketi Ekle… bir şablon klasörünü kullanıcı klasörüne kopyalar. Paketler her güncellemeden sonra yerinde kalır ve açılış ekranında kendi bölümlerinde görünür.
+- **Şablon paketleri.** Yardım → Şablon paketi ekle… bir şablon klasörünü kullanıcı klasörüne kopyalar. Paketler her güncellemeden sonra yerinde kalır ve açılış ekranında kendi bölümlerinde görünür.
 
 ### v0.3.1'de gelenler
 
@@ -141,7 +154,7 @@ Hafif mod, zayıf bilgisayarlar içindir: az RAM, dahili ekran kartı ya da hiç
 
 **Nasıl değiştirilir?**
 - Görünüm → Performans menüsünden ya da durum çubuğundaki "Hafif mod" / "Normal mod" yazısına tıklayarak.
-- Görünüm → Performans → Performans Bilgisi… bu bilgisayarın RAM'ini, işlemci çekirdeklerini ve ekran kartını gösterir.
+- Görünüm → Performans → Performans bilgisi… bu bilgisayarın RAM'ini, işlemci çekirdeklerini ve ekran kartını gösterir.
 - Üç seçenek var: Otomatik (bilgisayara göre), Normal, Hafif. Seçim hatırlanır.
 - Açık bir silah belgesi varsa uygulama onu yeni moda çevirmeyi önerir. Çevirince geri alma geçmişi temizlenir.
 - Çevirmezsen açık belge olduğu gibi kalır; yalnızca yeni açılan belgeler yeni modda çalışır.
@@ -195,7 +208,7 @@ Sayılar uygulamanın bütün süreçlerinin ayrılmış belleğidir (MB). Her a
 - Kazanç nereden geliyor: geri alma adımı başına tek kopya, küçülen şablon verisi, kaldırılan maske önbelleği, iş bitince ve boştayken bırakılan geçici tuvaller, haritaları tek tek üreten dışa aktarma.
 - Bedeli: dışa aktarma zayıf donanımda uzar, çünkü haritalar art arda üretilir. Bu belgede ekran kartı yokken yaklaşık 6,5 sn yerine 10 sn, dahili Intel'de 2,5 sn yerine 3,5 sn sürdü; RTX'te fark yok.
 - Dışa aktarılan dokular değişmedi: `npm run gold` 0.4.0 ile bit bit aynı sonucu verir.
-- Sonraki adımlar `docs/memory-plan.md` dosyasındadır (boş katmanlara tuval ayırmamak, görünmeyen yüzü sıkıştırılmış saklamak).
+- 0.5'te boş katmanlar tuval tutmuyor ve geri alma adımları seçimin kutusuyla sınırlı (bellek planının 9. ve 6. adımları). Sonraki adım `docs/memory-plan.md` dosyasındadır: görünmeyen yüzü 8 GB altı bilgisayarlarda sıkıştırılmış saklamak.
 
 ### Geliştiriciler için: test bayrakları
 
@@ -254,6 +267,8 @@ npm test
 ```
 
 `npm test` önce kaynak denetimini çalıştırır (her betik ayrıştırılır; satırın devamını yutan yorumlar yakalanır), sonra uygulamayı açıp self testi koşturur. Self test kendi profilini kullanır, senin ayarlarına ve yedeğine dokunmaz. Zayıf bilgisayar için: `npm test -- --lowend`.
+
+Çeviriler için `npm run check-i18n`: `source.json` koddaki metinlerle, `en.json`, `de.json` ve `ru.json` da `source.json` ile birebir olmalı (eksik, eskimiş, boş ya da yer tutucusu farklı anahtar kalmaz). CI her gönderimde bunu da çalıştırır. Yayın öncesi sıra: `npm test`, `npm run check-assets`, `npm run check-i18n`, `npm run mem`, `npm run perf`, sonra `npm run dist`.
 
 Test, uygulamayı gerçek araçlarla sürer:
 - kova, parça seçimi, fırça, silgi, parmak;

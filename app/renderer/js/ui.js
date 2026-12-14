@@ -187,7 +187,7 @@ const thumbs = new WeakMap(), mthumbs = new WeakMap();
 const OWN_SFX = [' kopya', ' (aynalı)', ' (kesilen)', ' parça'];
 function ownLabel(n) { for (const s of OWN_SFX) if (n.length > s.length && n.endsWith(s)) { const t = trPattern('{0}' + s); return t.includes('{0}') ? t.replace('{0}', () => ownLabel(n.slice(0, -s.length))) : n; } return n; }
 function thumbOf(map, ly, src, d, rev) { let th = map.get(ly); if (!th) { th = canvas(96, 48); map.set(ly, th); th._rev = -1; }
-  if (th._rev !== rev) { const g = th.getContext('2d'); g.clearRect(0, 0, 96, 48); const s = Math.min(96 / d.W, 48 / d.H); if (map === mthumbs) { g.fillStyle = '#000'; g.fillRect(0, 0, 96, 48); } g.drawImage(src, (96 - d.W * s) / 2, (48 - d.H * s) / 2, d.W * s, d.H * s); th._rev = rev; } return th; }
+  if (th._rev !== rev) { const g = th.getContext('2d'); g.clearRect(0, 0, 96, 48); const s = Math.min(96 / d.W, 48 / d.H); if (map === mthumbs) { g.fillStyle = '#000'; g.fillRect(0, 0, 96, 48); } if (src) g.drawImage(src, (96 - d.W * s) / 2, (48 - d.H * s) / 2, d.W * s, d.H * s); th._rev = rev; } return th; }
 export function buildLayers(S) {
   const pb = $('#pLayers .pb'); pb.innerHTML = ''; const d = S.doc; if (!d) return; const f = d.face, L = f.layer;
   const blend = h('select', { title: 'Karışım modu' }, BLENDS.map(([v, l]) => h('option', { value: v, selected: L && L.blend === v }, l)));
@@ -209,7 +209,7 @@ export function buildLayers(S) {
     const mat = MATERIALS[ly.material?.type] || MATERIALS.custom; const fx = hasStyle(ly); const inMulti = S.multi && S.multi.has(ly.id);
     let thumb; if (kind === 'group') thumb = h('span', { class: 'gicon', title: ly.collapsed ? 'Aç' : 'Kapat', onclick: (e) => { e.stopPropagation(); ly.collapsed = !ly.collapsed; buildLayers(S); } }, (ly.collapsed ? '▸ ' : '▾ ') + '📁');
     else if (kind === 'adj') thumb = h('span', { class: 'gicon', title: 'Ayarlama katmanı (çift tık: düzenle)' }, '◐');
-    else thumb = thumbOf(thumbs, ly, ly.canvas, d, ly.rev);
+    else thumb = thumbOf(thumbs, ly, ly.empty ? null : ly.canvas, d, ly.rev);
     const maskT = ly.mask ? (() => { const c = thumbOf(mthumbs, ly, ly.mask, d, ly.rev + (ly.maskOn ? 0 : 0.5)); c.className = 'mthumb' + (S.maskEdit && i === f.active ? ' on' : '') + (ly.maskOn ? '' : ' off'); c.title = 'Maske — tık: maskeyi düzenle · Shift+tık: aç/kapat';
       c.onclick = (e) => { e.stopPropagation(); if (e.shiftKey) { S.select(i); S.maskOp('toggle'); return; } S.doc.face.active = i; S.maskEdit = true; S.multi = null; buildLayers(S); S.refreshOptions(); }; return c; })() : null;
     if (thumb.tagName === 'CANVAS') { thumb.classList.toggle('on', !S.maskEdit && i === f.active); thumb.onclick = (e) => { if (e.ctrlKey || e.metaKey) return; e.stopPropagation(); S.select(i); }; }
