@@ -133,7 +133,7 @@ export function setupTabs(S, io) {
   /* before the window closes: every unsaved project is shown and asked about, the open one first; false = stay */
   async function askAll() { if (moving) { toast('Önce açık pencereyi kapat.', 4000); return false; } const list = tabs.filter(dirtyOf).sort((a, b) => (b === cur) - (a === cur)); if (!list.length) return true;
     if (list.some(t => t !== cur) && io.blocked()) { toast('Önce açık pencereyi kapat.', 4000); return false; }
-    request++; moving = true; try { for (const t of list) { if (!(await go(t)) || !(await io.askClose(tabs.length > 1 ? nameOf(S.doc) : '', list.length))) return false; } return true; } finally { moving = false; } }
+    request++; moving = true; try { for (const t of list) { if (!(await go(t)) || !(await io.askClose(nameOf(S.doc), list.length))) return false; } return true; } finally { moving = false; } }
 
-  return { list: () => [...tabs], cur: () => cur, docOf, tabOf, byPath, colors, keyOf, changed, render, pick, step, open, room, home, place, close, askAll, dirtyOf, tidy, settle, needsBackup, bytesOf, pack, busy: () => moving };
+  return { list: () => [...tabs], cur: () => cur, docOf, tabOf, byPath, colors, keyOf, changed, render, pick, step, open, room, home, place, close, askAll, dirtyOf, nameOf, tidy, settle, needsBackup, bytesOf, pack, busy: () => moving };
 }

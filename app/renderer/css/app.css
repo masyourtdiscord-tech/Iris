@@ -136,6 +136,9 @@ body.has-tabs #editor.custom #center { grid-template-rows: 1fr 22px; } body.has-
 #docTabs { display: flex; align-items: stretch; background: var(--bg1); border-bottom: 1px solid var(--line); min-width: 0; overflow: hidden; }
 .side-tab { background: transparent; border: 0; border-right: 1px solid var(--line); padding: 0 16px; cursor: pointer; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .side-tab small { color: #777b84; } .side-tab.on { background: var(--bg2); color: var(--txt); box-shadow: inset 0 2px 0 var(--acc); }
+/* no room (app.js fitSideTabs): first the hint goes, then the tools get tighter; the name of the face is never cut */
+#docTabs.nohint .side-tab { padding: 0 10px; } #docTabs.nohint .side-tab small { display: none; }
+#docTabs.tight .tab-tools { gap: 6px; padding: 0 6px; } #docTabs.tight .tab-tools .btn.small { padding: 3px 5px; } #docTabs.tight .wear-box { margin-right: 0; } #docTabs.tight .wear-box input[type=range] { width: 60px; } #docTabs.tight #wearV { display: none; } #docTabs.tight .side-tab { padding: 0 6px; }
 .tab-tools { margin-left: auto; display: flex; align-items: center; gap: 12px; padding: 0 10px; flex: none; white-space: nowrap; }
 #docName { display: none; align-items: center; padding: 0 14px; font-weight: 600; box-shadow: inset 0 2px 0 var(--acc); background: var(--bg2); }
 #editor.custom .side-tab, #editor.custom .tab-tools { display: none; }
@@ -290,7 +293,7 @@ body.has-tabs #editor.custom #center { grid-template-rows: 1fr 22px; } body.has-
 /* dragging the corner writes an inline width / height: from then on the dialog may grow past its default limits */
 .modal[style*="width"], .modal[style*="height"] { max-width: 96vw; max-height: 94vh; }
 .modal h3 { margin: 0; padding: 12px 16px; border-bottom: 1px solid var(--line); font-size: 15px; }
-.modal .mb { padding: 14px 16px; display: grid; gap: 10px; }
+.modal .mb { padding: 14px 16px; display: grid; gap: 10px; } .modal .mb > .hint { overflow-wrap: anywhere; }
 .modal .row { display: grid; grid-template-columns: 140px 1fr 64px; align-items: center; gap: 10px; }
 .modal .row.two { grid-template-columns: 140px 1fr; }
 .modal .row label { color: var(--dim); }

@@ -553,7 +553,10 @@ let mirrorTimer = null;
 function scheduleMirror() { const d = S.doc; if (!d || !d.mirrorLink) return; clearTimeout(mirrorTimer); mirrorTimer = setTimeout(() => { if (S.live) { scheduleMirror(); return; } if (syncMirror()) { if (S.doc.side === S.doc.mirrorLink.to) { buildLayers(S); S.view.redraw(); } S.schedule3d(); } }, 250); }
 function breakMirrorIfTarget() { const d = S.doc, ln = d && d.mirrorLink; if (!ln || d.side !== ln.to) return null; d.mirrorLink = null; refreshSideTabs(); toast(ln.to === 'L' ? 'Sol yüzü düzenlediğin için ayna bağlantısı kaldırıldı; bu yüz artık bağımsız.' : 'Sağ yüzü düzenlediğin için ayna bağlantısı kaldırıldı; bu yüz artık bağımsız.', 3500); return ln; }
 function refreshSideTabs() { const d = S.doc; if (!d) return; const kn = d.meta.category === 'Bıçak', ln = d.mirrorLink;
-  document.querySelectorAll('.side-tab small').forEach((el, i) => { const s = i ? 'R' : 'L'; el.textContent = ln && ln.to === s ? (s === 'R' ? '(sol yüzün aynası)' : '(sağ yüzün aynası)') : kn ? (i ? '(uç sağda)' : '(uç solda)') : (i ? '(namlu sağda)' : '(namlu solda)'); }); }
+  document.querySelectorAll('.side-tab small').forEach((el, i) => { const s = i ? 'R' : 'L'; el.textContent = ln && ln.to === s ? (s === 'R' ? '(sol yüzün aynası)' : '(sağ yüzün aynası)') : kn ? (i ? '(uç sağda)' : '(uç solda)') : (i ? '(namlu sağda)' : '(namlu solda)'); }); fitSideTabs(); }
+function fitSideTabs() { const bar = $('#docTabs'), cut = () => [...bar.querySelectorAll('.side-tab')].some(b => b.scrollWidth > b.clientWidth); bar.classList.remove('nohint', 'tight'); if (cut()) bar.classList.add('nohint'); if (cut()) bar.classList.add('tight'); }
+/* the tools too: their width changes with the language and the name of the wear level */
+{ const ro = new ResizeObserver(fitSideTabs); ro.observe($('#docTabs')); ro.observe($('#docTabs .tab-tools')); }
 
 // ---------- commands (menu + buttons) ----------
 const needDoc = new Set(['exportRoblox', 'exportSubstance', 'exportWear', 'exportAgain', 'seamMatch', 'viewRulers', 'viewGuides', 'viewGrid', 'viewSnap', 'gridSize', 'guideNew', 'guideClear', 'viewRotReset', 'viewRotL', 'viewRotR', 'transformDistort', 'transformWarp', 'pathToSel', 'pathFill', 'pathStroke', 'pathShape', 'pathText', 'pathDelete', 'layerGroup', 'layerUngroup', 'groupNew', 'maskAdd', 'maskFromSel', 'maskInvert', 'maskApply', 'maskDelete', 'maskToggle', 'maskEdit', 'splitParts', 'bake', 'layerViaCut', 'imageSize', 'canvasSize', 'save', 'saveAs', 'place', 'export', 'exportSide', 'undo', 'redo', 'cut', 'copy', 'copyMerged', 'paste', 'pasteInPlace', 'del', 'fill', 'strokeSel', 'transform', 'flipH', 'flipV', 'defineBrush', 'definePattern', 'mirrorSide', 'toggleSide', 'layerNew', 'layerDup', 'layerDel', 'layerClip', 'layerMerge', 'layerFlatten', 'layerStyle', 'layerMaterial', 'layerViaCopy', 'layerUp', 'layerDown', 'selAll', 'selNone', 'selInvert', 'selGun', 'selLayer', 'selGrow', 'selShrink', 'selFeather', 'zoomIn', 'zoomOut', 'zoomFit', 'zoom100', 'viewLines', 'viewShade', 'viewParts', 'viewDim', 'view3d']);
@@ -720,8 +723,9 @@ async function runCmd(c) { idleKick();
 }
 /* unsaved work before its tab is closed: Kaydet, Kaydetme or İptal, as when closing the window; true = go on. 'Kaydetme' first puts a safety copy
    of the work aside (discardCopy: the last 5, offered on the home screen under Kurtarılabilir çalışmalar), so a wrong click loses nothing */
+const unsavedText = (name) => tr(`"${name}" kaydedilmemiş değişiklikler içeriyor. Kaydedilsin mi?`);
 async function askUnsaved(title) { if (!(S.doc && (S.doc.dirty || floatPending()))) return true; let discard = false;
-  const pr = dialog({ title, fields: [{ type: 'info', label: 'Kaydedilmemiş değişiklikler var. Kaydedilsin mi?' }], ok: 'Kaydet' }), mf = $('#modalRoot .back .mf');
+  const pr = dialog({ title, fields: [{ type: 'info', label: unsavedText(T.nameOf(S.doc)) }], ok: 'Kaydet' }), mf = $('#modalRoot .back .mf');
   if (mf) mf.insertBefore(h('button', { class: 'btn discard', onclick: (e) => { discard = true; e.currentTarget.parentElement.querySelector('.btn:not(.accent):not(.discard)').click(); } }, 'Kaydetme'), mf.querySelector('.accent'));
   const v = await pr; if (v) return !!(await saveProject(false)); if (!discard) return false; await putAside(); return true; }
 /* a safety copy that could not be written: the automatic backup of this tab, if there is one, stays and is offered at the next start */
@@ -1029,7 +1033,7 @@ function blurMap(col, mask, B) { const W = col.width, H = col.height, w = Math.c
 // a pending move / free transform that changed something is unsaved work too (it is not applied before the answer: Cancel keeps it editable, Save applies it)
 const floatPending = () => { const F = S.float; return !!F && (F.mode === 'distort' || F.mode === 'warp' || F.cx !== F.x0 || F.cy !== F.y0 || F.sx !== 1 || F.sy !== 1 || F.rot !== 0); };
 /* the question for the project on screen before the window closes; n: how many are asked about (none of their safety copies may push another one out). false = stay */
-async function askClose(name, n) { const r = await (SELFTEST && S.testAsk || api.dlg.ask)({   /* testAsk: a test answers instead of the native dialog */ type: 'question', buttons: ['Kaydet', 'Kaydetme', 'İptal'].map(tr), defaultId: 0, cancelId: 2, title: 'Iris', message: tr('Değişiklikler kaydedilsin mi?'), ...(name ? { detail: name } : {}) });
+async function askClose(name, n) { const r = await (SELFTEST && S.testAsk || api.dlg.ask)({   /* testAsk: a test answers instead of the native dialog */ type: 'question', buttons: ['Kaydet', 'Kaydetme', 'İptal'].map(tr), defaultId: 0, cancelId: 2, title: 'Iris', message: unsavedText(name) });
   if (r === 2) return false; if (r === 0) return !!(await saveProject(false)); if (!SELFTEST) await putAside(Math.max(DISCARD_KEEP, n)); return true; }
 /* every project is saved or put aside. An unanswered recovery question keeps its backup; settings still waiting in the debounce are written before the window goes */
 async function readyToLeave() { if (!(await T.askAll())) return false; if (!SELFTEST && !S.recoveryPending) for (const t of T.list()) await clearAutosave(t).catch(e => api.log('autosave', e && e.message)); await flushSettings(); return true; }

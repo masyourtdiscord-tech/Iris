@@ -1,5 +1,6 @@
 [
  "\"{0}\" katmanı silahın parçalarına göre ayrı katmanlara bölünecek (ör. Dipçik, Gövde, Namlu, Şarjör). Her parça kendi katmanında olur; renk, desen, malzeme ve efektleri ayrı ayrı verebilirsin. Bu yüzde {1} parça bulundu.",
+ "\"{0}\" kaydedilmemiş değişiklikler içeriyor. Kaydedilsin mi?",
  "\"{0}\" silah şablonu bu sürümde yüklü değil.",
  "\"{0}_substance\" klasörü zaten var. Üzerine yazılırsa içindeki dokular ve .spp dışındaki dosyalar yenilenir. Devam edilsin mi?",
  "%50 gri",
@@ -221,7 +222,6 @@
  "Desenler",
  "Desenler kaydedilemedi; bu oturumda kullanılabilir.",
  "Devam",
- "Değişiklikler kaydedilsin mi?",
  "Dikdörtgen",
  "Dikey",
  "Dikey (telefon) 1080 × 1920",
@@ -510,7 +510,6 @@
  "Kaydedilemedi: {0}",
  "Kaydediliyor…",
  "Kaydedilmedi",
- "Kaydedilmemiş değişiklikler var. Kaydedilsin mi?",
  "Kaydedilmemiş çalışma bulundu",
  "Kaydedilmemiş çalışmalar bulundu",
  "Kaydet",
