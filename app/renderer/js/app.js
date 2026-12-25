@@ -1009,6 +1009,7 @@ async function showHome() { const seq = ++homeSeq, stale = () => seq !== homeSeq
   /* the closed document's history, canvases and 3D maps are released (the largest avoidable memory on the home screen) */
   /* the layers panel is emptied too: its rows' handlers hold the layer objects, which kept the whole closed document (layers, masks, selection, templates) alive */
   $('#editor').hidden = true; $('#home').hidden = false; toggle3d(false); if (S.doc) { dropDocState(); delete maps3d.L; delete maps3d.R; maps3d.rev = {}; } S.doc = null; buildLayers(S); updateTitle();
+  if (!$('#modalRoot').children.length) $('#gunSearch').focus({ preventScroll: true });   /* typing a weapon's name works at once */
   if (!GUNS.length) GUNS = await api.guns.list(); const dir = await api.guns.dir(), pdir = await api.guns.packDir(); if (stale()) return; const q = ($('#gunSearch').value || '').toLowerCase();
   const grid = $('#gunGrid'); grid.innerHTML = ''; const cats = ['Tüfek', 'Keskin Nişancı', 'Tabanca', 'Hafif Makineli', 'Pompalı', 'Ağır Makineli', 'Bıçak', 'Diğer'];
   const catOf = (g) => (cats.includes(g.category) ? g.category : 'Diğer'), match = (g) => !q || g.name.toLowerCase().includes(q) || g.id.includes(q);
@@ -1026,6 +1027,7 @@ async function showHome() { const seq = ++homeSeq, stale = () => seq !== homeSeq
   for (const st of sets) { const inSet = GUNS.filter(g => (g.set || '') === st); if (st) { const sn = (inSet[0] && inSet[0].setName) || st; if (inSet.some(match)) grid.append(h('div', { class: 'set-title', ...(st === 'pack' ? {} : { 'data-noi18n': '' }) }, sn)); }
   for (const c of cats) { const list = inSet.filter(g => catOf(g) === c && match(g)); if (!list.length) continue;
     grid.append(h('div', { class: 'cat-title' }, c), h('div', { class: 'cat-grid' }, list.map(card))); } }
+  if (q) { const first = $('.gun-card', grid); if (first) first.classList.add('first'); else grid.append(h('div', { class: 'gun-none' }, 'Aramana uyan silah yok.')); }
   /* safety copies of work closed with 'Kaydetme' (askUnsaved) */
   { const dl = await api.user.readJson('atilan.json', []) || []; if (stale()) return; const el = $('#discarded') || (() => { const e = h('div', { id: 'discarded' }); $('#recent').after(e); return e; })(); el.innerHTML = '';
     if (dl.length) { el.append(h('span', { style: 'color:var(--dim);margin-right:4px' }, 'Kurtarılabilir çalışmalar:')); for (const it of dl) el.append(h('span', { class: 'rc', title: new Date(it.time).toLocaleString(), 'data-noi18n': '', onclick: () => openDiscarded(it) }, it.name)); } }
@@ -1038,7 +1040,15 @@ async function showHome() { const seq = ++homeSeq, stale = () => seq !== homeSeq
         h('div', { class: 'pc-s' }, info ? [info.gun ? h('span', { 'data-noi18n': '' }, info.gun + ' · ') : null, agoText(info.time)] : ''),
         h('button', { class: 'pc-x', title: 'Listeden kaldır', onclick: (e) => { e.stopPropagation(); S.recent = S.recent.filter(x => x !== p); saveSettings(); showHome(); } }, '✕'))); } }
 }
-$('#gunSearch').oninput = () => showHome(); $('#homeOpen').onclick = () => S.cmd('open'); $('#homeNewImage').onclick = () => S.cmd('newImage');
+$('#gunSearch').oninput = () => showHome();
+/* Enter opens the first match (the marked card) */
+$('#gunSearch').onkeydown = (e) => { if (e.key !== 'Enter' || e.repeat || e.isComposing || $('#modalRoot').children.length) return; const c = $('#gunGrid .gun-card.first'); if (c) { e.preventDefault(); e.target.blur(); c.click(); } };
+/* the two most used menu commands also as buttons above the canvas */
+$('#placeBtn').onclick = () => S.cmd('place');
+{ const box = $('#viewChecks'), btn = $('#viewBtn'), shut = (e) => { if (e && e.target.closest && e.target.closest('#viewChecks, #viewBtn')) return; box.classList.remove('open'); document.removeEventListener('mousedown', shut, true); window.removeEventListener('resize', shut); };
+  btn.onclick = () => { if (box.classList.contains('open')) { shut(); return; } const r = btn.getBoundingClientRect(); box.style.left = r.left + 'px'; box.style.top = r.bottom + 4 + 'px'; box.classList.add('open'); document.addEventListener('mousedown', shut, true); window.addEventListener('resize', shut); }; }
+$('#exportBtn').onclick = (e) => { const r = e.currentTarget.getBoundingClientRect(); contextMenu(r.left, r.bottom + 4, [['Roblox için dışa aktar (mesh + SurfaceAppearance)…', 'exportRoblox'], ['Dışa aktar (skin dokuları / resim)…', 'export'], ['Resim olarak kaydet (PNG / JPG / WebP)…', 'exportSide']].map(([label, c]) => ({ label, fn: () => S.cmd(c) }))); };
+ $('#homeOpen').onclick = () => S.cmd('open'); $('#homeNewImage').onclick = () => S.cmd('newImage');
 /* a template that cannot be read (a pack whose files were removed meanwhile) is reported instead of failing silently */
 async function newDoc(id) { toast('Şablon yükleniyor…', 6000); let meta, doc; try { meta = await api.guns.meta(id); doc = new Doc(meta, await api.guns.dir(id)); await doc.loadTemplates(); } catch (e) { console.error(e); toast('Şablon açılamadı: dosyaları eksik ya da bozuk.', 6000); return; } noteRecentGun(id); doc.initBlank(); setDoc(doc); toast(`${meta.name} hazır. İpucu: W ile silahın bir parçasına tıkla.`, 3500); }
 // the document name in the status bar (and on the tab of a plain image): a name the user typed or a file name is never translated
@@ -1254,18 +1264,20 @@ function sendMenu() { const km = S.keymap || { cmds: {} }; api.menu.set(km.cmds 
 // ---------- Roblox export ----------
 async function exportRoblox(dirArg, studsArg) { const d = S.doc; if (d.meta.custom) { toast('Roblox aktarımı silah skinlerinde çalışır.'); return; } if (S.float) S.commitFloat('Taşı');
   const defLen = { 'Tabanca': 1.6, 'Hafif Makineli': 3, 'Pompalı': 4, 'Tüfek': 4, 'Keskin Nişancı': 5, 'Ağır Makineli': 4.5, 'Bıçak': 1.3 }[d.meta.category] || 4;
-  let studs = studsArg, size = 1024; if (!dirArg) { const v = await dialog({ title: 'Roblox için dışa aktar', fields: [{ type: 'info', label: 'Silahın modeli, 1024 px dokuya göre UV’lenmiş olarak ve SurfaceAppearance haritalarıyla (renk, metallik, pürüzlülük, normal) çıkar. Klasörde Türkçe kurulum notu da olur.' },
-      { key: 'studs', label: 'Silah boyu (stud)', type: 'number', value: defLen, min: 0.2, max: 50, step: 0.1 }, { key: 'size', label: 'Doku boyutu', type: 'select', value: '1024', options: [['1024', '1024 px (en net)'], ['512', '512 px (hafif)']] }] }); if (!v) return; studs = +v.studs; size = +v.size; }
-  if (!dirArg) await offerMirror('export'); const dir = dirArg || await api.dlg.dir({ title: 'Roblox dosyalarının kaydedileceği klasör' }); if (!dir) return; const base = dir.replace(/[\\/]+$/, '') + '\\' + d.meta.id;
-  /* the file names are fixed per weapon: an earlier export of this weapon in the same folder is replaced only after a yes */
-  if (!dirArg && await api.fs.exists(base + '_roblox.obj') && !(await confirmBox('Klasörde önceki dışa aktarım var', `Bu klasörde ${d.meta.name} için daha önce Roblox'a aktarılmış dosyalar var. Üzerine yazılırsa eski dosyalar kaybolur. Devam edilsin mi?`, 'Üzerine yaz'))) return;
+  let studs = studsArg, size = 1024, last = null; if (!dirArg) { const mem = S.ui.roblox || {}; if (mem.dir && await api.fs.exists(mem.dir)) last = mem.dir;
+    const v = await dialog({ title: 'Roblox için dışa aktar', fields: [{ type: 'info', label: 'Silahın modeli, 1024 px dokuya göre UV’lenmiş olarak ve SurfaceAppearance haritalarıyla (renk, metallik, pürüzlülük, normal) çıkar. Klasörde Türkçe kurulum notu da olur.' },
+      { key: 'studs', label: 'Silah boyu (stud)', type: 'number', value: (mem.studs && mem.studs[d.meta.id]) || defLen, min: 0.2, max: 50, step: 0.1 }, { key: 'size', label: 'Doku boyutu', type: 'select', value: String(mem.size || 1024), options: [['1024', '1024 px (en net)'], ['512', '512 px (hafif)']] },
+      ...(last ? [{ key: 'same', label: 'Son klasöre yaz', type: 'check', value: true }, { type: 'info', label: `Son klasör: ${last}` }] : [])] }); if (!v) return; studs = +v.studs; size = +v.size; if (!v.same) last = null; }
+  if (!dirArg) await offerMirror('export'); const dir = dirArg || last || await api.dlg.dir({ title: 'Roblox dosyalarının kaydedileceği klasör' }); if (!dir) return; const base = dir.replace(/[\\/]+$/, '') + '\\' + d.meta.id;
+  /* the file names are fixed per weapon: an earlier export of this weapon in the same folder is replaced only after a yes; the files this open document wrote there itself are renewed without asking */
+  if (!dirArg && d.robloxBase !== base && await api.fs.exists(base + '_roblox.obj') && !(await confirmBox('Klasörde önceki dışa aktarım var', `Bu klasörde ${d.meta.name} için daha önce Roblox'a aktarılmış dosyalar var. Üzerine yazılırsa eski dosyalar kaybolur. Devam edilsin mi?`, 'Üzerine yaz'))) return;
   toast('Roblox için hazırlanıyor…', 15000); await new Promise(r => setTimeout(r, 30)); let A = null, obj = null;
   try { if (syncMirror()) { buildLayers(S); S.view.redraw(); S.schedule3d(); } A = buildAtlas(d, size); obj = robloxObj(await api.guns.model(d.meta.id), d.meta, A.lay, studs); for (const [k, c] of [['ColorMap', A.col], ['MetalnessMap', A.met], ['RoughnessMap', A.rou], ['NormalMap', A.nor], ['EmissiveMask', A.emi]]) if (c) await api.fs.write(`${base}_${k}.png`, await canvasToPngBytes(c));
     /* nothing glows any more: the mask of an earlier export must not stay beside the new maps */ if (!A.emi) await api.fs.del(base + '_EmissiveMask.png');
     await api.fs.writeText(base + '_roblox.obj', obj.text); { const tr0 = currentLang() === 'tr'; await api.fs.writeText(dir.replace(/[\\/]+$/, '') + (tr0 ? '\\ROBLOX_KURULUM.txt' : '\\ROBLOX_SETUP.txt'), (tr0 ? ROBLOX_README : ROBLOX_README_EN)(d.meta, obj.parts, studs, !!A.emi)); } }
   catch (e) { console.error(e); toast(`Dışa aktarılamadı: ${e.message}`, 6000); return; }
   finally { if (A) release(A.col, A.met, A.rou, A.nor, A.emi); releaseScratch(); }
-  toast(`Roblox dosyaları hazır: ${obj.parts} parça, ${obj.tris} üçgen.`, 4000); if (!dirArg) api.shell.open(dir); return obj; }
+  toast(`Roblox dosyaları hazır: ${obj.parts} parça, ${obj.tris} üçgen.`, 4000); if (!dirArg) { const m = S.ui.roblox || {}; S.ui.roblox = { dir, size, studs: { ...(m.studs || {}), [d.meta.id]: studs } }; d.robloxBase = base; saveSettings(); api.shell.open(dir); } return obj; }
 // ---------- Substance Painter export (a folder Painter turns into a layered .spp: substance.js) ----------
 async function exportSubstance(dirArg, sizeArg) { const d = S.doc; if (d.meta.custom) { toast('Substance Painter aktarımı silah skinlerinde çalışır.'); return; } if (S.float) S.commitFloat('Taşı');
   let size = sizeArg || 2048; if (!dirArg) { const v = await dialog({ title: 'Substance Painter İçin Dışa Aktar', fields: [{ type: 'info', label: '.spp, Adobe’nin kapalı biçimidir; onu yalnızca Painter yazabilir. Iris; modeli, her katmanı ayrı doku + maske olarak ve malzeme haritalarını bir klasöre koyar. Klasördeki betik Painter’da katmanlı projeyi kurup .spp olarak kaydeder.' },

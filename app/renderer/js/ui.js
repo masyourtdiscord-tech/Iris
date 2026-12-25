@@ -40,6 +40,11 @@ export function buildToolbar(S) {
 }
 
 // ---------- options bar ----------
+/* free transform: on a weapon the picture is sized to the weapon's outline (all of it inside, or covering it all); a plain image fits its canvas as before */
+function fitButtons(S, F) { const D = S.doc, box = !D.meta.custom && D.tpl[D.side] && D.tpl[D.side].bbox;
+  const to = (b, k) => { F.sx = k * Math.sign(F.sx); F.sy = k * Math.sign(F.sy); F.cx = b.x + b.w / 2; F.cy = b.y + b.h / 2; F.rot = 0; S.updateFloat(); }, b = (label, title, fn) => h('button', { class: 'btn small', title, onclick: fn }, label);
+  if (!box) return [b('Sığdır', '', () => to({ x: 0, y: 0, w: D.W, h: D.H }, Math.min(D.W / F.w, D.H / F.h) * 0.9))];
+  return [b('Silaha sığdır', 'Tamamı silahın sınırları içinde kalır', () => to(box, Math.min(box.w / F.w, box.h / F.h))), b('Silahı kapla', 'Silahın her yerini kaplayacak kadar büyür', () => to(box, Math.max(box.w / F.w, box.h / F.h)))]; }
 export function buildOptions(S) {
   const bar = $('#optionsBar'), t = S.tool; bar.innerHTML = ''; if (!t) return; const o = S.opts[t.id] || {};
   /* the bar has no visible scrollbar: the mouse wheel scrolls it sideways when the tool's options are wider than the window */
@@ -59,7 +64,7 @@ export function buildOptions(S) {
       const num = (lbl, val, set, step = 1, nz = false) => { const i = h('input', { type: 'number', value: (+val).toFixed(1), step }); i.onchange = () => { const v = i.value === '' ? NaN : +i.value; if (!Number.isFinite(v) || (nz && v === 0)) { i.value = (+val).toFixed(1); return; } set(v); S.updateFloat(); }; return h('span', { class: 'grp' }, lbl, i); };
       bar.append(num('G %', F.sx * 100, v => F.sx = v / 100, 1, true), num('Y %', F.sy * 100, v => F.sy = v / 100, 1, true), num('Açı °', F.rot * 180 / Math.PI, v => F.rot = v * Math.PI / 180),
         h('button', { class: 'btn small', onclick: () => { F.sx = -F.sx; S.updateFloat(); } }, '⇋ Yatay çevir'), h('button', { class: 'btn small', onclick: () => { F.sy = -F.sy; S.updateFloat(); } }, '⇅ Dikey çevir'),
-        h('button', { class: 'btn small', onclick: () => { const D = S.doc, k = Math.min(D.W / F.w, D.H / F.h) * 0.9; F.sx = k * Math.sign(F.sx); F.sy = k * Math.sign(F.sy); F.cx = D.W / 2; F.cy = D.H / 2; F.rot = 0; S.updateFloat(); } }, 'Sığdır'),
+        ...fitButtons(S, F),
         h('button', { class: 'btn small accent', onclick: () => S.commitFloat('Serbest dönüştür') }, '✓ Uygula (Enter)'), h('button', { class: 'btn small', onclick: () => S.cancelFloat() }, '✕ İptal (Esc)'),
         h('span', { class: 'grp', style: 'color:var(--dim)' }, 'Köşe: oranlı (Shift: serbest) · Alt: merkezden · dışarıda sürükle: döndür'));
       continue; }
@@ -238,7 +243,7 @@ export function buildLayers(S) {
     list.append(row);
   }
   const btn = (t, title, fn) => h('button', { title, onclick: fn }, t);
-  pb.append(list, h('div', { class: 'lyr-bottom' }, btn('fx', 'Katman stili', () => S.cmd('layerStyle')), btn('◆', 'Malzeme', () => S.materialDialog()), btn('◻', 'Maske ekle (seçim varsa seçimden)', () => S.cmd(d.face.sel ? 'maskFromSel' : 'maskAdd')),
+  pb.append(list, h('div', { class: 'lyr-bottom' }, btn('fx', 'Katman stili', () => S.cmd('layerStyle')), btn('◆', 'Malzeme', () => S.materialDialog()), btn('⛏', 'Kazıma (yüzeye oy)…', () => S.cmd('layerEngrave')), btn('◻', 'Maske ekle (seçim varsa seçimden)', () => S.cmd(d.face.sel ? 'maskFromSel' : 'maskAdd')),
     btn('◐', 'Yeni ayarlama katmanı', (e) => { const r = e.currentTarget.getBoundingClientRect(); contextMenu(r.left, r.top - 290, ADJ_TYPES.map(([k, l]) => ({ label: l, fn: () => S.cmd('adjLayer:' + k) }))); }),
     btn('📁', 'Yeni grup (seçiliyse Ctrl+G ile grupla)', () => S.cmd(S.multi && S.multi.size > 1 ? 'layerGroup' : 'groupNew')), btn('↳', 'Kırpma maskesi (Ctrl+Alt+G)', () => S.cmd('layerClip')), btn('✂', 'Silah parçalarına ayır (Ctrl+Shift+K)', () => S.cmd('splitParts')),
     btn('＋', 'Yeni katman (Ctrl+Shift+N)', () => S.cmd('layerNew')), btn('⧉', 'Çoğalt (Ctrl+J)', () => S.cmd('layerDup')), btn('🗑', 'Sil', () => S.cmd('layerDel'))));

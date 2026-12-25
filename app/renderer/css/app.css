@@ -207,8 +207,8 @@ input[type=range] { accent-color: var(--acc); }
 .lyr canvas.on, .lyr canvas.mthumb.on { outline: 2px solid #fff; outline-offset: -1px; }
 .lyr canvas.mthumb { width: 30px; height: 24px; border: 1px solid var(--line); flex: none; cursor: pointer; }
 .lyr canvas.mthumb.off { opacity: .35; }
-.lyr-bottom { display: flex; gap: 4px; padding: 6px; border-top: 1px solid var(--line); justify-content: flex-end; }
-.lyr-bottom button { background: var(--bg3); border: 1px solid var(--line); border-radius: 4px; padding: 3px 7px; cursor: pointer; }
+.lyr-bottom { display: flex; flex-wrap: wrap; gap: 3px; padding: 6px; border-top: 1px solid var(--line); justify-content: flex-end; }
+.lyr-bottom button { background: var(--bg3); border: 1px solid var(--line); border-radius: 4px; padding: 3px 4px; cursor: pointer; }
 .lyr-bottom button:hover { background: var(--bg4); }
 
 /* history */
@@ -242,6 +242,10 @@ input[type=range] { accent-color: var(--acc); }
 .pl-item kbd { font-family: inherit; font-size: 11px; padding: 1px 6px; border: 1px solid var(--line); border-radius: 4px; color: inherit; opacity: .8; }
 .pl-empty { padding: 14px; color: var(--dim); }
 /* favorite star on the home screen cards */
+/* the four view boxes: in a row when there is room, behind "Görünüm" in a narrower window (the face tabs and the buttons beside them stay whole) */
+#viewBtn { display: none; } #viewChecks { display: contents; }
+@media (max-width: 1700px) { #viewBtn { display: inline-block; } #viewChecks { display: none; } #viewChecks.open { display: flex; flex-direction: column; gap: 10px; position: fixed; z-index: 60; padding: 10px 14px; background: var(--bg2); border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 8px 24px rgba(0,0,0,.4); } }
+.gun-card.first { border-color: var(--acc); } .gun-card.first::after { content: 'Enter ↵'; position: absolute; right: 10px; bottom: 10px; padding: 1px 6px; font-size: 11px; color: #fff; background: var(--acc2); border-radius: 4px; } .gun-none { padding: 24px 0; color: var(--dim); }
 .gun-card { position: relative; } .gun-card .fav { position: absolute; right: 10px; top: 8px; font-size: 18px; line-height: 1; color: rgba(255,255,255,.55); opacity: 0; cursor: pointer; text-shadow: 0 1px 3px rgba(0,0,0,.6); }
 .gun-card:hover .fav, .gun-card .fav.on { opacity: 1; } .gun-card .fav.on { color: #ffcc33; }
 /* recent colors under the color picker */
