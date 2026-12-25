@@ -21,6 +21,8 @@ import { PERF, applyMode, setHistBudget, gpuInfo, gpuName, autoMode } from './pe
 import { makeTools, TOOL_ORDER, tracePath, samplePath } from './tools.js';
 import { setupPanels } from './panels.js';
 import { buildToolbar, buildOptions, buildColor, refreshColor, refreshRecentColors, buildBrushPanel, buildLayers, buildHistory, contextMenu } from './ui.js';
+import { engraved, faceEngraved, carveFine } from './engrave.js';
+import { engraveDialog, engraveDefaults } from './engraveui.js';
 import { runAdjust, layerStyleDialog, materialDialog, brushSettingsDialog, fillDialog, helpDialog } from './adjust.js';
 
 const api = window.api;
@@ -268,10 +270,11 @@ S.addLayer = (name, draw, { label = 'Yeni katman', kind = 'pixel' } = {}) => { l
    without one, a layer named after the material is made above the active layer (one undo step). face: the other face for symmetry. */
 S.matLayer = (type, face = S.doc.face) => { const m = MATERIALS[type]; if (!m || !S.doc) return null;
   let L = face.layers.find(l => l.matBrush === type && isPixel(l) && l.visible && !l.locked && !l.text);
-  if (!L) { structural('Malzeme katmanı', (f) => { const ip = insertPoint(f); L = new Layer(m.label, S.doc.W, S.doc.H); L.parent = ip.parent; L.material = { type, ...m }; L.matBrush = type; L.touch(); f.layers.splice(ip.at, 0, L); f.active = ip.at; }, face);
+  if (!L) { structural('Malzeme katmanı', (f) => { const ip = insertPoint(f); L = new Layer(m.label, S.doc.W, S.doc.H); L.parent = ip.parent; L.material = { type, ...m }; L.matBrush = type; if (type === 'engrave') L.engrave = engraveDefaults(S.doc); /* the engraving brush really cuts */ L.touch(); f.layers.splice(ip.at, 0, L); f.active = ip.at; }, face);
     if (face === S.doc.face) toast('Malzeme katmanı açıldı; bu fırça artık oraya boyar.', 3000); }
   else if (face.layer !== L) face.active = face.layers.indexOf(L);
   if (face === S.doc.face) buildLayers(S); return L; };
+const grooveLost = () => toast('Birleşen kazımanın oyuğu kalktı, yalnızca gölgesi kaldı. Oyuk kalsın istersen Geri al ve katmanı ayrı tut.', 6000);
 /* the box shows the name as the panel does (app defaults like 'Katman 1' in the interface language); undo also gives the default name back its translation (ownName) */
 S.renameLayer = async (L) => { const shown = L.ownName || L.text ? L.name : tr(L.name), v = await dialog({ title: 'Katmanı yeniden adlandır', fields: [{ key: 'n', label: 'Ad', type: 'text', value: shown }] }); if (!v || !v.n || v.n === shown) return;
   const o = { name: L.name, own: !!L.ownName }, n = v.n, set = (nm, own) => { L.name = nm; L.ownName = own; L.touch(); }; set(n, true); S.commit({ label: 'Ad değiştir', bytes: 0, undo() { set(o.name, o.own); }, redo() { set(n, true); } }); };
@@ -315,7 +318,7 @@ S.editAdj = async (L, fresh = false) => { const a = L.adj, old = JSON.parse(JSON
   if (!v) { L.adj = old; L.touch(); S.view.redraw(); if (fresh) S.cmd('undo'); return; } const neu = { type: a.type, v: { ...a.v, ...v } }; if (!fresh) S.pushProp(L, 'adj', old, neu, 'Ayarlamayı düzenle'); else { L.adj = neu; L.touch(); } };S.rasterize = (L) => { if (!L.text) return; const t = L.text; S.commit({ label: 'Rasterleştir', bytes: 0, undo() { L.text = t; }, redo() { L.text = null; } }); L.text = null; buildLayers(S); };
 // a layer mirrored for the other face; text stays readable (re-typed at the mirrored place instead of flipped)
 function mirroredCopy(L, name) { const d = S.doc, n = new Layer(name, d.W, d.H, L.kind || 'pixel');
-  Object.assign(n, { visible: L.visible, opacity: L.opacity, blend: L.blend, clip: L.clip, lockAlpha: L.lockAlpha, material: { ...L.material }, style: mirrorStyle(L.style), adj: L.adj ? JSON.parse(JSON.stringify(L.adj)) : null, collapsed: L.collapsed, parent: L.parent, maskOn: L.maskOn, ownName: L.ownName, noWear: !!L.noWear, matBrush: L.matBrush, bake: L.bake });
+  Object.assign(n, { visible: L.visible, opacity: L.opacity, blend: L.blend, clip: L.clip, lockAlpha: L.lockAlpha, material: { ...L.material }, style: mirrorStyle(L.style), adj: L.adj ? JSON.parse(JSON.stringify(L.adj)) : null, collapsed: L.collapsed, parent: L.parent, maskOn: L.maskOn, ownName: L.ownName, noWear: !!L.noWear, matBrush: L.matBrush, bake: L.bake, engrave: L.engrave ? { ...L.engrave } : null });
   if (L.mask) { n.addMask(false); const mg = n.mask.getContext('2d'); mg.translate(d.W, 0); mg.scale(-1, 1); mg.drawImage(L.mask, 0, 0); mg.setTransform(1, 0, 0, 1, 0, 0); n.maskOn = L.maskOn; }
   if (!isPixel(L)) return n;
   if (L.text) { mirrorText(n, L); return n; }
@@ -524,7 +527,7 @@ async function seamMatch() {
 S.seamMatch = seamMatch;
 // ---------- live mirror (the linked face follows its source; only changed layers are redrawn) ----------
 const mirrorKey = (L) => L.rev + '|' + (L.kind || 'pixel') + '|' + (L.mask ? 1 : 0);
-const propKey = (L) => JSON.stringify([L.material, L.style || {}, L.adj || null]);
+const propKey = (L) => JSON.stringify([L.material, L.style || {}, L.adj || null, L.engrave || null]);
 function syncMirror() { const d = S.doc, ln = d && d.mirrorLink; if (!ln || d.meta.custom) return false; const src = d.faces[ln.from], dst = d.faces[ln.to]; const map = ln.map || (ln.map = new Map()); let changed = false;
   /* a source layer taken out and brought back (undo / redo) gets its old mirror layer back while anything (a history step) still holds it */
   const gone = ln.gone || (ln.gone = new Map());
@@ -535,7 +538,7 @@ function syncMirror() { const d = S.doc, ln = d && d.mirrorLink; if (!ln || d.me
     if (n && n._mk !== key && (n.kind || 'pixel') === (L.kind || 'pixel') && n.w === L.w && n.h === L.h && n.cw === L.cw && n.chh === L.chh && (!n.mask || !L.mask || (n.mask.width === L.mask.width && n.mask.height === L.mask.height))) { mirrorInto(n, L); n._mk = key; changed = true; }
     else if (!n || n._mk !== key) { const nn = mirroredCopy(L, L.name); if (n) nn.id = n.id; nn._mk = key; nn._ps = propKey(L); map.set(L.id, nn); n = nn; changed = true; }
     for (const k of ['name', 'ownName', 'visible', 'opacity', 'blend', 'clip', 'lockAlpha', 'collapsed', 'maskOn', 'locked', 'noWear', 'matBrush', 'bake']) if (n[k] !== L[k]) { n[k] = L[k]; changed = true; }
-    const pk = propKey(L); if (n._ps !== pk) { const [m, st, a] = JSON.parse(pk); n.material = m; n.style = mirrorStyle(st); n.adj = a; n._ps = pk; n.touch(); changed = true; }
+    const pk = propKey(L); if (n._ps !== pk) { const [m, st, a, en] = JSON.parse(pk); n.material = m; n.style = mirrorStyle(st); n.adj = a; n.engrave = en; n._ps = pk; n.touch(); changed = true; }
     return n; });
   src.layers.forEach((L, i) => { const p = L.parent != null ? ((map.get(L.parent) || {}).id ?? null) : null; if (out[i].parent !== p) { out[i].parent = p; changed = true; } });
   if (out.length !== dst.layers.length || out.some((n, i) => n !== dst.layers[i])) changed = true;
@@ -623,7 +626,7 @@ S.cmd = async (c) => { idleKick();
     case 'toggleSide': if (!d.meta.custom) setSide(d.side === 'L' ? 'R' : 'L'); break;
     case 'layerNew': S.addLayer(); break;
     case 'layerDup': { if (!L) return; structural('Katmanı çoğalt', (ff) => { const [a, b] = blockOf(ff, L), map = new Map(); const copies = ff.layers.slice(a, b + 1).map(o => { const n = new Layer(o === L ? o.name + ' kopya' : o.name, d.W, d.H, o.kind || 'pixel'); map.set(o.id, n.id);
-        if (isPixel(o) && !o.empty) n.ctx.drawImage(o.canvas, 0, 0); Object.assign(n, { visible: o.visible, opacity: o.opacity, blend: o.blend, clip: o.clip, lockAlpha: o.lockAlpha, material: { ...o.material }, style: JSON.parse(JSON.stringify(o.style || {})), text: o.text ? { ...o.text } : null, adj: o.adj ? JSON.parse(JSON.stringify(o.adj)) : null, collapsed: o.collapsed, maskOn: o.maskOn, parent: o.parent, ownName: o.ownName, noWear: o.noWear, bake: o.bake });
+        if (isPixel(o) && !o.empty) n.ctx.drawImage(o.canvas, 0, 0); Object.assign(n, { visible: o.visible, opacity: o.opacity, blend: o.blend, clip: o.clip, lockAlpha: o.lockAlpha, material: { ...o.material }, style: JSON.parse(JSON.stringify(o.style || {})), text: o.text ? { ...o.text } : null, adj: o.adj ? JSON.parse(JSON.stringify(o.adj)) : null, collapsed: o.collapsed, maskOn: o.maskOn, parent: o.parent, ownName: o.ownName, noWear: o.noWear, bake: o.bake, engrave: o.engrave ? { ...o.engrave } : null });
         if (o.mask) { n.addMask(false); n.mask.getContext('2d').drawImage(o.mask, 0, 0); n.maskOn = o.maskOn; } n.touch(); return n; });
       for (const n of copies) if (map.has(n.parent)) n.parent = map.get(n.parent); ff.layers.splice(b + 1, 0, ...copies); ff.active = b + copies.length; }); break; }
     case 'layerDel': { const m0 = S.multi && S.multi.size > 1 ? f.layers.filter(l => S.multi.has(l.id)) : [], multi = m0.length ? m0 : [L]; if (!multi[0]) return; if (f.layers.length - multi.length < 1) { toast('Son katman silinemez.'); return; }
@@ -631,15 +634,17 @@ S.cmd = async (c) => { idleKick();
         if (!ff.layers.length) ff.layers.push(new Layer('Katman 1', d.W, d.H)); ff.active = Math.min(ff.layers.length - 1, Math.max(0, ff.active - 1)); }); S.multi = null; S.maskEdit = false; break; }
     case 'layerClip': { if (!L) return; const sib = childrenOf(f.layers, L.parent ?? null); if (sib.indexOf(L) === 0 && !L.clip) { toast('En alttaki katman kırpılamaz.'); return; } S.setLayerProp(L, 'clip', !L.clip, L.clip ? 'Kırpma maskesini kaldır' : 'Kırpma maskesi'); break; }
     case 'layerMerge': {
-      if (isGroup(L)) { structural('Grubu birleştir', (ff) => { const [a, b] = blockOf(ff, L), n = new Layer(L.name, d.W, d.H); composeFace(n.ctx, { layers: ff.layers.slice(a, b + 1).map(x => x === L ? Object.assign(Object.create(Object.getPrototypeOf(x)), x, { opacity: 1, blend: 'source-over', parent: null, clip: false, visible: true }) : x) }, d.W, d.H, null, null, d.W, d.H);
+      if (isGroup(L)) { const [ga, gb] = blockOf(f, L); if (f.layers.slice(ga, gb).some(engraved)) grooveLost(); structural('Grubu birleştir', (ff) => { const [a, b] = blockOf(ff, L), n = new Layer(L.name, d.W, d.H); composeFace(n.ctx, { layers: ff.layers.slice(a, b + 1).map(x => x === L ? Object.assign(Object.create(Object.getPrototypeOf(x)), x, { opacity: 1, blend: 'source-over', parent: null, clip: false, visible: true }) : x) }, d.W, d.H, null, null, d.W, d.H);
         /* the header copy is the root of that slice (parent: null), so a group nested in another group is drawn too */
         Object.assign(n, { parent: L.parent, opacity: L.opacity, blend: L.blend, visible: L.visible, clip: L.clip }); const first = ff.layers.slice(a, b).find(isPixel); if (first) n.material = { ...first.material }; n.touch(); ff.layers.splice(a, b - a + 1, n); ff.active = a; }); break; }
       const sib = childrenOf(f.layers, L.parent ?? null), si = sib.indexOf(L), lo = sib[si - 1]; if (!lo || !isPixel(lo) || !isPixel(L)) { toast('Altında birleştirilecek bir piksel katmanı yok.'); return; } if (!lo.visible) { toast('Alttaki katman gizli; önce onu göster.'); return; } if (!L.visible) { toast('Bu katman gizli; birleştirmeden önce onu göster.'); return; } const up = L; const tok = beginPixels(lo);
       // the lower layer is composed with its own opacity and mask, so the result looks as before; the merged layer then has opacity 100% and no mask (undo brings both back)
-      const c2 = canvas(d.W, d.H, 'scratch'); composeFace(c2.getContext('2d'), { layers: [Object.assign(Object.create(Object.getPrototypeOf(lo)), lo, { blend: 'source-over', clip: false, style: {}, parent: null, visible: true }), Object.assign(Object.create(Object.getPrototypeOf(up)), up, { parent: null })] }, d.W, d.H, null, null, d.W, d.H);
-      lo.ctx.clearRect(0, 0, d.W, d.H); lo.ctx.drawImage(c2, 0, 0); release(c2); const loOp = lo.opacity, loMask = lo.mask; lo.opacity = 1; lo.mask = null; lo.touch(); if (loMask) S.maskEdit = false; const pix = endPixels(tok, 'Aşağı birleştir'); const b0 = snapFace(f); f.layers.splice(f.layers.indexOf(up), 1); f.active = f.layers.indexOf(lo); const a0 = snapFace(f); dropPng(b0.layers, a0.layers);
-      S.commit({ label: 'Aşağı birleştir', bytes: pix.bytes + layerBytes(up) + (loMask ? loMask.width * loMask.height * 4 : 0), undo() { pix.undo(); lo.opacity = loOp; lo.mask = loMask; lo.touch(); restoreFace(f, b0); }, redo() { pix.redo(); lo.opacity = 1; lo.mask = null; lo.touch(); restoreFace(f, a0); }, drop() { if (pix.drop) pix.drop(); } }); break; }
-    case 'layerFlatten': { const vis = f.layers.filter(x => x.visible && ancestorsVisible(f.layers, x) && isPixel(x)); if (vis.length < 2) return; const n = new Layer('Birleştirilmiş', d.W, d.H); composeFace(n.ctx, f, d.W, d.H, null, null, d.W, d.H); n.material = { ...(vis[vis.length - 1].material) };
+      /* two layers engraved the same way stay one engraving; otherwise the groove's shade is merged into the picture and the groove itself is gone */
+      const loEng = lo.engrave, cut = engraved(lo) || engraved(up), keepCut = engraved(lo) && engraved(up) && JSON.stringify(lo.engrave) === JSON.stringify(up.engrave), noCut = keepCut ? { engrave: null } : {}, neuEng = cut && !keepCut ? null : loEng;
+      const c2 = canvas(d.W, d.H, 'scratch'); composeFace(c2.getContext('2d'), { layers: [Object.assign(Object.create(Object.getPrototypeOf(lo)), lo, { blend: 'source-over', clip: false, style: {}, parent: null, visible: true, ...noCut }), Object.assign(Object.create(Object.getPrototypeOf(up)), up, { parent: null, ...noCut })] }, d.W, d.H, null, null, d.W, d.H);
+      lo.ctx.clearRect(0, 0, d.W, d.H); lo.ctx.drawImage(c2, 0, 0); release(c2); const loOp = lo.opacity, loMask = lo.mask; lo.opacity = 1; lo.mask = null; lo.engrave = neuEng; if (cut && !keepCut) grooveLost(); lo.touch(); if (loMask) S.maskEdit = false; const pix = endPixels(tok, 'Aşağı birleştir'); const b0 = snapFace(f); f.layers.splice(f.layers.indexOf(up), 1); f.active = f.layers.indexOf(lo); const a0 = snapFace(f); dropPng(b0.layers, a0.layers);
+      S.commit({ label: 'Aşağı birleştir', bytes: pix.bytes + layerBytes(up) + (loMask ? loMask.width * loMask.height * 4 : 0), undo() { pix.undo(); lo.opacity = loOp; lo.mask = loMask; lo.engrave = loEng; lo.touch(); restoreFace(f, b0); }, redo() { pix.redo(); lo.opacity = 1; lo.mask = null; lo.engrave = neuEng; lo.touch(); restoreFace(f, a0); }, drop() { if (pix.drop) pix.drop(); } }); break; }
+    case 'layerFlatten': { const vis = f.layers.filter(x => x.visible && ancestorsVisible(f.layers, x) && isPixel(x)); if (vis.length < 2) return; if (vis.some(engraved)) grooveLost(); const n = new Layer('Birleştirilmiş', d.W, d.H); composeFace(n.ctx, f, d.W, d.H, null, null, d.W, d.H); n.material = { ...(vis[vis.length - 1].material) };
       // everything that is not drawn stays as it is: hidden layers and the whole content of hidden groups (with their tree)
       structural('Görünenleri birleştir', (ff) => { const keep = ff.layers.filter(x => !x.visible || !ancestorsVisible(ff.layers, x)); for (const k of keep) if (!keep.some(g => g.id === k.parent)) k.parent = null; ff.layers = [...keep, n]; ff.active = ff.layers.length - 1; }); break; }
     case 'layerGroup': S.groupLayers(S.multi && S.multi.size > 1 ? S.multi : null); S.multi = null; break;
@@ -649,12 +654,14 @@ S.cmd = async (c) => { idleKick();
     case 'maskInvert': S.maskOp('invert'); break; case 'maskApply': S.maskOp('apply'); break; case 'maskDelete': S.maskOp('delete'); break; case 'maskToggle': S.maskOp('toggle'); break;
     case 'maskEdit': if (!L || !L.mask) { toast('Bu katmanda maske yok.'); return; } S.maskEdit = !S.maskEdit; buildLayers(S); buildOptions(S); toast(S.maskEdit ? 'Maske düzenleniyor: siyah gizler, beyaz gösterir.' : 'Katman pikselleri düzenleniyor.'); break;    case 'layerStyle': await layerStyleDialog(S); buildLayers(S); break;
     case 'layerMaterial': await materialDialog(S); break;
+    case 'layerEngrave': await engraveDialog(S); break;
+    case 'engraveNew': S.addLayer('Kazıma', (n) => { n.material = { type: 'engrave', ...MATERIALS.engrave }; n.engrave = engraveDefaults(d, { fill: 'none' }); }, { label: 'Yeni kazıma katmanı' }); toast('Kazıma katmanı açıldı: bu katmana çizdiğin her şey yüzeye oyulur.', 4500); break;
     case 'splitParts': await splitByParts(); break;
     case 'bake': await S.bakeCmd(); break;
     case 'layerViaCut': { if (!f.sel) { toast('Önce ayırmak istediğin yeri seç (Kement, Çerçeve ya da Parça Seç).'); return; } if (!L || L.locked) return; if (!isPixel(L)) { toast('Bu işlem piksel katmanları için.'); return; } const c2 = cutOut(L, f.sel, d.W, d.H), tok = beginPixels(L);
       const g2 = L.ctx; g2.save(); g2.globalCompositeOperation = 'destination-out'; g2.drawImage(f.sel, 0, 0); g2.restore(); L.touch(); const pix = endPixels(tok, 'Kes');
       /* the piece stays in the same group, right above its source */
-      const n = new Layer(L.name + ' (kesilen)', d.W, d.H); Object.assign(n, { opacity: L.opacity, blend: L.blend, lockAlpha: L.lockAlpha, parent: L.parent ?? null, ownName: L.ownName, material: { ...L.material }, style: JSON.parse(JSON.stringify(L.style || {})) }); n.ctx.drawImage(c2, 0, 0); release(c2);
+      const n = new Layer(L.name + ' (kesilen)', d.W, d.H); Object.assign(n, { opacity: L.opacity, blend: L.blend, lockAlpha: L.lockAlpha, parent: L.parent ?? null, ownName: L.ownName, material: { ...L.material }, style: JSON.parse(JSON.stringify(L.style || {})), engrave: L.engrave ? { ...L.engrave } : null }); n.ctx.drawImage(c2, 0, 0); release(c2);
       const before = [...f.layers], ba = f.active; f.layers.splice(f.active + 1, 0, n); f.active++; const after = [...f.layers], aa = f.active;
       S.commit({ label: 'Seçimi yeni katmana kes', bytes: pix.bytes + layerBytes(n), undo() { pix.undo(); dropPng(f.layers, before); f.layers = [...before]; f.active = ba; }, redo() { pix.redo(); f.layers = [...after]; f.active = aa; }, drop() { if (pix.drop) pix.drop(); } }); break; }
     case 'layerViaCopy': { const c2 = cutOut(L, f.sel, d.W, d.H); S.addLayer(L.name + ' parça', (n) => { n.ctx.drawImage(c2, 0, 0); n.ownName = L.ownName; }, { label: 'Seçimi yeni katmana' }); release(c2); break; }
@@ -836,6 +843,7 @@ function update3d(all) { if (!P3 || !S.doc) return; const d = S.doc; maps3d.rev 
     /* the maps are drawn straight into the 3D canvases (no temporaries); a canvas that already feeds a texture is reused only at its own size (three.js texture storage cannot change size), otherwise a new set is made */
     const tgt = maps3d[s] && maps3d[s].color.width === w && maps3d[s].color.height === hh ? maps3d[s] : (maps3d[s] = { color: canvas(w, hh, '3d'), mtl: canvas(w, hh, '3d'), hei: canvas(w, hh, '3d'), emi: canvas(w, hh, '3d') });
     flattenFace(d, s, '#5b606a', k, null, tgt.color); for (const kind of ['mtl', 'hei', 'emi']) materialMap(d, s, k, kind, tgt[kind]);
+    /* engraving normals only while the face has any */ tgt.eng = faceEngraved(d.faces[s]) ? materialMap(d, s, k, 'eng', tgt.eng || canvas(w, hh, '3d')) : null;
     maps3d.rev[s] = S.faceRev[s]; }
   if (changed.length) P3.setMaps(maps3d, changed); }
 // ---- 3D panel: paint on the model, still render, turntable video ----
@@ -949,7 +957,7 @@ async function exportMaps(dirArg) {
   // "mine": this document already exported into this folder in this session, or the folder's bilgi.json names this weapon and this project file (projectKey, a fingerprint of the full path; an older bilgi.json without it asks): re-exporting your own skin does not ask
   if (!dirArg && (await api.fs.exists(base + 'skin_SOL.png') || await api.fs.exists(base + 'bilgi.json'))) { let prev = '', mine = d.exportDir === base; try { const j = JSON.parse(new TextDecoder().decode(await api.fs.read(base + 'bilgi.json'))); prev = String(j.name || j.id || ''); if (d.path && j.projectKey && j.projectKey === projKey(d.path) && j.id === d.meta.id) mine = true; } catch (e) { /* no or unreadable bilgi.json */ }
     if (!mine && !(await confirmBox('Klasörde önceki dışa aktarım var', prev ? `Bu klasörde "${prev}" için daha önce dışa aktarılmış dokular var. Üzerine yazılırsa eski dosyalar kaybolur. Devam edilsin mi? (Her skin için ayrı klasör seçmen önerilir.)` : 'Bu klasörde daha önce dışa aktarılmış dokular var. Üzerine yazılırsa eski dosyalar kaybolur. Devam edilsin mi? (Her skin için ayrı klasör seçmen önerilir.)', 'Üzerine yaz'))) return; }
-  /* progress: the 10 maps (5 per side; 14 with the top pages) one by one, so a slow PC shows it is working */ const tops = seamOn(d), steps = tops ? 14 : 10; let step = 0; const tick = () => toast(`Dışa aktarılıyor… ${++step} / ${steps}`, 30000); tick(); step = 0;
+  /* progress: the 10 maps (5 per side; 14 with the top pages) one by one, so a slow PC shows it is working */ const tops = seamOn(d), carved = ['L', 'R'].some(s => faceEngraved(d.faces[s])), steps = (tops ? 14 : 10) + (carved ? 2 : 0); let step = 0; const tick = () => toast(`Dışa aktarılıyor… ${++step} / ${steps}`, 30000); tick(); step = 0;
   // maps are always written at the template's full size; a Hafif mode (half size) document is scaled up layer by layer
   const k = d.meta.custom ? 1 : d.meta.W / d.W;
   // the maps are written with awaits in between: a dimmed layer in #modalRoot blocks input like a dialog meanwhile, so no edit lands between two maps of the same face
@@ -959,23 +967,25 @@ async function exportMaps(dirArg) {
   let col = null, bl = null, mc = null;
   // a file that cannot be written (read-only folder, open in another program, disk full) is reported instead of failing silently
   // (the sync is inside the try too: whatever throws, the finally takes the blocking layer away again)
-  try { if (syncMirror()) { buildLayers(S); S.view.redraw(); S.schedule3d(); }
+  try { carveFine(true); if (syncMirror()) { buildLayers(S); S.view.redraw(); S.schedule3d(); }
   // one map at a time (peak memory): each is made, brought to full size, written and released before the next; a scaled-up map releases its smaller source at once
   const full = (c) => { const o = fullSize(c, d); if (o !== c) release(c); return o; };
   for (const s of ['L', 'R']) { tick(); col = full(flattenFace(d, s, '#5b606a', k));
     await api.fs.write(base + `skin_${SN[s]}.png`, await canvasToPngBytes(col)); bl = blurMap(col, d.tpl[s].mask, 16); release(col); col = null;
     tick(); await api.fs.write(base + `skin_bulanik_${SN[s]}.png`, await canvasToPngBytes(bl)); release(bl); bl = null;
     for (const [kind, nm] of [['mtl', 'mtl'], ['hei', 'yukseklik'], ['emi', 'isima']]) { tick(); mc = full(materialMap(d, s, k, kind)); await api.fs.write(base + `${nm}_${SN[s]}.png`, await canvasToPngBytes(mc)); release(mc); mc = null; }
+    /* engraving: the walls as a normal map (the Blender script uses it when the skin has any) */
+    if (carved) { tick(); mc = full(materialMap(d, s, k, 'eng')); await api.fs.write(base + `kazima_${SN[s]}.png`, await canvasToPngBytes(mc)); release(mc); mc = null; }
     releaseScratch(); }
   /* 🧵 Dikiş: the folded faces' top pages, colour and material (the Blender script gives them to the UST_SOL / UST_SAG faces of the OBJ) */
   if (tops) for (const [kind, nm] of [['col', 'skin_ust'], ['mtl', 'mtl_ust']]) { const mk = (s) => full(kind === 'col' ? flattenFace(d, s, '#5b606a', k) : materialMap(d, s, k, kind)); const a = mk('L'), b = mk('R');
     try { for (const [s, own, oth] of [['L', a, b], ['R', b, a]]) { tick(); const t = topPage(d, s, own, oth); try { await api.fs.write(base + `${nm}_${SN[s]}.png`, await canvasToPngBytes(t)); } finally { release(t); } } } finally { release(a, b); } releaseScratch(); }
   // Blender script + the model as OBJ, so the folder works on its own
   const m = d.meta; let py = await api.app.text('blender/skin_uygula.py');
-  py = py.replaceAll('__GUN_NAME__', m.name).replaceAll('__ID__', m.id.toUpperCase()).replace('__MODEL__', `weapon_${m.id}.obj`).replace('__U_Z__', `(${m.z[0]}, ${m.z[1]})`).replace('__V_Y__', `(${m.y[0]}, ${m.y[1]})`).replace('__ASPECT__', (m.H / m.W).toFixed(4));
+  py = py.replaceAll('__GUN_NAME__', m.name).replaceAll('__ID__', m.id.toUpperCase()).replace('__MODEL__', `weapon_${m.id}.obj`).replace('__U_Z__', `(${m.z[0]}, ${m.z[1]})`).replace('__V_Y__', `(${m.y[0]}, ${m.y[1]})`).replace('__ASPECT__', (m.H / m.W).toFixed(4)).replace('__KAZIMA_SOL__', carved ? 'kazima_SOL.png' : '').replace('__KAZIMA_SAG__', carved ? 'kazima_SAG.png' : '');
   await api.fs.writeText(base + 'blender_uygula.py', py); await api.fs.writeText(base + `weapon_${m.id}.obj`, foldedObj(await api.guns.model(m.id), m, tops)); await api.fs.writeText(base + 'bilgi.json', JSON.stringify({ ...m, app: 'Iris', project: d.path ? d.path.split(/[\\/]/).pop() : '', projectKey: projKey(d.path), exported: new Date().toISOString() }, null, 2)); d.exportDir = base;
   } catch (e) { console.error(e); toast(`Dışa aktarılamadı: ${e.message}`, 6000); return false; }
-  finally { release(col, bl, mc); releaseScratch(); busy.remove(); }
+  finally { carveFine(false); release(col, bl, mc); releaseScratch(); busy.remove(); }
   toast(tr('Dışa aktarıldı →') + ' ' + dir, 4000); /* the folder path stays as it is: translated apart from it (a path with - or \ split the sentence) */ if (!dirArg) api.shell.open(dir); return true;
 }
 function blurMap(col, mask, B) { const W = col.width, H = col.height, w = Math.ceil(W / B), hh = Math.ceil(H / B); const t = canvas(W, H, 'scratch'), tg = t.getContext('2d'); tg.drawImage(col, 0, 0); tg.globalCompositeOperation = 'destination-in'; tg.drawImage(mask, 0, 0, W, H);
@@ -1131,7 +1141,7 @@ async function splitByParts() {
   if (knifeCat && v.edge && !seg) { try { const E = await knifeEdge(d, groups.filter(gr => /^Ağız/.test(gr.name) && gr.u32), (v.edgeW || 40) / 100); if (E) groups.push(E); } catch (e) { api.log('knife edge', e && e.message); } }
   const outG = seg ? [...segG.made, ...groups.slice(1)] : groups;
   if (seg) { const used = {}; for (const G of outG) { const base = G.name.replace(/\s+\d+$/, ''); used[base] = (used[base] || 0) + 1; if (used[base] > 1) G.name = `${base} ${used[base]}`; } }
-  const nl = outG.map(gr => { const n = new Layer(gr.name, d.W, d.H); Object.assign(n, { opacity: L.opacity, blend: L.blend, lockAlpha: L.lockAlpha, material: { ...L.material }, style: JSON.parse(JSON.stringify(L.style || {})) });
+  const nl = outG.map(gr => { const n = new Layer(gr.name, d.W, d.H); Object.assign(n, { opacity: L.opacity, blend: L.blend, lockAlpha: L.lockAlpha, material: { ...L.material }, style: JSON.parse(JSON.stringify(L.style || {})), engrave: L.engrave ? { ...L.engrave } : null });
     const m = canvas(gr.w, gr.h); m.getContext('2d').putImageData(gr.img, 0, 0); n.ctx.drawImage(L.canvas, gr.x0, gr.y0, gr.w, gr.h, gr.x0, gr.y0, gr.w, gr.h); n.ctx.globalCompositeOperation = 'destination-in'; n.ctx.drawImage(m, gr.x0, gr.y0); n.ctx.globalCompositeOperation = 'source-over'; n.touch(); return n; });
   structural('Parçalara ayır', (ff) => { const i = ff.layers.indexOf(L), G = new Layer('Parçalar — ' + L.name, d.W, d.H, 'group'); G.parent = L.parent ?? null; for (const n of nl) n.parent = G.id;
     if (L.mask) for (const n of nl) { n.addMask(false); n.mask.getContext('2d').drawImage(L.mask, 0, 0); n.maskOn = L.maskOn; }
@@ -1261,7 +1271,7 @@ async function exportSubstance(dirArg, sizeArg) { const d = S.doc; if (d.meta.cu
   if (!dirArg && await api.fs.exists(dir + '\\iris_manifest.json') && !(await confirmBox('Klasörde önceki dışa aktarım var', `"${d.meta.id}_substance" klasörü zaten var. Üzerine yazılırsa içindeki dokular ve .spp dışındaki dosyalar yenilenir. Devam edilsin mi?`, 'Üzerine yaz'))) return;
   const busy = h('div', { class: 'back' }); $('#modalRoot').append(busy); toast('Substance Painter için hazırlanıyor…', 60000); await new Promise(r => setTimeout(r, 30));
   let man = null;
-  try { if (syncMirror()) { buildLayers(S); S.view.redraw(); S.schedule3d(); }
+  try { carveFine(true); if (syncMirror()) { buildLayers(S); S.view.redraw(); S.schedule3d(); }
     const model = await api.guns.model(d.meta.id), py = (await api.app.text('substance/iris_spp.py')).replace('__PKG__', () => dir).replace('__NAME__', () => d.meta.name);
     man = await exportSubstanceFolder(d, { size, script: py, objText: (lay) => robloxObj(model, d.meta, lay, 100, Infinity, 'Substance Painter export').text,
       names: { material: tr('Iris malzeme (metal, pürüzlülük, kabartma)'), merged: tr('Birleşik (ayar katmanıyla)'), L: tr('Sol yüz'), R: tr('Sağ yüz') },
@@ -1269,7 +1279,7 @@ async function exportSubstance(dirArg, sizeArg) { const d = S.doc; if (d.meta.cu
       progress: (i, n) => toast(`Substance Painter için hazırlanıyor… ${i} / ${n}`, 60000) });
     const tr0 = currentLang() === 'tr'; await api.fs.writeText(dir + (tr0 ? '\\OKU_SUBSTANCE.txt' : '\\README_SUBSTANCE.txt'), (tr0 ? SUBSTANCE_README : SUBSTANCE_README_EN)(d.meta, man)); }
   catch (e) { console.error(e); toast(`Dışa aktarılamadı: ${e.message}`, 6000); return; }
-  finally { busy.remove(); releaseScratch(); }
+  finally { carveFine(false); busy.remove(); releaseScratch(); }
   const n = man.groups.reduce((a, g) => a + g.layers.length, 0); toast(`Substance Painter klasörü hazır: ${n} katman. Betiği Painter’da çalıştırınca .spp oluşur.`, 6000); if (!dirArg) api.shell.open(dir); return man; }
 S.exportSubstance = exportSubstance;
 S.exportRoblox = exportRoblox; S.autosaveNow = autosaveNow; S.offerRecovery = offerRecovery; S.clearAutosave = clearAutosave; S.applyKeymap = applyKeymap;

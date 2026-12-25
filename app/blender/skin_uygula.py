@@ -24,6 +24,8 @@ MTL_SOL = "mtl_SOL.png"           # R = metaliklik, G = pürüzlülük, B = vern
 MTL_SAG = "mtl_SAG.png"
 YUKSEKLIK_SOL = "yukseklik_SOL.png"  # gri yükseklik haritası (128 = düz), hafif kabartma verir
 YUKSEKLIK_SAG = "yukseklik_SAG.png"
+KAZIMA_SOL = "__KAZIMA_SOL__"     # kazımaların normal haritası: oyuklar ışıkta gerçek derinlik gibi görünür (kazıma yoksa boş)
+KAZIMA_SAG = "__KAZIMA_SAG__"
 EMISYON_SOL = "isima_SOL.png"     # ışık saçan yerler (siyah = ışık yok, renk = o renkte parlar)
 EMISYON_SAG = "isima_SAG.png"
 EMISYON_GUCU = 3.0                # parlama gücü
@@ -35,6 +37,7 @@ PURUZLULUK = 0.35                # 0 = ayna gibi parlak, 1 = tam mat
 METALIKLIK = 0.0                  # 0 = boya / plastik / seramik, 1 = çıplak metal
 VERNIK = 0.15                     # üstteki şeffaf vernik katı (0 = yok, 1 = cam gibi)
 KABARTMA = 0.4                    # yükseklik haritasının gücü
+KAZIMA_GUCU = 1.0                 # 1 = Iris'teki derinlik, 0 = kazıma yok
 MODEL_OBJ = "__MODEL__"           # klasördeki model (dışa aktarımla birlikte gelir)
 NESNE_ADI = "__ID___Skin"
 MATERYAL_ADI = "__ID___Skin_Mat"
@@ -203,11 +206,28 @@ def materyal_kur(ad, taraf):
         L.new(rgb.outputs[1], bsdf.inputs["Roughness"])
         if "Coat Weight" in bsdf.inputs:
             L.new(rgb.outputs[2], bsdf.inputs["Coat Weight"])
+    kazima = None
+    if KAZIMA_SOL:
+        kazima = node("ShaderNodeNormalMap", -150, -350)
+        kazima.inputs["Strength"].default_value = KAZIMA_GUCU
+        renk = doku(KAZIMA_SOL, KAZIMA_SAG, -500, -1200, False)
+        if taraf == "SAG" and not KAZIMA_SAG:
+            # tek doku aynalı okununca duvarların yönü de döner: kırmızı kanal ters çevrilir
+            ay, bir, te = node("ShaderNodeSeparateColor", -420, -1350), node("ShaderNodeCombineColor", -180, -1350), node("ShaderNodeMath", -300, -1350, operation="SUBTRACT")
+            te.inputs[0].default_value = 1.0
+            L.new(renk, ay.inputs[0]); L.new(ay.outputs[0], te.inputs[1]); L.new(te.outputs[0], bir.inputs[0]); L.new(ay.outputs[1], bir.inputs[1]); L.new(ay.outputs[2], bir.inputs[2])
+            renk = bir.outputs[0]
+        L.new(renk, kazima.inputs["Color"])
+        L.new(kazima.outputs[0], bsdf.inputs["Normal"])
+        if "Coat Normal" in bsdf.inputs:
+            L.new(kazima.outputs[0], bsdf.inputs["Coat Normal"])   # vernik de oyuğu izler
     if YUKSEKLIK_SOL:
         bump = node("ShaderNodeBump", -150, -500)
         bump.inputs["Strength"].default_value = KABARTMA
         bump.inputs["Distance"].default_value = 0.012
         L.new(doku(YUKSEKLIK_SOL, YUKSEKLIK_SAG, -500, -500, False), bump.inputs["Height"])
+        if kazima is not None:
+            L.new(kazima.outputs[0], bump.inputs["Normal"])
         L.new(bump.outputs[0], bsdf.inputs["Normal"])
     if EMISYON_SOL:
         L.new(doku(EMISYON_SOL, EMISYON_SAG, -500, -850), bsdf.inputs["Emission Color"])

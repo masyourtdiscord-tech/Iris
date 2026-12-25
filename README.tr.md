@@ -103,6 +103,7 @@ Bitince Blender'a hazır doku haritalarını dışa aktarırsın.
 - **Bake (gölge ve kenar).** Görüntü → Bake… silahın 3D modelinden gölge, iç köşe ve kenar ışığını hesaplayıp iki yüze katman olarak ekler; dokular oyunda düz görünmez.
 - **Bıçaklarda keskin kenar.** Silah parçalarına ayır, bıçağın kesici kenarını modelden bulup ayrı bir "Keskin kenar" katmanına koyar; şerit genişliği ayarlanır.
 - **Fırçaya malzeme.** Fırçada Krom, Altın, Neon… seçilince darbe o malzemenin katmanına gider.
+- **Kazıma.** Katman → Kazıma… bir katmandaki çizimi, yazıyı, deseni ya da resmi yüzeye oyar. Derinlik, kenar yumuşaklığı ve kenar biçimi istenen zaman değişir; pikseller aynı kalır. Oyuğun duvarları 3D önizlemede ışığı yakalar; Roblox, Blender ve Substance dışa aktarımına normal harita olarak girer.
 - **Substance Painter İçin Dışa Aktar (.spp)**, desen açısı ve 🎲 rastgele yerleşim, 3D'de "🎮 Oyundaki gibi", açılış ekranında proje kartları.
 - **Roblox ışıma** gri bir EmissiveMask olarak yazılır (EmissiveMaskContent).
 - **Daha az bellek.** Boş katman, üzerine bir şey boyanana kadar hiç bellek tutmaz. Doldur, Sil, Kontur, Kova, Degrade ve Şekil geri alma için yalnız seçimin ya da parçanın kutusunu saklar. Serbest dönüştürme başlarken katmanın tam kopyalarını almaz.

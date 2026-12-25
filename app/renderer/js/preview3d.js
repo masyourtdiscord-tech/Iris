@@ -82,7 +82,7 @@ export class Preview3D {
   makeMaterial(meta) {
     const blank = (c) => { const t = new THREE.DataTexture(new Uint8Array(c), 1, 1); t.needsUpdate = true; return t; };
     const U = { cL: { value: blank([128, 128, 128, 255]) }, cR: { value: blank([128, 128, 128, 255]) }, mL: { value: blank([0, 140, 51, 255]) }, mR: { value: blank([0, 140, 51, 255]) },
-      hL: { value: blank([128, 128, 128, 255]) }, hR: { value: blank([128, 128, 128, 255]) }, eL: { value: blank([0, 0, 0, 255]) }, eR: { value: blank([0, 0, 0, 255]) },
+      hL: { value: blank([128, 128, 128, 255]) }, hR: { value: blank([128, 128, 128, 255]) }, eL: { value: blank([0, 0, 0, 255]) }, eR: { value: blank([0, 0, 0, 255]) }, nL: { value: blank([128, 128, 255, 255]) }, nR: { value: blank([128, 128, 255, 255]) }, kEng: { value: 0 },  /* engraving normals (engrave.js), kEng 1 when a face has any */
       win: { value: new THREE.Vector4(meta.z[0], meta.z[1], meta.y[0], meta.y[1]) }, bumpK: { value: 2.2 }, emitK: { value: 3.0 }, kcx: { value: this.cx || 0 }, kFold: { value: 1 }, kGame: { value: this.game ? 1 : 0 }, kSeam: { value: this.seam ? 1 : 0 } };  // kFold 0: the old stretched top (tests compare with it)
     this.U = U;
     const m = new THREE.MeshPhysicalMaterial({ metalness: 1, roughness: 1, clearcoat: 1, clearcoatRoughness: 0.08 });
@@ -90,7 +90,9 @@ export class Preview3D {
       Object.assign(sh.uniforms, U);
       sh.vertexShader = 'attribute float aXs; attribute vec2 aRb; varying vec3 vObjPos; varying vec3 vObjN; varying float vAX; varying vec2 vRb;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvObjPos = position; vObjN = normal; vAX = aXs; vRb = aRb;');
       sh.fragmentShader = `varying vec3 vObjPos; varying vec3 vObjN; varying float vAX; varying vec2 vRb;
-uniform sampler2D cL, cR, mL, mR, hL, hR, eL, eR; uniform vec4 win; uniform float bumpK, emitK, kcx, kFold, kGame, kSeam;
+uniform sampler2D cL, cR, mL, mR, hL, hR, eL, eR; uniform vec4 win; uniform float bumpK, emitK, kcx, kFold, kGame, kSeam, kEng; uniform sampler2D nL, nR;
+/* slope of an engraved wall (page right, page down) from its normal */
+vec2 kSlope(vec4 t) { vec3 n = (t.xyz * 255.0 - 128.0) / 127.0; return vec2(-n.x, n.y) / max(n.z, 0.12); }
 float kRefl(float t, vec2 r) { float h = r.y - r.x; if (h <= 0.0 || (t >= r.x && t <= r.y)) return t; float q = mod(t - r.x, 2.0 * h); return r.x + (q <= h ? q : 2.0 * h - q); }
 vec2 kUV(vec3 p) { return vec2((win.x - p.z) / (win.x - win.y), (win.w - p.y) / (win.w - win.z)); }
 float kH(vec2 uvl, float f) { return mix(texture2D(hR, vec2(1.0 - uvl.x, uvl.y)).r, texture2D(hL, uvl).r, f); }
@@ -114,8 +116,13 @@ diffuseColor.rgb *= kCol.rgb;`)
         .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = max(0.04, mix(roughness * kMtl.g, 0.12, kMtl.b * kGame));')
         .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance = kEmi.rgb * emitK;')
         .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+vec2 kED = vec2(0.0);
 { float h0 = kH(uvL, kf); vec2 dx = dFdx(uvL), dy = dFdy(uvL); vec2 dH = vec2(kH(uvL + dx, kf) - h0, kH(uvL + dy, kf) - h0) * bumpK * (1.0 - kTop);
+  /* engraving: real slopes, so the height steps are in model units (page x and y in inches); they follow the uv, also on the folded faces.
+     The lacquer over a groove follows it too */
+  if (kEng > 0.5) { vec2 sL = kSlope(texture2D(nL, uvL)), sR = kSlope(texture2D(nR, uvR)); sR.x = -sR.x; vec2 sl = mix(sR, sL, kf) * vec2(abs(win.x - win.y), abs(win.w - win.z)); kED = vec2(dot(sl, dx), dot(sl, dy)); dH += kED; }
   normal = kPerturb(-vViewPosition, normal, dH, faceDirection); }`)
+        .replace('#include <clearcoat_normal_fragment_maps>', '#include <clearcoat_normal_fragment_maps>\n#ifdef USE_CLEARCOAT\nif (kEng > 0.5) clearcoatNormal = kPerturb(-vViewPosition, clearcoatNormal, kED, faceDirection);\n#endif')
         .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n#ifdef USE_CLEARCOAT\nmaterial.clearcoat = clearcoat * kMtl.b * (1.0 - kGame);\n#endif');
     };
     return m;
@@ -132,6 +139,11 @@ diffuseColor.rgb *= kCol.rgb;`)
       // always point the uniform at the map: after setGun the new material starts with placeholders even when the canvas is the same
       this.U[key].value = t; t.needsUpdate = true;
     }
+    /* engraving normals: only a face that has some brings a map; without any the shader skips them */
+    for (const s of sides) { const key = 'n' + s, cnv = maps[s].eng || null; let t = this.tex[key];
+      if (t && t.image !== cnv) { t.dispose(); delete this.tex[key]; t = null; } if (!cnv) { if (!this.U[key].value.isDataTexture) { const b = new THREE.DataTexture(new Uint8Array([128, 128, 255, 255]), 1, 1); b.needsUpdate = true; this.U[key].value = b; } continue; }
+      if (!t) { t = this.tex[key] = new THREE.CanvasTexture(cnv); t.flipY = false; t.colorSpace = THREE.NoColorSpace; } t.anisotropy = lite ? 2 : 8; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; this.U[key].value = t; t.needsUpdate = true; }
+    this.U.kEng.value = maps.L && maps.L.eng || maps.R && maps.R.eng ? 1 : 0;
     this.need = true;
   }
   reset() { if (!this.box) return; const b = this.box, c = new THREE.Vector3(); b.getCenter(c); const len = b.max.z - b.min.z;

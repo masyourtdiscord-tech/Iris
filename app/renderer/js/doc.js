@@ -5,6 +5,7 @@ import { PERF } from './perf.js';
 import { canvas, cloneCanvas, loadImage, fileUrl, imageFromBytes, canvasToPngBlob, blobToB64, release, clamp } from './util.js';
 import { adjFilter, adjPixels } from './adjcore.js';
 import { foldSeams } from './fold.js';
+import { engraved, carveOf, drawCarve, readEngrave, mirrorNormals } from './engrave.js';
 
 export const BLENDS = [
   ['source-over', 'Normal'], ['multiply', 'Çoğalt'], ['screen', 'Ekran'], ['overlay', 'Bindirme'], ['darken', 'Koyulaştır'], ['lighten', 'Açıklaştır'],
@@ -38,6 +39,7 @@ export class Layer {
     this.w = w; this.h = h; this._c = kind === 'pixel' ? null : canvas(1, 1, 'layer'); this._g = null;
     this.visible = true; this.opacity = 1; this.blend = 'source-over'; this.locked = false; this.lockAlpha = false; this.clip = false;
     this.material = { type: 'paint', ...MATERIALS.paint }; this.style = {}; this.text = null; this.rev = 0; this.mask = null; this.maskOn = true; this.adj = null;
+    this.engrave = null;   /* cut into the surface: settings of engrave.js */
   }
   get canvas() { if (!this._c) { this._c = canvas(this.w, this.h, 'layer'); this._g = null; Layer.lazyAllocs++; if (Layer.onLazy) Layer.onLazy(this); } return this._c; }
   set canvas(c) { this._c = c || null; this._g = null; }
@@ -56,7 +58,6 @@ export const isGroup = (l) => l.kind === 'group', isAdj = (l) => l.kind === 'adj
 export const childrenOf = (layers, pid) => layers.filter(l => (l.parent ?? null) === pid);
 export function ancestorsVisible(layers, l) { let p = l.parent; while (p != null) { const g = layers.find(x => x.id === p); if (!g) break; if (!g.visible) return false; p = g.parent; } return true; }
 export function descendantIds(layers, gid) { const out = new Set([gid]); let grew = true; while (grew) { grew = false; for (const l of layers) if (l.parent != null && out.has(l.parent) && !out.has(l.id)) { out.add(l.id); grew = true; } } out.delete(gid); return out; }
-export function depthOf(layers, l) { let d = 0, p = l.parent; while (p != null) { d++; const g = layers.find(x => x.id === p); p = g ? g.parent : null; } return d; }
 export class Face {
   constructor(w, h) { this.layers = []; this.active = 0; this.sel = null; this.selRev = 0; this.w = w; this.h = h; }
   get layer() { return this.layers[this.active]; }
@@ -302,7 +303,7 @@ function applyAdjLayer(ctx, acc, ly, xf, W, H, tw, th, depth) {
 }
 /* wear (wear.js): the face's wear mask while a face is composed; the bottom top-level layer (the base) and layers marked noWear keep all their paint */
 let WEAR = null;
-const wears = (ly) => !!WEAR && ly !== WEAR.base && !ly.noWear && !isAdj(ly);
+const wears = (ly) => !!WEAR && ly !== WEAR.base && !ly.noWear && !isAdj(ly) && !engraved(ly);   /* paint wears off, a groove stays */
 function wearIn(g, xf, W, H) { g.save(); g.globalCompositeOperation = 'destination-in'; g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; if (xf) g.drawImage(WEAR.m, xf[1], xf[2], W * xf[0], H * xf[0]); else g.drawImage(WEAR.m, 0, 0, W, H); g.restore(); }
 function composeNodes(ctx, acc, L, nodes, W, H, xf, live, tw, th, depth) {
   // draws one node (pixel layer with style + mask, or a whole group) onto g at the caller's alpha / blend
@@ -312,6 +313,10 @@ function composeNodes(ctx, acc, L, nodes, W, H, xf, live, tw, th, depth) {
       g.drawImage(sub, 0, 0); return; }
     const isLive = !!live && live.layer === ly; if (ly.empty && !(isLive && live.canvas)) return;
     const src = isLive ? live.canvas || ly.canvas : ly.canvas, mo = isLive ? live.mask || null : null, mask = mo || ly.mask;
+    /* engraved (engrave.js): the layer's colour (or nothing: the surface below shows) with the groove's shade on it. While the layer itself is being painted its plain pixels show */
+    const cv = !isLive && engraved(ly) ? carveOf(ly) : null;
+    if (cv) { const own = ly.engrave.fill !== 'none', put = (t, at) => { const tg = t.getContext('2d'); if (own) { drawLayerImage(tg, ly, src, at, W, H); if (mask && ly.maskOn) { tg.globalCompositeOperation = 'destination-in'; drawLayerImage(tg, ly, mask, at, W, H); tg.globalCompositeOperation = 'source-over'; } } drawCarve(tg, cv, cv.shade, at); return t; };
+      if (hasStyle(ly)) drawStyled(g, ly, () => put(tmp('cs' + key, src.width, src.height), null), xf, W, H, tw, th, key, cv.shade); else g.drawImage(put(tmp('cv' + key, tw, th), xf), 0, 0); return; }
     if (!(mask && ly.maskOn)) { drawStyled(g, ly, src, xf, W, H, tw, th, key); return; }
     /* screen compose (the view and the eyedropper pass [scale, ox, oy]) of an unstyled layer: the layer and its mask are scaled into a
        target-size scratch, like group masks. Every flatten passes a 4th entry, so exports and 3D maps keep the full-size path and its exact pixels */
@@ -348,7 +353,7 @@ function composeFaceBody(g, face, W, H, xf, live, tw, th) {
   const prevWear = WEAR; WEAR = face.wearMask ? { m: face.wearMask, base: childrenOf(face.layers, null)[0] } : null;
   try { composeFaceInner(g, face, W, H, xf, live, tw, th); } finally { WEAR = prevWear; } }
 function composeFaceInner(g, face, W, H, xf, live, tw, th) {
-  const L = face.layers, simple = !WEAR && !(live && live.mask) && L.every(l => isPixel(l) && l.parent == null && !(l.mask && l.maskOn));
+  const L = face.layers, simple = !WEAR && !(live && live.mask) && L.every(l => isPixel(l) && l.parent == null && !(l.mask && l.maskOn) && !engraved(l));
   if (simple && !L.some(l => l.clip)) { // fast path: plain stack straight onto g
     for (const ly of L) { const isLive = !!live && live.layer === ly; if (!ly.visible || (ly.empty && !isLive)) continue; g.save(); g.globalAlpha = ly.opacity; g.globalCompositeOperation = ly.blend; drawStyled(g, ly, isLive ? live.canvas : ly.canvas, xf, W, H, tw, th, 'f'); g.restore(); }
     return; }
@@ -384,8 +389,8 @@ export function topWeight(doc, w, h) { const key = `${w}x${h}:${doc.seamLines.le
   g.putImageData(id, 0, 0); TOPW.set(doc, { key, c }); return c; }
 const drawMirrored = (g, src, w) => { g.save(); g.translate(w, 0); g.scale(-1, 1); g.drawImage(src, 0, 0); g.restore(); };
 /* the top page of side s from that side's map (own) and the other side's map of the same kind and size: a new canvas */
-export function topPage(doc, s, own, other) { const w = own.width, h = own.height, c = canvas(w, h, 'export'), g = c.getContext('2d'); g.drawImage(own, 0, 0); if (!seamOn(doc)) return c;
-  const wt = topWeight(doc, w, h), m = canvas(w, h, 'tmp'), mg = m.getContext('2d'); drawMirrored(mg, other, w); mg.globalCompositeOperation = 'destination-in'; if (s === 'L') mg.drawImage(wt, 0, 0); else drawMirrored(mg, wt, w);
+export function topPage(doc, s, own, other, normals = false) { const w = own.width, h = own.height, c = canvas(w, h, 'export'), g = c.getContext('2d'); g.drawImage(own, 0, 0); if (!seamOn(doc)) return c;
+  const wt = topWeight(doc, w, h), m = canvas(w, h, 'tmp'), mg = m.getContext('2d'); drawMirrored(mg, other, w); if (normals) mirrorNormals(m); mg.globalCompositeOperation = 'destination-in'; if (s === 'L') mg.drawImage(wt, 0, 0); else drawMirrored(mg, wt, w);
   g.drawImage(m, 0, 0); release(m); return c; }
 export function flattenFace(doc, s, under = '#5b606a', k = 1, live = null, out = null) {
   const w = Math.max(1, Math.round(doc.W * k)), h = Math.max(1, Math.round(doc.H * k)), c = out ? freshOut(out, w, h) : canvas(w, h, 'export'), g = c.getContext('2d'); g.fillStyle = under; g.fillRect(0, 0, w, h);
@@ -401,8 +406,9 @@ export function flattenFaceAlpha(doc, s, k = 1) {
 }
 
 // material maps: each visible layer paints its material where it has pixels (alpha x opacity), bottom to top.
-// materialMap builds one of them (kind 'mtl', 'hei' or 'emi'), into out when given, so an export holds one map at a time
-const MAP_BASE = { mtl: 'rgb(0,140,51)', hei: 'rgb(128,128,128)', emi: '#000' };
+// 'eng' is the normal map of the engraved layers (engrave.js; faceEngraved says whether there are any)
+// materialMap builds one of them (kind 'mtl', 'hei', 'emi' or 'eng'), into out when given, so an export holds one map at a time
+const MAP_BASE = { mtl: 'rgb(0,140,51)', hei: 'rgb(128,128,128)', emi: '#000', eng: 'rgb(128,128,255)' };
 export function materialMaps(doc, s, k = 1) { return { mtl: materialMap(doc, s, k, 'mtl'), hei: materialMap(doc, s, k, 'hei'), emi: materialMap(doc, s, k, 'emi') }; }
 export function materialMap(doc, s, k, kind, out = null) {
   if (!MAP_BASE[kind]) throw new Error('materialMap: ' + kind);
@@ -417,15 +423,22 @@ export function materialMap(doc, s, k, kind, out = null) {
     if (ly.clip && base === false) continue;
     if (ly.bake) continue;   /* the Bake group (bake.js) only shades the colour map; it has no material of its own */
     if (isPixel(ly) && ly.empty) { if (!ly.clip) base = false; continue; }
-    let m2 = ly.mask && ly.maskOn ? [...masks, ly.mask] : masks; if (wm && pid == null && ly !== wbase && !ly.noWear && !isAdj(ly) && !ly.clip) m2 = [...m2, wm];
+    let m2 = ly.mask && ly.maskOn ? [...masks, ly.mask] : masks; if (wm && pid == null && ly !== wbase && !ly.noWear && !isAdj(ly) && !ly.clip && !engraved(ly)) m2 = [...m2, wm];
     if (isGroup(ly)) { walk(ly.id, op * ly.opacity, m2); base = null; continue; } if (isAdj(ly)) continue;
     if (ly.clip && base) flat.push({ ly, op: op * ly.opacity, masks: m2, base }); else { flat.push({ ly, op: op * ly.opacity, masks: m2, base: null }); base = { ly, masks: m2 }; } } };
   walk(null, 1, []);
+  if (kind === 'eng') { for (const e of flat) { const cv = engraved(e.ly) && carveOf(e.ly); if (!cv) continue;
+      /* the layer's own mask is already in its shape; the walls are cut off (not bent) by group masks and a clipping base. Wear does not reach them */
+      tg.globalCompositeOperation = 'source-over'; tg.clearRect(0, 0, W, H); drawCarve(tg, cv, cv.normal, [W / doc.W, 0, 0]); tg.globalCompositeOperation = 'destination-in'; for (const mk of e.masks) if (mk !== wm && mk !== e.ly.mask) tg.drawImage(mk, 0, 0, W, H);
+      if (e.base) { tg.drawImage(e.base.ly.canvas, 0, 0, W, H); for (const mk of e.base.masks) if (mk !== wm) tg.drawImage(mk, 0, 0, W, H); } tg.globalCompositeOperation = 'source-over'; mg.save(); mg.globalAlpha = e.op; mg.drawImage(t, 0, 0); mg.restore(); }
+    release(t); return map; }
   const content = (e) => { tg.globalCompositeOperation = 'source-over'; tg.clearRect(0, 0, W, H); tg.drawImage(e.ly.canvas, 0, 0, W, H); tg.globalCompositeOperation = 'destination-in';
     for (const mk of e.masks) tg.drawImage(mk, 0, 0, W, H); if (e.base) { tg.drawImage(e.base.ly.canvas, 0, 0, W, H); for (const mk of e.base.masks) tg.drawImage(mk, 0, 0, W, H); } tg.globalCompositeOperation = 'source-over'; };
   // the layer's coverage is rendered per layer (into t); mtl and hei get a tinted copy of it (in u), the glow map t itself
   const u = kind === 'emi' ? null : canvas(W, H, 'tmp'), ug = u && u.getContext('2d');
   for (const e of flat) {
+    /* an engraved layer cuts instead of raising or lowering the grey map; without a colour of its own the material below stays */
+    if (engraved(e.ly) && (kind === 'hei' || e.ly.engrave.fill === 'none')) continue;
     const m0 = e.ly.material, m = m0 && m0.metal != null ? m0 : MATERIALS.paint; content(e);
     const paintSolid = (g2, col) => { ug.globalCompositeOperation = 'copy'; ug.drawImage(t, 0, 0); ug.globalCompositeOperation = 'source-in'; ug.fillStyle = col; ug.fillRect(0, 0, W, H); ug.globalCompositeOperation = 'source-over'; g2.save(); g2.globalAlpha = e.op; g2.drawImage(u, 0, 0); g2.restore(); };
     if (kind === 'mtl') paintSolid(mg, `rgb(${Math.round(m.metal * 255)},${Math.round(m.rough * 255)},${Math.round(m.coat * 255)})`);
@@ -455,7 +468,7 @@ export async function serialize(doc, extra = {}) {
       // the base64 text exists only while this JSON is built; both Blobs were taken together above, so a cache change during
       // the conversion (another save, or the layer leaving the document) cannot mix two versions or drop the mask
       const png = pb ? await blobToB64(pb) : null, mask = mb ? await blobToB64(mb) : null;
-      layers.push({ id: ly.id, parent: ly.parent, kind: ly.kind || 'pixel', collapsed: ly.collapsed, name: ly.name, ownName: ly.ownName || undefined, visible: ly.visible, opacity: ly.opacity, blend: ly.blend, locked: ly.locked, lockAlpha: ly.lockAlpha, clip: ly.clip, material: ly.material, style: ly.style, text: ly.text, adj: ly.adj, mask, maskOn: ly.maskOn, noWear: ly.noWear || undefined, matBrush: ly.matBrush || undefined, bake: ly.bake || undefined, png }); }
+      layers.push({ id: ly.id, parent: ly.parent, kind: ly.kind || 'pixel', collapsed: ly.collapsed, name: ly.name, ownName: ly.ownName || undefined, visible: ly.visible, opacity: ly.opacity, blend: ly.blend, locked: ly.locked, lockAlpha: ly.lockAlpha, clip: ly.clip, material: ly.material, style: ly.style, text: ly.text, adj: ly.adj, mask, maskOn: ly.maskOn, noWear: ly.noWear || undefined, matBrush: ly.matBrush || undefined, bake: ly.bake || undefined, engrave: ly.engrave || undefined, png }); }
     faces[s] = { active: f.active, layers }; }
   return JSON.stringify({ app: 'kontra-skin-studio', version: 1, gun: doc.meta.id, meta: doc.meta.custom ? doc.meta : undefined, res: doc.res, W: doc.W, H: doc.H, wear: doc.wear || undefined, seam: doc.seam && (!doc.seam.on || doc.seam.w !== 16) ? doc.seam : undefined, faces, ...extra });
 }
@@ -481,7 +494,7 @@ export async function deserialize(json, meta, gunDir) {
     return out; };
   for (const s of ['L', 'R']) { const f = doc.faces[s], src = o.faces[s]; f.layers = [];
     const idMap = new Map();
-    for (const l of src.layers) { const ly = new Layer(l.ownName ? l.name : (LEGACY_NAMES[l.name] || l.name), doc.W, doc.H, l.kind || 'pixel'); Object.assign(ly, { visible: l.visible, opacity: l.opacity, blend: l.blend, locked: l.locked, lockAlpha: l.lockAlpha, clip: l.clip, material: l.material || { type: 'paint', ...MATERIALS.paint }, style: scaleStyle(l.style) || {}, text: scaleText(l.text) || null, adj: l.adj || null, collapsed: !!l.collapsed, maskOn: l.maskOn !== false, ownName: !!l.ownName, noWear: !!l.noWear, matBrush: l.matBrush || undefined, bake: l.bake || undefined });
+    for (const l of src.layers) { const ly = new Layer(l.ownName ? l.name : (LEGACY_NAMES[l.name] || l.name), doc.W, doc.H, l.kind || 'pixel'); Object.assign(ly, { visible: l.visible, opacity: l.opacity, blend: l.blend, locked: l.locked, lockAlpha: l.lockAlpha, clip: l.clip, material: l.material || { type: 'paint', ...MATERIALS.paint }, style: scaleStyle(l.style) || {}, text: scaleText(l.text) || null, adj: l.adj || null, collapsed: !!l.collapsed, maskOn: l.maskOn !== false, ownName: !!l.ownName, noWear: !!l.noWear, matBrush: l.matBrush || undefined, bake: l.bake || undefined, engrave: readEngrave(l.engrave, k) });
       if (l.id != null) idMap.set(l.id, ly.id); ly._oldParent = l.parent ?? null;
       // each base64 string is dropped as soon as it is turned into bytes, so the parsed file shrinks layer by layer
       if (l.png) { const bytes = b64ToBytes(l.png); l.png = null; const img = await decode(bytes); put(ly.ctx, img); done(img); }

@@ -109,6 +109,7 @@ When you are done, you export texture maps that are ready for Blender (or for Ro
 - **Bake (shadow and edges).** Image → Bake… computes shadow (AO), inner corners and edge light from the weapon's 3D model and adds them to both sides as layers, so textures do not look flat in the game.
 - **Cutting edge on knives.** Split into parts finds the blade's cutting edge from the model and puts it on its own "Cutting edge" layer; the band width can be set.
 - **Material on the brush.** Pick Chrome, Gold, Neon… in the brush and the stroke goes to a layer of that material.
+- **Engraving.** Layer → Engraving… cuts the drawing, text, pattern or picture of a layer into the surface. Depth, edge softness and edge shape can be changed at any time; the pixels stay as they are. The walls catch the light in the 3D preview and go into the Roblox, Blender and Substance exports as a normal map.
 - **Export for Substance Painter (.spp)**, pattern angle and 🎲 random placement, "🎮 As in game" in 3D, project cards on the home screen.
 - **Roblox glow** is written as a grey EmissiveMask (EmissiveMaskContent).
 - **Less memory.** An empty layer holds no memory until something is painted on it. Fill, Delete, Stroke, Paint Bucket, Gradient and Shape keep only the box of the selection or part for undo. Free transform no longer copies the whole layer when it starts.

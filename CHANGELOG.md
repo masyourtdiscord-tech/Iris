@@ -6,6 +6,7 @@ Kaynak: README ve git geçmişi (`main` ve ayrıntılı geçmiş için `yerel-ge
 ## Yayınlanmadı
 
 - **CS:GO 2013 modelleri.** 31 silah ve 7 bıçağın eski modelleri şablon listesinde ayrı bir bölümde (yalnızca yerel kurulumda; herkese açık derlemeye girmez).
+- **Kazıma (yüzeye oyma).** Katman → Kazıma (yüzeye oy)… bir katmandaki çizimi, yazıyı, deseni ya da resmi yüzeye oyar; grup seçiliyken gruptaki bütün boya katmanlarını. Derinlik, kenar yumuşaklığı, kenar biçimi (yumuşak, V, çanak) ve oyuk gölgesi sonradan değişir, pikseller aynı kalır. Resimlerde yalnız koyu ya da açık yerler oyulabilir. Oyuk 3D önizlemede ışıkla gerçek derinlik gibi görünür; Roblox NormalMap, Blender (`kazima_*.png`) ve Substance haritalarına girer. Aşınma oyukları silmez. Fırçanın Gravür malzemesi artık gerçekten oyar; eski projelerdeki gravür katmanları olduğu gibi kalır.
 - **Düzeltmeler.** Açılamayan güvenlik kopyası artık silinmez, açılan kopya canlı aynasını korur. Aşınma, Dikiş ve Bake canlı aynayı koparmaz; aynalanan Bake katmanı metalin üstünü kapatmaz. Aşınma seviyeleri yazılamazsa "hazır" denmez, eski dosyaların üzerine sormadan yazılmaz. Aramada proje kartları çoğalmaz. Yeni Resim kaydedilmemiş işi sorar. Belge boyutu değişince kılavuzlar ve kalem yolu da değişir. Kes komutu metin katmanını bozmaz. Yazılamayan otomatik yedek yeniden denenir.
 - **Kod.** `app.js`'ten degrade düzenleyici (`gradients.js`), Bake komutu (`bakecmd.js`) ve silah parçası bulma (`gunparts.js`) ayrıldı, kullanılmayan kod çıkarıldı. Yeni sınama: `caretest`; `check-src` tanımsız adları da yakalar.
 

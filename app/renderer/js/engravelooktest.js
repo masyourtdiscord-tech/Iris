@@ -1,0 +1,30 @@
+// Pictures and timings of the engraving (--selftest=engravelooktest): a gold AK with scrollwork, a name and dimples cut into it, in 2D and 3D from
+// several sides, to be looked at after a change to engrave.js or the 3D shader. Files in <userdata>\engravetest\. Checks: engravetest.js.
+import { flattenFace } from './doc.js';
+import { carveOf, samePixels } from './engrave.js';
+import { engraveDefaults } from './engraveui.js';
+export async function run(S) {
+  const api = window.api, log = (...a) => api.log('[engrave]', ...a), wait = (ms) => new Promise(r => setTimeout(r, ms)); const res = [];
+  const kase = async (name, fn) => { try { const r = await fn(); res.push([name, 'ok']); log('CASE', name, 'ok', typeof r === 'string' ? r : ''); } catch (e) { res.push([name, String(e && e.message)]); log('CASE', name, 'FAIL', String(e && (e.stack || e.message)).split('\n').slice(0, 3).join(' | ')); } };
+  const must = (c, msg) => { if (!c) throw new Error(msg); };
+  const OUT = (await api.user.path()) + '\\engravetest\\';
+  const png = async (c, name) => { const b = await new Promise(r => c.toBlob(r, 'image/png')); await api.fs.write(OUT + name + '.png', new Uint8Array(await b.arrayBuffer())); };
+  const cap = async (name) => { const P = S.p3(); P.need = true; await wait(500); const bin = atob(P.capture().split(',')[1]), u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i); await api.fs.write(OUT + name + '.png', u8); };
+  try {
+    /* a skin as in the game: dark metal with scrollwork, a name, a pattern and a picture cut into it */
+    await kase('pictures', async () => { await S.newDoc('ak47'); await wait(400); const e = S.doc, w = e.W, hh = e.H, u = w / 5120, F = e.faces.L; F.layers[0].material = { type: 'custom', metal: 1, rough: 0.3, coat: 0, glow: 0, height: 0 }; const b = F.layers[0].ctx; b.fillStyle = '#b58a3c'; b.fillRect(0, 0, w, hh); F.layers[0].touch();
+      const t0 = performance.now();
+      const scroll = S.addLayer('Kıvrım', (l) => { const g = l.ctx; g.strokeStyle = '#3a2a10'; g.lineCap = 'round'; g.setTransform(u, 0, 0, u, 0, 0); for (let i = 0; i < 14; i++) { const cx = 1500 + i * 230, cy = 470 + (i % 2 ? 40 : -40), dir = i % 2 ? 1 : -1; g.lineWidth = 16; g.beginPath(); for (let a = 0; a < 14; a += 0.15) { const q = 105 - a * 7; g.lineTo(cx + Math.cos(a * dir) * q, cy + Math.sin(a * dir) * q); } g.stroke(); g.lineWidth = 9; g.beginPath(); g.moveTo(cx - 115, cy + 90 * dir); g.quadraticCurveTo(cx, cy + 150 * dir, cx + 115, cy + 90 * dir); g.stroke(); } g.setTransform(1, 0, 0, 1, 0, 0); });
+      scroll.engrave = engraveDefaults(e, { depth: 9, soft: 7 }); scroll.touch();
+      const name = S.addLayer('Yazı', (l) => { l.ctx.font = `bold ${Math.round(210 * u)}px Georgia`; l.ctx.fillStyle = '#000'; l.ctx.fillText('IRIS 2026', 300 * u, 720 * u); }); name.engrave = engraveDefaults(e, { depth: 14, soft: 20, profile: 'v', fill: 'none' }); name.touch();
+      const all = S.addLayer('Her yer', (l) => { l.ctx.fillStyle = '#000'; for (let x = 0; x < w; x += 60 * u) for (let y = 0; y < hh; y += 60 * u) { l.ctx.beginPath(); l.ctx.arc(x, y, 16 * u, 0, 7); l.ctx.fill(); } }); all.engrave = engraveDefaults(e, { depth: 6, soft: 12, profile: 'bowl', fill: 'none' }); all.touch(); all.visible = false; const t1 = performance.now(); carveOf(all); const whole = performance.now() - t1; const t2 = performance.now(); carveOf(scroll); log('TIME', `whole page ${whole.toFixed(0)} ms, scrollwork ${(performance.now() - t2).toFixed(0)} ms, setup ${(t1 - t0).toFixed(0)} ms`);
+      /* what one more brush mark on an engraved layer costs, and one step of a slider in the window */
+      const med = (a) => a.sort((x, y) => x - y)[a.length >> 1].toFixed(0); for (const [n, l] of [['scrollwork', scroll], ['whole page', all]]) { const a = [], b = []; for (let i = 0; i < 7; i++) { l.ctx.fillStyle = '#3a2a10'; l.ctx.fillRect((1500 + i * 97) * u, 520 * u, 6 * u, 6 * u); l.touch(); let t = performance.now(); carveOf(l); a.push(performance.now() - t); const keep = l.engrave; l.engrave = { ...keep, depth: keep.depth + 1 + i }; l.touch(); samePixels(l); t = performance.now(); carveOf(l); b.push(performance.now() - t); l.engrave = keep; l.touch(); samePixels(l); carveOf(l); } log('TIME', n + ': after a brush mark ' + med(a) + ' ms, a depth step ' + med(b) + ' ms'); }
+      S.faceRev.L++; await png(flattenFace(e, 'L', '#5b606a', 0.4), 'yuz'); await S.toggle3d(true); await wait(2500); const P = S.p3(); if (!P) return 'no WebGL'; const B = P.box, c = [(B.min.x + B.max.x) / 2, (B.min.y + B.max.y) / 2, (B.min.z + B.max.z) / 2], q = B.max.z - B.min.z;
+      const look = async (n, x, y, z, tz = 0) => { P.camera.position.set(c[0] + q * x, c[1] + q * y, c[2] + q * z); P.controls.target.set(c[0], c[1], c[2] + q * tz); P.controls.update(); await cap(n); };
+      await look('3d_yan', 0.9, 0.15, 0.05); await look('3d_yakin', 0.3, 0.12, 0.12, 0.05); await look('3d_yakin_isik', 0.3, 0.02, -0.12, 0); P.U.kEng.value = 0; await look('3d_yakin_kapali', 0.3, 0.12, 0.12, 0.05); P.U.kEng.value = 1; await look('3d_ust', 0.25, 0.5, 0.05); await look('3d_cok_yakin', 0.14, 0.06, 0.04, 0.02); await look('3d_yazi', 0.2, 0.05, -0.36, -0.36);
+      all.visible = true; scroll.visible = false; all.touch(); S.faceRev.L++; S.schedule3d(); await wait(1500); await look('3d_desen', 0.3, 0.12, 0.12, 0.05); all.visible = false; scroll.visible = true; all.touch(); /* the same on the other side: these must look cut in as well, not raised */ for (const l of [F.layers[0], scroll, name]) await S.copyLayerToOtherSide(l); await wait(1500); await look('3d_sag_yakin', -0.3, 0.12, 0.12, 0.05); await look('3d_sag_isik', -0.3, 0.02, -0.12, 0); await S.exportTo(OUT + 'blender'); await S.exportRoblox(OUT + 'roblox'); const errs = P.renderer.getContext().getError(); must(!errs, 'GL error ' + errs); return OUT; });
+  } catch (e) { log('ERROR', e && (e.stack || e.message)); res.push(['run', String(e && e.message)]); }
+  const bad = res.filter(x => x[1] !== 'ok'); log('RESULT', JSON.stringify({ cases: res.length, failed: bad.length, bad }));
+  api.test.done(bad.length ? 1 : 0);
+}

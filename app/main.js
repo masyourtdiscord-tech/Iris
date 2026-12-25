@@ -92,7 +92,7 @@ function buildMenu() {
         m('Maskeyi aç / kapat', 'maskToggle', null), m('Maskeyi ters çevir', 'maskInvert', null), m('Maskeyi uygula', 'maskApply', null), m('Maskeyi sil', 'maskDelete', null)] },
       { label: 'Yeni ayarlama katmanı', submenu: [['hs', 'Ton / doygunluk'], ['bc', 'Parlaklık / kontrast'], ['levels', 'Düzeyler'], ['balance', 'Renk dengesi'], ['tint', 'Renk tonu'], ['bw', 'Siyah beyaz'], ['invert', 'Negatif'], ['posterize', 'Posterleştir'], ['threshold', 'Eşik']].map(([k, l]) => ({ ...m(l + '…', 'adjLayer:' + k, null), label: LABELS[l + '…'] || (LABELS[l] ? LABELS[l] + '…' : l + '…') })) }, sep,
       m('Kırpma maskesi oluştur / kaldır', 'layerClip', 'CmdOrCtrl+Alt+G'), m('Aşağı birleştir', 'layerMerge', 'CmdOrCtrl+Shift+E'), m('Görünenleri birleştir', 'layerFlatten', null), sep,
-      m('Katman stili…', 'layerStyle', null), m('Malzeme…', 'layerMaterial', null), sep,
+      m('Katman stili…', 'layerStyle', null), m('Malzeme…', 'layerMaterial', null), m('Kazıma (yüzeye oy)…', 'layerEngrave', null), m('Yeni kazıma katmanı', 'engraveNew', null), sep,
       m('Silah parçalarına ayır (dipçik, gövde, namlu…)…', 'splitParts', 'CmdOrCtrl+Shift+K'), sep,
       m('Seçimi yeni katmana kopyala', 'layerViaCopy', null), m('Seçimi yeni katmana kes', 'layerViaCut', 'CmdOrCtrl+Shift+J'), m('Katmanı yukarı al', 'layerUp', 'CmdOrCtrl+]'), m('Katmanı aşağı al', 'layerDown', 'CmdOrCtrl+[') ] },
     { label: 'Seç', submenu: [

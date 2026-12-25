@@ -3,6 +3,7 @@
 // looks towards (object normal.x >= 0 -> left); faces that look up / down are cut at the centre and folded like the preview (fold.js). Meshes are split into parts of at most 19 000 triangles (Roblox: 20 000).
 import { canvas, release } from './util.js';
 import { flattenFace, materialMap, seamOn, topPage } from './doc.js';
+import { faceEngraved, shrinkNormals } from './engrave.js';
 import { foldDv, foldWeight, foldData } from './fold.js';
 
 const MAX_TRIS = 19000, PAD = 8;
@@ -40,6 +41,8 @@ export function buildAtlas(doc, size = 1024, square = false, tops = seamOn(doc))
   cg.fillStyle = '#5b606a'; cg.fillRect(0, 0, lay.W, lay.H); mg.fillStyle = '#000'; mg.fillRect(0, 0, lay.W, lay.H); rg.fillStyle = '#8c8c8c'; rg.fillRect(0, 0, lay.W, lay.H); hg.fillStyle = '#808080'; hg.fillRect(0, 0, lay.W, lay.H);
   /* glow: only when some layer glows (an emissive map for SurfaceAppearance) */
   const glows = ['L', 'R'].some(s => doc.faces[s].layers.some(l => l.visible && l.material && l.material.glow > 0)); let emi = null, eg = null; if (glows) { [emi, eg] = mk(); eg.fillStyle = '#000'; eg.fillRect(0, 0, lay.W, lay.H); }
+  /* engraved layers: their normals (engrave.js) go into the atlas's normal map; a map of its own only when there are any */
+  let eng = null, ng = null; if (['L', 'R'].some(s => faceEngraved(doc.faces[s]))) { [eng, ng] = mk(); ng.fillStyle = 'rgb(128,128,255)'; ng.fillRect(0, 0, lay.W, lay.H); }
   const scaled = (src, sw = w, sh = h) => { const t = canvas(sw, sh, 'tmp'), g = t.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(src, 0, 0, sw, sh); return t; };
   const copy = (src) => { const t = canvas(src.width, src.height, 'tmp'); t.getContext('2d').drawImage(src, 0, 0); return t; };
   const fill = (m, s) => { const sil = doc.tpl && doc.tpl[s] && doc.tpl[s].mask; if (!sil) return m; const o = edgeFill(m, sil); release(m); return o; };
@@ -57,22 +60,27 @@ export function buildAtlas(doc, size = 1024, square = false, tops = seamOn(doc))
     { const mtl = materialMap(doc, s, 1, 'mtl'), t = hold(s, 'mtl', scaled(mtl)), [ms, rs] = splitMtl(t, w, h); release(mtl, t); put(mg, fill(ms, s), r); put(rg, fill(rs, s), r); }
     { const hm = materialMap(doc, s, 1, 'hei'), t = hold(s, 'hei', scaled(hm)); release(hm); put(hg, fill(t, s), r); }
     if (eg) { const em = materialMap(doc, s, 1, 'emi'), t = hold(s, 'emi', scaled(em)); release(em); put(eg, t, r); }
+    if (ng) { const nm = materialMap(doc, s, 1, 'eng'), t = hold(s, 'eng', shrinkNormals(nm, w, h)); release(nm); put(ng, fill(t, s), r); }
   }
   if (lay.tops) { for (const s of ['L', 'R']) { const o = s === 'L' ? 'R' : 'L', r = lay.reg[s + 'T'], tp = (k) => topPage(doc, s, keep[s][k], keep[o][k]);
       { const c = tp('col'), t = scaled(c, r.w, r.h); release(c); put(cg, fill(t, s), r); }
       { const c = tp('mtl'), [ms, rs] = splitMtl(c, r.w, r.h); release(c); put(mg, fill(ms, s), r); put(rg, fill(rs, s), r); }
       { const c = tp('hei'), t = scaled(c, r.w, r.h); release(c); put(hg, fill(t, s), r); }
-      if (eg) { const c = tp('emi'), t = scaled(c, r.w, r.h); release(c); put(eg, t, r); } }
+      if (eg) { const c = tp('emi'), t = scaled(c, r.w, r.h); release(c); put(eg, t, r); }
+      if (ng) { const c = topPage(doc, s, keep[s].eng, keep[o].eng, true), t = shrinkNormals(c, r.w, r.h); release(c); put(ng, fill(t, s), r); } }
     for (const s of ['L', 'R']) for (const k in keep[s]) release(keep[s][k]); }
-  const nor = normalFromHeight(hei, 3.0); release(hei);
+  const nor = normalFromHeight(hei, 3.0, eng); release(hei, eng);
   /* Roblox's EmissiveMaskContent is a grey mask (only its red channel is read) and the glow's colour comes from the ColorMap, so the mask keeps the brightest channel */
   if (emi) { const x = emi.getContext('2d', { willReadFrequently: true }), id = x.getImageData(0, 0, lay.W, lay.H), d = id.data; for (let i = 0; i < d.length; i += 4) { const m = Math.max(d[i], d[i + 1], d[i + 2]); d[i] = d[i + 1] = d[i + 2] = m; d[i + 3] = 255; } x.putImageData(id, 0, 0); }
   return { lay, col, met, rou, nor, emi };
-}// tangent-space normal map (OpenGL convention: green = up) from the height map
-function normalFromHeight(hc, strength) {
+}
+// tangent-space normal map (OpenGL convention: green = up) from the height map; eng: engraving normals of the same size, their slopes are added
+function normalFromHeight(hc, strength, eng = null) {
   const W = hc.width, H = hc.height, src = hc.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, W, H).data, out = canvas(W, H), og = out.getContext('2d'), id = og.createImageData(W, H), d = id.data;
   const hgt = (x, y) => src[(Math.min(H - 1, Math.max(0, y)) * W + Math.min(W - 1, Math.max(0, x))) * 4] / 255;
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const dx = (hgt(x + 1, y) - hgt(x - 1, y)) * strength, dy = (hgt(x, y + 1) - hgt(x, y - 1)) * strength;
+  const ed = eng && eng.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, W, H).data;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { let dx = (hgt(x + 1, y) - hgt(x - 1, y)) * strength, dy = (hgt(x, y + 1) - hgt(x, y - 1)) * strength;
+    if (ed) { const i = (y * W + x) * 4, z = Math.max(0.12, (ed[i + 2] - 128) / 127); dx -= (ed[i] - 128) / 127 / z; dy += (ed[i + 1] - 128) / 127 / z; }
     let nx = -dx, ny = dy, nz = 1; const l = Math.hypot(nx, ny, nz); nx /= l; ny /= l; nz /= l; const q = (y * W + x) * 4; d[q] = (nx * 0.5 + 0.5) * 255; d[q + 1] = (ny * 0.5 + 0.5) * 255; d[q + 2] = (nz * 0.5 + 0.5) * 255; d[q + 3] = 255; }
   og.putImageData(id, 0, 0); return out;
 }
