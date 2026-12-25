@@ -2,9 +2,11 @@
 // live mirror and stays out of the recent list; a failed wear-level export is not reported as done and does not change the folder of
 // "export again"; bake layers stay bake layers on the mirrored face and in a copy; wear / seam / bake keep the live mirror; the wear slider
 // does not count as painting a face; quick typing in the template search shows every recent project once; New Image asks like New Skin;
-// guides follow a resized image; a pattern that cannot be read is not reported as added; Cut leaves a text layer alone.
+// guides follow a resized image; a pattern that cannot be read is not reported as added; Cut leaves a text layer alone;
+// a project saved at twice the size opens with its styles and texts at half the size.
 //   [care] CASE <name> ok|FAIL ...     [care] RESULT {json}
 // The texts here are for developers (log), never shown in the interface.
+import { serialize, deserialize } from './doc.js';
 export async function run(S) {
   const api = window.api, log = (...a) => api.log('[care]', ...a), wait = (ms) => new Promise(r => setTimeout(r, ms)); const res = [];
   const kase = async (name, fn) => { try { const r = await fn(); res.push([name, 'ok']); log('CASE', name, 'ok', typeof r === 'string' ? r : ''); } catch (e) { res.push([name, String(e && e.message)]); log('CASE', name, 'FAIL', String(e && (e.stack || e.message)).split('\n').slice(0, 2).join(' | ')); }
@@ -38,6 +40,9 @@ export async function run(S) {
     await kase('guides_resize', async () => { if (S.doc) S.doc.dirty = false; const d = S.createImageDoc({ name: 'x', W: 400, H: 300, bgColor: '#ffffff' }); await wait(100); d.guides = { v: [100], h: [150] }; const p = S.cmd('imageSize'); await until(modal); const i = document.querySelector('#modalRoot .row input'); i.value = 800; i.dispatchEvent(new Event('input', { bubbles: true })); i.dispatchEvent(new Event('change', { bubbles: true })); document.querySelector('#modalRoot .mf .accent').click(); await p;
       must(d.W === 800 && d.H === 600, `size ${d.W}x${d.H}`); must(d.guides.v[0] === 200 && d.guides.h[0] === 300, 'guides ' + JSON.stringify(d.guides)); await S.cmd('undo'); must(d.W === 400 && d.guides.v[0] === 100 && d.guides.h[0] === 150, 'undo ' + JSON.stringify(d.guides)); return 'followed'; });
     await kase('cut_text_refused', async () => { await fresh(); const L = S.addLayer('yazı', (l) => { l.ctx.fillRect(10, 10, 50, 50); l.text = { str: 'A', font: 'Arial', size: 40, color: '#000000', x: 10, y: 50 }; }); await S.cmd('selAll'); const p0 = S.hist.pos; await S.cmd('cut'); await wait(100); must(S.hist.pos === p0 && L.text, 'pixels were cut out of a text layer'); return 'refused'; });
+    await kase('open_at_another_resolution', async () => { const d = await fresh(), L = S.addLayer('yazı', (l) => { l.ctx.fillRect(10, 10, 50, 50); l.style = { shadow: { on: true, color: '#000000', opacity: 0.5, size: 12, dist: 8, angle: 120 }, glow: { on: true, color: '#ffffff' } }; l.text = { text: 'A', x: 100, y: 60, size: 80, font: 'Arial', color: '#ff0000', spacing: 10, rise: 6 }; });
+      const o = JSON.parse(await serialize(d)); const same = (await deserialize(JSON.stringify(o), d.meta, d.gunDir)).doc.faces[d.side].layers.at(-1); must(same.style.shadow.size === 12 && same.text.spacing === 10, 'changed at the same size'); o.W *= 2; o.H *= 2;
+      const n = (await deserialize(JSON.stringify(o), d.meta, d.gunDir)).doc.faces[d.side].layers.at(-1), t = n.text, st = n.style; must(st.shadow.size === 6 && st.shadow.dist === 4 && st.shadow.angle === 120 && st.glow.size === 10, 'style ' + JSON.stringify(st)); must(t.x === 50 && t.y === 30 && t.size === 40 && t.spacing === 5 && t.rise === 3, 'text ' + JSON.stringify(t)); must(L.style.shadow.size === 12 && L.text.size === 80, 'the open project changed'); return 'halved'; });
   } catch (e) { log('ERROR', e && (e.stack || e.message)); res.push(['run', String(e && e.message)]); }
   const bad = res.filter(r => r[1] !== 'ok'); log('RESULT', JSON.stringify({ cases: res.length, failed: bad.length, bad }));
   api.test.done(bad.length ? 1 : 0);
