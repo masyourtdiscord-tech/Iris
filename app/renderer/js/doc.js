@@ -5,7 +5,7 @@ import { PERF } from './perf.js';
 import { canvas, cloneCanvas, loadImage, fileUrl, imageFromBytes, canvasToPngBlob, blobToB64, release, clamp } from './util.js';
 import { adjFilter, adjPixels } from './adjcore.js';
 import { foldSeams } from './fold.js';
-import { engraved, carveOf, drawCarve, readEngrave, mirrorNormals } from './engrave.js';
+import { engraved, carveOf, drawCarve, readEngrave, mirrorNormals, addNormals } from './engrave.js';
 
 export const BLENDS = [
   ['source-over', 'Normal'], ['multiply', 'Çoğalt'], ['screen', 'Ekran'], ['overlay', 'Bindirme'], ['darken', 'Koyulaştır'], ['lighten', 'Açıklaştır'],
@@ -306,6 +306,7 @@ let WEAR = null;
 const wears = (ly) => !!WEAR && ly !== WEAR.base && !ly.noWear && !isAdj(ly) && !engraved(ly);   /* paint wears off, a groove stays */
 function wearIn(g, xf, W, H) { g.save(); g.globalCompositeOperation = 'destination-in'; g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; if (xf) g.drawImage(WEAR.m, xf[1], xf[2], W * xf[0], H * xf[0]); else g.drawImage(WEAR.m, 0, 0, W, H); g.restore(); }
 function composeNodes(ctx, acc, L, nodes, W, H, xf, live, tw, th, depth) {
+  let bare = null;   /* the engraved base of a clipping group while it is drawn without its shade */
   // draws one node (pixel layer with style + mask, or a whole group) onto g at the caller's alpha / blend
   const render = (g, ly, key) => {
     if (isGroup(ly)) { const sub = tmp('grp' + (depth + 1) + key, tw, th); composeNodes(sub.getContext('2d'), sub, L, childrenOf(L, ly.id), W, H, xf, live, tw, th, depth + 1);
@@ -315,8 +316,8 @@ function composeNodes(ctx, acc, L, nodes, W, H, xf, live, tw, th, depth) {
     const src = isLive ? live.canvas || ly.canvas : ly.canvas, mo = isLive ? live.mask || null : null, mask = mo || ly.mask;
     /* engraved (engrave.js): the layer's colour (or nothing: the surface below shows) with the groove's shade on it. While the layer itself is being painted its plain pixels show */
     const cv = !isLive && engraved(ly) ? carveOf(ly) : null;
-    if (cv) { const own = ly.engrave.fill !== 'none', put = (t, at) => { const tg = t.getContext('2d'); if (own) { drawLayerImage(tg, ly, src, at, W, H); if (mask && ly.maskOn) { tg.globalCompositeOperation = 'destination-in'; drawLayerImage(tg, ly, mask, at, W, H); tg.globalCompositeOperation = 'source-over'; } } drawCarve(tg, cv, cv.shade, at); return t; };
-      if (hasStyle(ly)) drawStyled(g, ly, () => put(tmp('cs' + key, src.width, src.height), null), xf, W, H, tw, th, key, cv.shade); else g.drawImage(put(tmp('cv' + key, tw, th), xf), 0, 0); return; }
+    if (cv) { const own = ly.engrave.fill !== 'none', put = (t, at) => { const tg = t.getContext('2d'); if (own) { drawLayerImage(tg, ly, src, at, W, H); if (mask && ly.maskOn) { tg.globalCompositeOperation = 'destination-in'; drawLayerImage(tg, ly, mask, at, W, H); tg.globalCompositeOperation = 'source-over'; } } if (ly !== bare) drawCarve(tg, cv, cv.shade, at); return t; };
+      if (hasStyle(ly)) drawStyled(g, ly, () => put(tmp('cs' + key, src.width, src.height), null), xf, W, H, tw, th, key, ly === bare ? null : cv.shade); else g.drawImage(put(tmp('cv' + key, tw, th), xf), 0, 0); return; }
     if (!(mask && ly.maskOn)) { drawStyled(g, ly, src, xf, W, H, tw, th, key); return; }
     /* screen compose (the view and the eyedropper pass [scale, ox, oy]) of an unstyled layer: the layer and its mask are scaled into a
        target-size scratch, like group masks. Every flatten passes a 4th entry, so exports and 3D maps keep the full-size path and its exact pixels */
@@ -333,11 +334,16 @@ function composeNodes(ctx, acc, L, nodes, W, H, xf, live, tw, th, depth) {
     if (j === i + 1 && worn) { const t = tmp('wr0', tw, th), tg = t.getContext('2d'); render(tg, base, 'a' + depth); wearIn(tg, xf, W, H); ctx.save(); ctx.globalAlpha = base.opacity; ctx.globalCompositeOperation = base.blend; ctx.drawImage(t, 0, 0); ctx.restore(); }
     else if (j === i + 1) { ctx.save(); ctx.globalAlpha = base.opacity; ctx.globalCompositeOperation = base.blend; render(ctx, base, 'a' + depth); ctx.restore(); }
     else { // clipping group: clipped layers only show where the base layer has pixels
-      const grp = tmp('clip' + depth, tw, th), gg = grp.getContext('2d'); render(gg, base, 'b' + depth);
+      /* an engraved base: what is clipped to it lies in the groove, so the groove's shade comes last. One that shows the surface below has no
+         picture of its own: its painted pixels are the shape and the clipped layers fill it */
+      const cv = engraved(base) && !(live && live.layer === base) ? carveOf(base) : null, open = !!cv && base.engrave.fill === 'none';
+      const grp = tmp('clip' + depth, tw, th), gg = grp.getContext('2d'); bare = cv ? base : null; render(gg, base, 'b' + depth); bare = null; let shp = grp;
+      if (open) { shp = tmp('shp' + depth, tw, th); const sg = shp.getContext('2d'); drawLayerImage(sg, base, base.canvas, xf, W, H); if (base.mask && base.maskOn) { sg.globalCompositeOperation = 'destination-in'; drawLayerImage(sg, base, base.mask, xf, W, H); sg.globalCompositeOperation = 'source-over'; } }
       for (let k = i + 1; k < j; k++) { const ly = nodes[k]; if (!ly.visible) continue;
         const one = tmp('one' + depth, tw, th), og = one.getContext('2d'); render(og, ly, 'c' + depth);
-        og.globalCompositeOperation = 'destination-in'; og.drawImage(grp, 0, 0);
-        gg.save(); gg.globalAlpha = ly.opacity; gg.globalCompositeOperation = ly.blend === 'source-over' ? 'source-atop' : ly.blend; gg.drawImage(one, 0, 0); gg.restore(); }
+        og.globalCompositeOperation = 'destination-in'; og.drawImage(shp, 0, 0);
+        gg.save(); gg.globalAlpha = ly.opacity; gg.globalCompositeOperation = ly.blend === 'source-over' && !open ? 'source-atop' : ly.blend; gg.drawImage(one, 0, 0); gg.restore(); }
+      if (cv) drawCarve(gg, cv, cv.shade, xf);
       if (worn) wearIn(gg, xf, W, H); ctx.save(); ctx.globalAlpha = base.opacity; ctx.globalCompositeOperation = base.blend; ctx.drawImage(grp, 0, 0); ctx.restore();
     }
     i = j;
@@ -427,10 +433,15 @@ export function materialMap(doc, s, k, kind, out = null) {
     if (isGroup(ly)) { walk(ly.id, op * ly.opacity, m2); base = null; continue; } if (isAdj(ly)) continue;
     if (ly.clip && base) flat.push({ ly, op: op * ly.opacity, masks: m2, base }); else { flat.push({ ly, op: op * ly.opacity, masks: m2, base: null }); base = { ly, masks: m2 }; } } };
   walk(null, 1, []);
-  if (kind === 'eng') { for (const e of flat) { const cv = engraved(e.ly) && carveOf(e.ly); if (!cv) continue;
+  if (kind === 'eng') { const kx = W / doc.W, done = []; for (const e of flat) { const cv = engraved(e.ly) && carveOf(e.ly); if (!cv) continue;
       /* the layer's own mask is already in its shape; the walls are cut off (not bent) by group masks and a clipping base. Wear does not reach them */
       tg.globalCompositeOperation = 'source-over'; tg.clearRect(0, 0, W, H); drawCarve(tg, cv, cv.normal, [W / doc.W, 0, 0]); tg.globalCompositeOperation = 'destination-in'; for (const mk of e.masks) if (mk !== wm && mk !== e.ly.mask) tg.drawImage(mk, 0, 0, W, H);
-      if (e.base) { tg.drawImage(e.base.ly.canvas, 0, 0, W, H); for (const mk of e.base.masks) if (mk !== wm) tg.drawImage(mk, 0, 0, W, H); } tg.globalCompositeOperation = 'source-over'; mg.save(); mg.globalAlpha = e.op; mg.drawImage(t, 0, 0); mg.restore(); }
+      if (e.base) { tg.drawImage(e.base.ly.canvas, 0, 0, W, H); for (const mk of e.base.masks) if (mk !== wm) tg.drawImage(mk, 0, 0, W, H); } tg.globalCompositeOperation = 'source-over'; 
+      /* where it meets an engraving below, the slopes of the two are added (only that area is read back) */
+      const r = [Math.max(0, Math.floor(cv.x * kx)), Math.max(0, Math.floor(cv.y * kx)), Math.min(W, Math.ceil((cv.x + cv.w) * kx)), Math.min(H, Math.ceil((cv.y + cv.h) * kx))]; let m = null;
+      for (const q of done) { const c = [Math.max(r[0], q[0]), Math.max(r[1], q[1]), Math.min(r[2], q[2]), Math.min(r[3], q[3])]; if (c[0] < c[2] && c[1] < c[3]) m = m ? [Math.min(m[0], c[0]), Math.min(m[1], c[1]), Math.max(m[2], c[2]), Math.max(m[3], c[3])] : c; } done.push(r);
+      const id = m && mg.getImageData(m[0], m[1], m[2] - m[0], m[3] - m[1]); if (id) addNormals(id.data, tg.getImageData(m[0], m[1], m[2] - m[0], m[3] - m[1]).data, e.op);
+      mg.save(); mg.globalAlpha = e.op; mg.drawImage(t, 0, 0); mg.restore(); if (id) mg.putImageData(id, m[0], m[1]); }
     release(t); return map; }
   const content = (e) => { tg.globalCompositeOperation = 'source-over'; tg.clearRect(0, 0, W, H); tg.drawImage(e.ly.canvas, 0, 0, W, H); tg.globalCompositeOperation = 'destination-in';
     for (const mk of e.masks) tg.drawImage(mk, 0, 0, W, H); if (e.base) { tg.drawImage(e.base.ly.canvas, 0, 0, W, H); for (const mk of e.base.masks) tg.drawImage(mk, 0, 0, W, H); } tg.globalCompositeOperation = 'source-over'; };

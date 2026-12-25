@@ -33,6 +33,8 @@ SKIN_UST_SOL = "skin_ust_SOL.png"   # silahın üst / alt yüzleri: iki yarı or
 SKIN_UST_SAG = "skin_ust_SAG.png"   # dosya yoksa üst / alt yüzler yan sayfaları okur)
 MTL_UST_SOL = "mtl_ust_SOL.png"
 MTL_UST_SAG = "mtl_ust_SAG.png"
+KAZIMA_UST_SOL = "kazima_ust_SOL.png"
+KAZIMA_UST_SAG = "kazima_ust_SAG.png"
 PURUZLULUK = 0.35                # 0 = ayna gibi parlak, 1 = tam mat
 METALIKLIK = 0.0                  # 0 = boya / plastik / seramik, 1 = çıplak metal
 VERNIK = 0.15                     # üstteki şeffaf vernik katı (0 = yok, 1 = cam gibi)
@@ -150,12 +152,13 @@ def model():
 
 def materyal_kur(ad, taraf):
     # taraf "SOL": sol sayfanın dokuları; "SAG": sağ sayfanınki (sağ dosya adı boşsa sol doku aynalanır: u -> 1 - u);
-    # "UST_SOL" / "UST_SAG": üst / alt yüzler, renk ve malzeme üst sayfalardan (dosyaları varsa), kabartma ve ışık yan sayfadan
+    # "UST_SOL" / "UST_SAG": üst / alt yüzler, renk, malzeme ve kazıma üst sayfalardan (dosyaları varsa), kabartma ve ışık yan sayfadan
     ust = taraf.startswith("UST_")
     taraf = taraf[-3:]
     var = lambda a: bool(a) and os.path.exists(yol(a))
     skin_sol, skin_sag = (SKIN_UST_SOL if ust and var(SKIN_UST_SOL) else SKIN_SOL), (SKIN_UST_SAG if ust and var(SKIN_UST_SAG) else SKIN_SAG)
     mtl_sol, mtl_sag = (MTL_UST_SOL if ust and var(MTL_UST_SOL) else MTL_SOL), (MTL_UST_SAG if ust and var(MTL_UST_SAG) else MTL_SAG)
+    kaz_sol, kaz_sag = (KAZIMA_UST_SOL if ust and var(KAZIMA_UST_SOL) else KAZIMA_SOL), (KAZIMA_UST_SAG if ust and var(KAZIMA_UST_SAG) else KAZIMA_SAG)
     mat = bpy.data.materials.get(ad) or bpy.data.materials.new(ad)
     if bpy.app.version < (5, 0, 0):
         mat.use_nodes = True   # Blender 5'te her zaman açık (ayarlamak uyarı verir)
@@ -210,8 +213,8 @@ def materyal_kur(ad, taraf):
     if KAZIMA_SOL:
         kazima = node("ShaderNodeNormalMap", -150, -350)
         kazima.inputs["Strength"].default_value = KAZIMA_GUCU
-        renk = doku(KAZIMA_SOL, KAZIMA_SAG, -500, -1200, False)
-        if taraf == "SAG" and not KAZIMA_SAG:
+        renk = doku(kaz_sol, kaz_sag, -500, -1200, False)
+        if taraf == "SAG" and not kaz_sag:
             # tek doku aynalı okununca duvarların yönü de döner: kırmızı kanal ters çevrilir
             ay, bir, te = node("ShaderNodeSeparateColor", -420, -1350), node("ShaderNodeCombineColor", -180, -1350), node("ShaderNodeMath", -300, -1350, operation="SUBTRACT")
             te.inputs[0].default_value = 1.0

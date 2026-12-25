@@ -86,6 +86,8 @@ function readArea(ly) {
     return { x, y, w, h, q, aw, ah, px, hash }; } finally { release(t, m, c); }
 }
 function quarter(src) { let c = src; for (let i = 0; i < 2; i++) { const n = canvas(Math.ceil(c.width / 2), Math.ceil(c.height / 2), 'tmp'), g = n.getContext('2d'); g.imageSmoothingQuality = 'low'; g.drawImage(c, 0, 0, c.width / 2, c.height / 2); if (c !== src) release(c); c = n; } return c; }
+/* nothing painted on it (layer.empty only knows a layer that was never painted, not one undone or erased) */
+export const isBlank = (ly) => ly.empty || !!readArea(ly).none;
 function build(A, e) {
   const { aw: w, ah: h } = A, soft = Math.max(0.5, e.soft * A.q), dep = e.depth * A.q, hk = `${soft}|${e.profile}|${e.src}`; if (A.hk !== hk) { A.H = depthField(A.px, w, h, e, soft); A.hk = hk; } const H = A.H;
   const n = canvas(w, h, 'view'), s = canvas(w, h, 'view'), ng = n.getContext('2d'), sg = s.getContext('2d'), nd = ng.createImageData(w, h), sd = sg.createImageData(w, h), N = nd.data, Sd = sd.data, dark = e.shade / 100 * 0.9 * 255;
@@ -98,8 +100,10 @@ function build(A, e) {
   ng.putImageData(nd, 0, 0); sg.putImageData(sd, 0, 0); return { x: A.x, y: A.y, w: A.w, h: A.h, q: A.q, w0: w, h0: h, shade: s, normal: n };
 }
 const stateOf = (ly) => `${ly.rev}|${ly.maskOn ? 1 : 0}|${ly.cw}`;
-/* called after layer.touch() when only the settings changed: the pixels need not be read back again */
-export function samePixels(ly) { const r = RECS.get(ly); if (r && r.cnv === ly.canvas) r.state = stateOf(ly); }
+/* layer.touch() for a change of the settings alone: the pixels need not be read back again (unless they had already changed before) */
+export function touchSettings(ly) { const r = RECS.get(ly), ok = r && r.cnv === ly.canvas && r.state === stateOf(ly); ly.touch(); if (ok) r.state = stateOf(ly); }
+/* the material of a merged layer: the first of the layers whose own material showed (an engraving without a colour of its own shows the surface below) */
+export const shownMaterial = (list, paint) => ({ ...((list.find(l => !(l.engrave && l.engrave.fill === 'none')) || {}).material || paint) });
 /* { shade, normal, x, y, w, h } of an engraved layer (its place in document px), or null when nothing is painted. The pixels are looked at again only
    after the layer changed, and the images are made again only when the pixels or the settings really did (moving the opacity slider keeps them) */
 export function carveOf(ly) {
@@ -110,6 +114,13 @@ export function carveOf(ly) {
   if (old) freeRec(old); const rec = A.none ? { none: true } : build(A, e); Object.assign(rec, { state, key, fine, hash: A.hash, cnv: ly.canvas, cw: ly.cw }); remember(ly, rec);
   carveStats.builds++; carveStats.ms = performance.now() - t0; return A.none ? null : rec;
 }
+/* two engravings over each other: the slopes of b (alpha: how much of it, times op) are added to those of a, in place. RGBA bytes of the same area.
+   Laying b over a would level a's walls under b's flat floor */
+export function addNormals(a, b, op = 1) {
+  for (let i = 0; i < a.length; i += 4) { const k = b[i + 3] / 255 * op; if (!k) continue; const bx = (b[i] - 128) * k, by = (b[i + 1] - 128) * k, bz = (b[i + 2] - 128) * k + 127 * (1 - k), ax = a[i] - 128, ay = a[i + 1] - 128;
+    if (!ax && !ay) { a[i] = Math.round(128 + bx); a[i + 1] = Math.round(128 + by); a[i + 2] = Math.round(128 + bz); continue; }
+    const az = Math.max(15, a[i + 2] - 128), cz = Math.max(15, bz), x = ax / az + bx / cz, y = ay / az + by / cz, n = 127 / Math.sqrt(x * x + y * y + 1);
+    a[i] = Math.round(128 + x * n); a[i + 1] = Math.round(128 + y * n); a[i + 2] = Math.round(128 + n); } }
 /* one of a layer's images at its place on the page; xf = [scale, ox, oy] or null */
 export function drawCarve(g, rec, img, xf = null) { const k = xf ? xf[0] : 1; g.drawImage(img, (xf ? xf[1] : 0) + rec.x * k, (xf ? xf[2] : 0) + rec.y * k, rec.w * k, rec.h * k); }
 /* a normal map brought down to w x h: halved step by step first (each step the mean of 2 x 2), or walls thinner than the step would fall between the samples. A new canvas */
