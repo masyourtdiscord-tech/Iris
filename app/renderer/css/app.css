@@ -57,6 +57,40 @@ input[type=range] { accent-color: var(--acc); }
 .gun-card img { max-width: 100%; max-height: 104px; }
 .gun-card b { display: block; margin-top: 8px; } .gun-card small { color: var(--dim); }
 
+/* ---------- project tabs (doctabs.js) ----------
+   One row at the top of the window, only while two or more tabs are open; the home screen and the editor move down by its height. The open tab
+   stands on the grey of the option bar under it, so the two read as one sheet. Blue stays with the face tabs. */
+body.has-tabs { --tabsH: 28px; }
+#projTabs { position: fixed; inset: 0 0 auto; height: var(--tabsH, 28px); display: flex; min-width: 0; background: var(--bg0); }
+body.has-tabs #home, body.has-tabs #editor { top: var(--tabsH); }
+/* a plain picture has no faces: its row only repeated the name that is on the tab now (the size is in the status bar) */
+body.has-tabs #editor.custom #center { grid-template-rows: 1fr 22px; } body.has-tabs #editor.custom #docTabs { display: none; }
+.pt-strip { --cl: 0px; --cr: 0px; display: flex; flex: 0 1 auto; min-width: 0; overflow-x: auto; scrollbar-width: none; scroll-padding: 0 26px; mask-image: linear-gradient(90deg, transparent, #000 var(--cl), #000 calc(100% - var(--cr)), transparent); }
+.pt-strip::-webkit-scrollbar { height: 0; }
+.pt-strip.cut-l { --cl: 22px; } .pt-strip.cut-r { --cr: 22px; }
+.pt { container-type: inline-size; position: relative; flex: 0 1 196px; width: 196px; min-width: 62px; display: flex; align-items: center; gap: 7px; padding: 0 4px 0 9px; color: var(--dim); cursor: pointer; }
+.pt.on { min-width: 164px; background: var(--bg1); color: var(--txt); cursor: default; }
+.pt:not(.on):hover, .pt:not(.on):focus-visible { color: var(--txt); background: color-mix(in srgb, var(--bg1) 45%, var(--bg0)); }
+.pt:focus-visible { outline-offset: -2px; }
+/* hairline between two resting tabs; the open one has its own edge */
+.pt::before { content: ''; position: absolute; left: 0; top: 8px; bottom: 8px; width: 1px; background: var(--bg4); }
+.pt:first-child::before, .pt.on::before, .pt.on + .pt::before { display: none; }
+.pt-pic { flex: none; width: 48px; height: 16px; opacity: .72; } .pt-pic canvas { display: block; width: 48px; height: 16px; }
+.pt.on .pt-pic, .pt:hover .pt-pic, .pt:focus-visible .pt-pic { opacity: 1; }
+.pt-n { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pt-dot { display: none; flex: none; width: 6px; height: 6px; margin-right: -2px; border-radius: 50%; background: var(--txt); } .pt.dirty .pt-dot { display: block; }
+.pt-x { flex: none; width: 18px; height: 18px; display: grid; place-items: center; border-radius: 3px; font-size: 10px; color: var(--dim); cursor: pointer; visibility: hidden; }
+.pt.on .pt-x, .pt:hover .pt-x, .pt:focus-visible .pt-x { visibility: visible; } .pt-x:hover { background: var(--bg4); color: var(--txt); }
+/* no room for a name: only the skin's picture, the unsaved dot on its corner, and no close mark to hit by accident (112 = NAMED in doctabs.js) */
+@container (max-width: 111px) { .pt-n, .pt-x { display: none; } .pt-dot { position: absolute; right: 6px; top: 4px; } }
+.pt.nopic .pt-n { display: block; }
+/* the weapon picker as a tab: only its name, never narrowed */
+.pt.home { container-type: normal; flex: none; width: auto; min-width: 0; padding-left: 12px; }
+.pt.drag { opacity: .7; cursor: grabbing; }
+.pt-add { flex: none; width: 30px; border: 0; padding: 0; background: none; color: var(--dim); cursor: pointer; font-size: 13px; } .pt-add:hover { color: var(--txt); } .pt-add:focus-visible { outline-offset: -2px; }
+.pt-more { flex: none; margin-left: auto; border: 0; padding: 0 10px; background: none; color: var(--dim); cursor: pointer; } .pt-more:hover { color: var(--txt); }
+.pt-item small { margin-left: 10px; opacity: .7; } .pt-item.on { font-weight: 600; }
+
 /* ---------- editor grid ---------- */
 #editor { position: fixed; inset: 0; display: grid; grid-template-columns: 42px 1fr var(--panelW, 300px); grid-template-rows: 36px 1fr; }
 /* splitters the user drags (side panel width, brushes / patterns height); double-click resets */
