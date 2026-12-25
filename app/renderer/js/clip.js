@@ -101,14 +101,14 @@ export function setupClipboard(S, io) {
   function duplicate() { const list = tops(), out = []; if (!list.length) return; structural(list.length > 1 ? 'Katmanları çoğalt' : 'Katmanı çoğalt', (f) => { for (const t of list) { const [a, b] = blockOf(f, t), map = new Map(), copies = f.layers.slice(a, b + 1).map(o => { const n = copyOf(o, o === t ? o.name + ' kopya' : o.name); map.set(o.id, n.id); return n; }); for (const n of copies) if (map.has(n.parent)) n.parent = map.get(n.parent); f.layers.splice(b + 1, 0, ...copies); out.push(copies[copies.length - 1]); } f.active = f.layers.indexOf(out[out.length - 1]); });
     S.multi = out.length > 1 ? new Set(out.map(l => l.id)) : null; if (S.multi) buildLayers(S); }
   /* the step after `first` and `first` itself become one step */
-  function joinWith(first) { const H = S.hist, i = H.pos - 1, b = H.items[i], a = H.items[i - 1]; if (!first || a !== first || H.items.length !== H.pos) return; H.items.splice(i - 1, 2, { label: a.label, bytes: (a.bytes || 0) + (b.bytes || 0), undo() { b.undo(); a.undo(); }, redo() { a.redo(); b.redo(); }, drop() { if (b.drop) b.drop(); if (a.drop) a.drop(); } }); H.pos--; if (H.onChange) H.onChange(); }
+  function joinWith(first) { const H = S.hist, i = H.pos - 1, b = H.items[i], a = H.items[i - 1]; if (!first || a !== first || H.items.length !== H.pos) return; H.items.splice(i - 1, 2, { label: a.label, bytes: (a.bytes || 0) + (b.bytes || 0), undo() { b.undo(); a.undo(); }, redo() { a.redo(); b.redo(); }, drop() { if (b.drop) b.drop(); if (a.drop) a.drop(); }, cvs: () => [a, b].flatMap(x => (x.cvs ? x.cvs() : [])) }); H.pos--; if (H.onChange) H.onChange(); }
   const lastStep = () => S.hist.items[S.hist.pos - 1];
 
   /* ---------- arrow keys ---------- */
   /* the selection's outline alone; a row of key presses is one step */
   function nudgeSel(dx, dy) { const d = S.doc, f = d.face, sel = f.sel; if (!sel) return; const m = canvas(d.W, d.H, 'sel'); m.getContext('2d').drawImage(sel, dx, dy); const it = lastStep(), now = performance.now();
     if (it && it.nudge && it.face === f && it.after === sel && S.hist.items.length === S.hist.pos && now - it.at < 1200) { it.after = m; it.at = now; f.sel = m; f.selRev++; release(sel); /* only this step held it */ S.view.redraw(); return; }
-    f.sel = m; f.selRev++; S.hist.push({ label: 'Seçimi kaydır', bytes: d.W * d.H * 4, selOnly: true, nudge: true, face: f, before: sel, after: m, at: now, undo() { f.sel = this.before; f.selRev++; }, redo() { f.sel = this.after; f.selRev++; } }); S.view.redraw(); }
+    f.sel = m; f.selRev++; S.hist.push({ label: 'Seçimi kaydır', bytes: d.W * d.H * 4, selOnly: true, nudge: true, face: f, before: sel, after: m, at: now, undo() { f.sel = this.before; f.selRev++; }, redo() { f.sel = this.after; f.selRev++; }, cvs() { return [this.before, this.after]; } }); S.view.redraw(); }
   /* e: an arrow key. true: used */
   function arrow(e) { const n = e.shiftKey ? 10 : 1, [dx, dy] = { ArrowLeft: [-n, 0], ArrowRight: [n, 0], ArrowUp: [0, -n], ArrowDown: [0, n] }[e.key], F = S.float, id = S.tool.id, ctrl = e.ctrlKey || e.metaKey; if (e.altKey) return false;
     if (F) { if (F.mode === 'distort') F.q = F.q.map(([x, y]) => [x + dx, y + dy]); else if (F.mode === 'warp') F.P = F.P.map(([x, y]) => [x + dx, y + dy]); else { F.cx += dx; F.cy += dy; } S.updateFloat(); return true; }

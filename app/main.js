@@ -63,6 +63,7 @@ function buildMenu() {
   const tpl = [
     { label: 'Dosya', submenu: [
       m('Yeni Skin (silah seç)…', 'new', 'CmdOrCtrl+N'), m('Yeni boş resim…', 'newImage', 'CmdOrCtrl+Alt+N'), m('Aç… (proje ya da resim)', 'open', 'CmdOrCtrl+O'), sep,
+      m('Sonraki sekme', 'tabNext', 'CmdOrCtrl+Tab'), m('Önceki sekme', 'tabPrev', 'CmdOrCtrl+Shift+Tab'), m('Sekmeyi kapat', 'closeTab', 'CmdOrCtrl+W'), sep,
       m('Kaydet', 'save', 'CmdOrCtrl+S'), m('Farklı kaydet…', 'saveAs', 'CmdOrCtrl+Shift+S'), sep,
       m('Fotoğraf yerleştir…', 'place', 'CmdOrCtrl+Shift+P'), sep,
       m('Dışa aktar (skin dokuları / resim)…', 'export', 'CmdOrCtrl+E'), m('Aynı klasöre yeniden dışa aktar', 'exportAgain', 'CmdOrCtrl+Alt+Shift+E'), m('Tüm aşınma seviyelerini dışa aktar…', 'exportWear', null), m('Roblox için dışa aktar (mesh + SurfaceAppearance)…', 'exportRoblox', 'CmdOrCtrl+Shift+R'), m('Substance Painter için dışa aktar (.spp)…', 'exportSubstance', null), m('Resim olarak kaydet (PNG / JPG / WebP)…', 'exportSide', 'CmdOrCtrl+Alt+E'), sep,

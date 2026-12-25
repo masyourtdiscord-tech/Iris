@@ -105,7 +105,7 @@ export function makeTools(S) {
         if (line) { const L0 = line; line = null; S.view.redrawOver(); if (Math.hypot(L0.b[0] - L0.a[0], L0.b[1] - L0.a[1]) < 1) return; const fe = { ctrlKey: false, shiftKey: false, altKey: false, pointerType: L0.pt, pressure: L0.p }; this.begin(fe, L0.a); if (!st) return; target = null; addBoth(L0.b[0], L0.b[1], L0.p); target = [L0.b[0], L0.b[1], L0.p]; }
         if (!st) return; if (o.smoothing > 0 && target) addBoth(target[0], target[1], target[2]);
         let item = st.end(name); lastEnd = target ? [target[0], target[1], new WeakRef(doc()), doc().side] : null;
-        if (st2) { const it2 = st2.end(name), D = doc(), other = D.side === 'L' ? 'R' : 'L'; if (it2) { D.edits[other]++; S.faceRev[other]++; const a = item; item = a ? { label: `${name} (simetri)`, bytes: a.bytes + it2.bytes, undo() { a.undo(); it2.undo(); }, redo() { a.redo(); it2.redo(); }, drop() { if (a.drop) a.drop(); if (it2.drop) it2.drop(); } } : it2; } st2 = null; }
+        if (st2) { const it2 = st2.end(name), D = doc(), other = D.side === 'L' ? 'R' : 'L'; if (it2) { D.edits[other]++; S.faceRev[other]++; const a = item; item = a ? { label: `${name} (simetri)`, bytes: a.bytes + it2.bytes, undo() { a.undo(); it2.undo(); }, redo() { a.redo(); it2.redo(); }, drop() { if (a.drop) a.drop(); if (it2.drop) it2.drop(); }, cvs: () => [a, it2].flatMap(x => (x.cvs ? x.cvs() : [])) } : it2; } st2 = null; }
         st = null; S.live = null; if (item) { item.usesColor = true; S.commit(item); } S.view.redraw();
       },
     };

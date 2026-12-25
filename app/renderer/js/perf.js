@@ -2,11 +2,12 @@
 // work at half resolution (exports are scaled back up), undo history and view caches get a smaller budget, and the
 // 3D preview uses smaller textures. Custom image documents keep the size the user asked for.
 // aa3d: antialiasing (MSAA) in the 3D preview; it costs a lot on integrated and software (SwiftShader) renderers.
+// bgBytes: how much the open projects in background tabs may keep unpacked for quick switching (tabs.js).
 // tmpBytes: byte budget of the compose scratch canvases (doc.js tmp()); idleMs: idle time after which scratch canvases are given back.
-export const PERF = { mode: 'normal', res: 1, histSteps: 60, histBytes: 900 * 1024 * 1024, max3d: 2048, lightCache: false, dpr3d: 2, aa3d: true, tmpBytes: 192 * 1048576, idleMs: 30000 };
+export const PERF = { mode: 'normal', res: 1, histSteps: 60, histBytes: 900 * 1024 * 1024, max3d: 2048, lightCache: false, dpr3d: 2, aa3d: true, tmpBytes: 192 * 1048576, idleMs: 30000, bgBytes: 256 * 1048576 };
 const MODES = {
-  normal: { res: 1, histSteps: 60, histBytes: 900 * 1024 * 1024, max3d: 2048, lightCache: false, dpr3d: 2, aa3d: true, tmpBytes: 192 * 1048576, idleMs: 30000 },
-  hafif: { res: 0.5, histSteps: 25, histBytes: 200 * 1024 * 1024, max3d: 1024, lightCache: true, dpr3d: 1, aa3d: false, tmpBytes: 48 * 1048576, idleMs: 5000 },
+  normal: { res: 1, histSteps: 60, histBytes: 900 * 1024 * 1024, max3d: 2048, lightCache: false, dpr3d: 2, aa3d: true, tmpBytes: 192 * 1048576, idleMs: 30000, bgBytes: 256 * 1048576 },
+  hafif: { res: 0.5, histSteps: 25, histBytes: 200 * 1024 * 1024, max3d: 1024, lightCache: true, dpr3d: 1, aa3d: false, tmpBytes: 48 * 1048576, idleMs: 5000, bgBytes: 0 },
 };
 export function applyMode(mode) { const ok = Object.prototype.hasOwnProperty.call(MODES, mode); Object.assign(PERF, ok ? MODES[mode] : MODES.normal, { mode: ok ? mode : 'normal' }); return PERF; }
 // undo memory budget that follows the machine's RAM: 3% of it in Hafif, 6% in Normal, at least 96 MB, never above the

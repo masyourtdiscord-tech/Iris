@@ -32,6 +32,7 @@ function clipRect(W, H, rect) {
   const x = Math.max(0, Math.floor(rect.x)), y = Math.max(0, Math.floor(rect.y)); const w = Math.min(W, Math.ceil(rect.x + rect.w)) - x, h = Math.min(H, Math.ceil(rect.y + rect.h)) - y;
   return w > 0 && h > 0 ? { x, y, w, h } : null;
 }
+// cvs(): the canvases or layers a step holds (tabs.js packs them while the project is in the background); a step that wraps another one lists that one's too
 // begin a pixel edit on a layer: remember the rectangle (or whole layer) before the change
 // an empty layer (no canvas yet, doc.js Layer) keeps before = null: the state before is "nothing", and putting it back is a clearRect
 const isEmptyLayer = (l) => l.empty === true;
@@ -51,7 +52,7 @@ export function endPixels(tok, label, after) {
   let held = tok.ended ? (tok.before ? snap(tok.before, { x: 0, y: 0, w: r.w, h: r.h }) : null) : tok.before, done = true, alive = true; tok.ended = true;
   const put = (c) => { const g = layer.ctx; g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'; g.clearRect(r.x, r.y, r.w, r.h); if (c) g.drawImage(c, r.x, r.y); g.restore(); layer.touch(); after && after(); };
   const swap = () => { const cur = snap(layer.canvas, r); put(held); release(held); held = cur; done = !done; };
-  return { label, bytes: r.w * r.h * 4, undo() { if (done && alive) swap(); }, redo() { if (!done && alive) swap(); }, drop() { release(held); held = null; alive = false; } };
+  return { label, bytes: r.w * r.h * 4, undo() { if (done && alive) swap(); }, redo() { if (!done && alive) swap(); }, drop() { release(held); held = null; alive = false; }, cvs: () => [held] };
 }
 // bytes of a layer's own bitmaps: its canvas plus its mask
 export function layerBytes(l) { return l ? (l.empty ? 0 : l.canvas ? l.canvas.width * l.canvas.height * 4 : 0) + (l.mask ? l.mask.width * l.mask.height * 4 : 0) : 0; }

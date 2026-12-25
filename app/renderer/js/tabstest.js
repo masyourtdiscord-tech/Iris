@@ -38,7 +38,7 @@ export async function run(S) {
     for (let i = 0; i < 5 && modal(); i++) { press('cancel'); await wait(100); } };
 
   /* ---------- projects ---------- */
-  const open = async (gun = 'ak47') => { const n = T.list().length; await S.newDoc(gun); must(await until(() => T.list().length === n + 1), `${T.list().length} tabs after opening one more than ${n}`); await wait(80); return S.doc; };
+  const open = async (gun = 'ak47') => { const n = T.list().length; await S.newDoc(gun, { tab: true }); must(await until(() => T.list().length === n + 1), `${T.list().length} tabs after opening one more than ${n}`); await wait(80); return S.doc; };
   const paint = (name, col) => S.addLayer(name, (l) => { l.ctx.fillStyle = css(col); l.ctx.fillRect(0, 0, S.doc.W, S.doc.H); });
   const names = (d, side = d.side) => d.faces[side].layers.map(l => l.name).join();
   const mid = (d, side = d.side) => { const c = flattenFace(d, side), p = [...readPixels(c, Math.round(d.W * 0.5), Math.round(d.H * 0.5), 1, 1)]; release(c); return p; };
@@ -62,7 +62,7 @@ export async function run(S) {
       await go(a); await S.cmd('save'); must(await until(() => !a.dirty), 'the first project was not saved'); must(b.dirty, 'saving one tab marked the other as saved'); must(!(await api.fs.exists(b.path)) || layersIn(await fileOf(b.path)).includes('mavi'), 'the other file was written');
       await go(b); await S.cmd('save'); must(await until(() => !b.dirty), 'the second project was not saved'); const fa = layersIn(await fileOf(a.path)), fb = layersIn(await fileOf(b.path)); must(fa.includes('kırmızı') && !fa.includes('mavi'), 'first file: ' + fa); must(fb.includes('mavi') && !fb.includes('kırmızı'), 'second file: ' + fb); return fa + ' / ' + fb; });
     await kase('switch_while_saving', async () => { const [a, b] = await pair(); a.path = OUT + 'yarış.kskin'; a.dirty = b.dirty = true; await go(a); const p = S.cmd('save'); elOf(b).click(); await p; must(await until(() => !a.dirty), 'the save was lost'); must(b.dirty && b.path == null, 'the other project took the save: ' + b.path); const f = layersIn(await fileOf(OUT + 'yarış.kskin')); must(f.includes('kırmızı') && !f.includes('mavi'), 'the file holds ' + f); return f; });
-    await kase('same_file_opens_once', async () => { const a = await open(); paint('kırmızı', RED); a.path = OUT + 'tek.kskin'; await S.cmd('save'); await until(() => !a.dirty); const b = await open(); await S.openProject(OUT + 'tek.kskin'); await wait(200); must(T.list().length === 2, `${T.list().length} tabs`); must(S.doc === a, 'the open tab of that file was not shown'); must(isOpen(b), 'the other project was closed'); });
+    await kase('same_file_opens_once', async () => { const a = await open(); paint('kırmızı', RED); a.path = OUT + 'tek.kskin'; await S.cmd('save'); await until(() => !a.dirty); const b = await open(); await S.openProject(OUT + 'tek.kskin', { tab: true }); await wait(200); must(T.list().length === 2, `${T.list().length} tabs`); must(S.doc === a, 'the open tab of that file was not shown'); must(isOpen(b), 'the other project was closed'); });
 
     /* ---------- autosave and recovery ---------- */
     await kase('autosave_per_tab', async () => { const [a, b] = await pair(); a.dirty = b.dirty = true; await go(a); must(await S.autosaveNow(), 'no backup of the first tab'); await go(b); must(await S.autosaveNow(), 'no backup of the second tab'); const l = await T.autosaves(); must(l.length === 2 && l[0].file !== l[1].file, `${l.length} backups for 2 projects`);

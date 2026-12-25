@@ -74,7 +74,7 @@ export function setupTabs(S, io) {
   async function unpack(t) {
     t.gen++; t.packed = false; const list = [...t.pack]; let i = 0, bad = null;
     const work = async () => { while (i < list.length && !bad) { const [c, e] = list[i++]; let b = null;
-      try { b = await createImageBitmap(e.blob); if (b.width !== e.w || b.height !== e.h) throw new Error('boyut'); c.width = e.w; c.height = e.h; if (c.width !== e.w || c.height !== e.h) throw new Error('bellek');
+      try { b = await createImageBitmap(e.blob); if (b.width !== e.w || b.height !== e.h) throw new Error('resim okunamadı'); c.width = e.w; c.height = e.h; if (c.width !== e.w || c.height !== e.h) throw new Error('bellek yetmedi');
         const g = c.getContext('2d'); g.save(); g.imageSmoothingEnabled = false; g.drawImage(b, 0, 0); g.restore(); t.pack.delete(c); }
       catch (err) { release(c); bad = err; } finally { if (b) b.close(); } } };
     await Promise.all([work(), work(), work(), work()]); if (bad) throw bad; if (t.doc) unpackParts(t.doc); }
@@ -92,8 +92,8 @@ export function setupTabs(S, io) {
   /* the one place where the project on screen is put away */
   function leave() {
     const t = cur, d = S.doc; io.settle(); const v = S.view;
-    t.doc = d; t.at = ++tick; t.st = d ? { faceRev: S.faceRev, maskEdit: S.maskEdit, multi: S.multi, fg: S.fg, bg: S.bg, cloneSrc: S.cloneSrc, cloneOff: S.cloneOff, p3: io.p3(), fit: !!t.fit, view: { scale: v.scale, ox: v.ox, oy: v.oy, rot: v.rot, cw: v.cw, ch: v.ch } } : null;
-    t.fit = false; if (d) thumbOf(t, d); io.stow(); v.dropCache(); v.dropSt(); releaseScratch(); }
+    t.doc = d; t.at = ++tick; t.st = d ? { faceRev: S.faceRev, maskEdit: S.maskEdit, multi: S.multi, fg: S.fg, bg: S.bg, cloneSrc: S.cloneSrc, cloneOff: S.cloneOff, p3: io.p3(), fit: false, view: { scale: v.scale, ox: v.ox, oy: v.oy, rot: v.rot, cw: v.cw, ch: v.ch } } : null;
+    if (d) thumbOf(t, d); io.stow(); v.dropCache(); v.dropSt(); releaseScratch(); }
   /* t.doc is emptied: from here on S.doc is the only one that counts (a document that is replaced or closed must not be held here) */
   function enter(t) {
     cur = t; t.gen++; S.hist = t.hist; const d = t.doc, st = t.st; t.doc = t.st = null; S.doc = d; S.maskEdit = !!(st && st.maskEdit); S.multi = st ? st.multi : null; S.faceRev = st ? st.faceRev : { L: 0, R: 0 };
@@ -102,7 +102,7 @@ export function setupTabs(S, io) {
   /* false when its pixels could not be brought back: the open project stays on screen */
   async function ready(t) { t.gen++; if (!t.pack.size && !t.packed) return true;
     const busy = h('div', { class: 'back' }); $('#modalRoot').append(busy);
-    try { await unpack(t); return true; } catch (e) { console.error(e); toast(`Sekme açılamadı: ${e && e.message}`, 6000); return false; } finally { busy.remove(); } }
+    try { await unpack(t); return true; } catch (e) { console.error(e); toast(`Sekme açılamadı: ${tr((e && e.message) || '')}`, 6000); return false; } finally { busy.remove(); } }
   async function go(t) { if (t === cur) return true; if (!tabs.includes(t) || !(await ready(t)) || !tabs.includes(t)) return false; leave(); enter(t); tidy(); return true; }
   /* one switch, open or close at a time; a command still at work (a save, a bake) is waited for, a dialog or a drag refuses. Of several requests the last one counts */
   async function turn(fn) { const mine = ++request; let told = false; const t0 = performance.now();
@@ -120,16 +120,19 @@ export function setupTabs(S, io) {
 
   // ---------- closing ----------
   const drop = (t) => { t.gen++; t.pack.clear(); t.hist.clear(); t.doc = t.st = t.thumb = null; };
-  async function remove(t) { const i = tabs.indexOf(t);
-    if (t !== cur) { tabs.splice(i, 1); drop(t); }
-    else if (tabs.length === 1) { await io.home(); }
-    else { const next = tabs[i + 1] || tabs[i - 1]; if (!(await ready(next))) return false; io.settle(); io.stow(); S.doc = null; tabs.splice(i, 1); enter(next); drop(t); }
-    await io.clearBackup(t); render(); tidy(); return true; }
-  const close = (t = cur) => (!t || (tabs.length === 1 && !S.doc) ? Promise.resolve(false) : turn(async () => { if (dirtyOf(t) && (!(await go(t)) || !(await io.askUnsaved('Sekmeyi kapat')))) return false; return remove(t); }));
+  /* back: the project that was on screen before this one was brought up for its question. The backup goes before the tab: until the tab is gone nobody else can
+     get its slot (t.closing: nothing is written into it any more) */
+  async function remove(t, back) { const i = tabs.indexOf(t), next = t === cur && tabs.length > 1 ? (back && back !== t && tabs.includes(back) ? back : tabs[i + 1] || tabs[i - 1]) : null; if (next && !(await ready(next))) return false;
+    t.closing = true; try { await io.clearBackup(t);
+      if (t !== cur) { tabs.splice(i, 1); drop(t); }
+      else if (!next) await io.home();
+      else { io.settle(); io.stow(); S.doc = null; tabs.splice(i, 1); enter(next); drop(t); } } finally { t.closing = false; }
+    render(); tidy(); return true; }
+  const close = (t = cur) => (!t || (tabs.length === 1 && !S.doc) ? Promise.resolve(false) : turn(async () => { const back = cur; if (dirtyOf(t) && (!(await go(t)) || !(await io.askUnsaved('Sekmeyi kapat')))) return false; return remove(t, back); }));
   /* before the window closes: every unsaved project is shown and asked about, the open one first; false = stay */
   async function askAll() { if (moving) { toast('Önce açık pencereyi kapat.', 4000); return false; } const list = tabs.filter(dirtyOf).sort((a, b) => (b === cur) - (a === cur)); if (!list.length) return true;
     if (list.some(t => t !== cur) && io.blocked()) { toast('Önce açık pencereyi kapat.', 4000); return false; }
     request++; moving = true; try { for (const t of list) { if (!(await go(t)) || !(await io.askClose(tabs.length > 1 ? nameOf(S.doc) : '', list.length))) return false; } return true; } finally { moving = false; } }
 
-  return { list: () => [...tabs], cur: () => cur, docOf, tabOf, byPath, colors, keyOf, changed, render, pick, step, open, room, home, place, close, askAll, tidy, settle, needsBackup, bytesOf, pack, busy: () => moving };
+  return { list: () => [...tabs], cur: () => cur, docOf, tabOf, byPath, colors, keyOf, changed, render, pick, step, open, room, home, place, close, askAll, dirtyOf, tidy, settle, needsBackup, bytesOf, pack, busy: () => moving };
 }

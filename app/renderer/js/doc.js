@@ -91,6 +91,11 @@ function partIndex(words, W, H) {
   return { part, pal: Uint32Array.from(pal), pbb, bbox: gy0 < 0 ? null : { x: gx0, y: gy0, w: gx1 - gx0 + 1, h: gy1 - gy0 + 1 } };
 }
 
+const idWords = (id, W, H) => { const c = canvas(W, H, 'tmp'), g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(id, 0, 0, W, H); const words = new Uint32Array(g.getImageData(0, 0, W, H).data.buffer); release(c); return words; };
+// a project in a background tab (tabs.js) gives its part numbers back; they are read from the part map again when it is opened
+export function packParts(d) { for (const s of ['L', 'R']) { const t = d.tpl[s]; if (t && !t.blank) t.part = null; } }
+export function unpackParts(d) { for (const s of ['L', 'R']) { const t = d.tpl[s]; if (t && !t.blank && !t.part) t.part = partIndex(idWords(t.id, t.id.width, t.id.height), t.id.width, t.id.height).part; } }
+
 export class Doc {
   // weapon documents follow the performance mode's resolution (hafif: half size); plain images keep their size
   constructor(meta, gunDir, res = meta.custom ? 1 : PERF.res) {
@@ -112,8 +117,7 @@ export class Doc {
       t.id = await tplCanvas(base + `id_${s}.png`, W, H, false); t.lines = await tplCanvas(base + `lines_${s}.png`, W, H, true);
       // the part map's colour words, read back once from a temporary copy (a read-back would move the template canvas itself to the
       // slow CPU path), become the part index; the words themselves are not kept
-      const c = canvas(W, H, 'tmp'), g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(t.id, 0, 0, W, H);
-      const words = new Uint32Array(g.getImageData(0, 0, W, H).data.buffer); release(c); Object.assign(t, partIndex(words, W, H));
+      Object.assign(t, partIndex(idWords(t.id, W, H), W, H));
       // gun silhouette as an alpha mask: the part map canvas itself (its alpha is the silhouette, and every user only draws it or reads its alpha)
       t.mask = t.id;
       this.tpl[s] = t;
@@ -466,7 +470,9 @@ export const ioStats = { pngEncodes: 0, pngDecodes: 0 };
 /* default layer names older versions wrote in title case (0.4 and before): a project from then shows them with today's name, so they translate.
    A name the user typed (ownName) is never changed */
 const LEGACY_NAMES = { 'Arka Plan': 'Arka plan', 'Ton / Doygunluk': 'Ton / doygunluk', 'Parlaklık / Kontrast': 'Parlaklık / kontrast', 'Renk Dengesi': 'Renk dengesi', 'Renk Tonu': 'Renk tonu', 'Siyah Beyaz': 'Siyah beyaz' };
-export async function serialize(doc, extra = {}) {
+// doc._io: saves that are reading the layers right now (a background tab is not packed meanwhile)
+export async function serialize(doc, extra = {}) { doc._io = (doc._io || 0) + 1; try { return await serializeDoc(doc, extra); } finally { doc._io--; } }
+async function serializeDoc(doc, extra) {
   const faces = {};
   for (const s of ['L', 'R']) { const f = doc.faces[s]; const layers = [];
     // a copy of the stack: every layer now awaits (base64), and an edit that splices f.layers meanwhile must not skip or repeat a layer

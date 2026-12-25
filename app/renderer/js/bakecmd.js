@@ -43,7 +43,7 @@ export function setupBake(S, { snapFace, restoreFace, onlyBytes, update3d }) {
       /* a new bake replaces the old one; both layers go on top of the stack */
       const keep = f.layers.filter(l => !l.bake); f.layers = [...keep, A, E]; f.active = Math.min(f.active, f.layers.length - 1); after[s] = snapFace(f); }
     const bytes = sides.reduce((n, s) => n + onlyBytes(before[s].layers, after[s].layers), 0);
-    S.commit({ label: 'Bake', bytes, docWide: true, undo() { for (const s of sides) restoreFace(d.faces[s], before[s]); }, redo() { for (const s of sides) restoreFace(d.faces[s], after[s]); } });
+    S.commit({ label: 'Bake', bytes, docWide: true, undo() { for (const s of sides) restoreFace(d.faces[s], before[s]); }, redo() { for (const s of sides) restoreFace(d.faces[s], after[s]); }, cvs: () => sides.flatMap(s => [...before[s].layers, ...after[s].layers]) });
     for (const s of sides) S.faceRev[s]++; buildLayers(S); S.view.redraw(); update3d(true);
     toast(sides.length === 2 ? 'Bake iki yüze de eklendi (en üstte iki "Bake" katmanı).' : 'Bake eklendi; aynalı yüz canlı aynayla güncellenir.', 4500);
   };
