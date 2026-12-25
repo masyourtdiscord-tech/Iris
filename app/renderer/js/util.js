@@ -30,7 +30,7 @@ export function release(...cs) { for (const c of cs) if (c && ((typeof HTMLCanva
 export function readPixels(src, x = 0, y = 0, w = src.width, h = src.height) { w = Math.floor(w) || 0; h = Math.floor(h) || 0; if (w <= 0 || h <= 0) return new Uint8ClampedArray(0); const c = canvas(w, h, 'tmp'); try { const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(src, x, y, w, h, 0, 0, w, h); return g.getImageData(0, 0, w, h).data; } finally { release(c); } }
 export function cloneCanvas(c, tag = 'misc') { const n = canvas(c.width, c.height, tag); n.getContext('2d').drawImage(c, 0, 0); return n; }
 export function loadImage(src) { return new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('Görsel yüklenemedi: ' + String(src).slice(0, 80))); i.src = src; }); }
-export function fileUrl(p) { return 'file:///' + p.replace(/\\/g, '/').split('/').map(encodeURIComponent).join('/').replace(/^([A-Za-z])%3A/, '$1:'); }
+export { fileUrl } from './osdep.js';
 export async function imageFromBytes(buf, mime = 'image/png') { const url = URL.createObjectURL(new Blob([buf], { type: mime })); try { return await loadImage(url); } finally { setTimeout(() => URL.revokeObjectURL(url), 2000); } }
 /* toBlob hands back null when the canvas cannot be encoded (zero size, or out of memory on a weak PC): reject instead of hanging forever */
 export function canvasToPngBytes(c) { return new Promise((res, rej) => c.toBlob(b => b ? b.arrayBuffer().then(res, rej) : rej(new Error('PNG oluşturulamadı.')), 'image/png')); }

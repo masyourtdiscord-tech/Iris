@@ -5,12 +5,13 @@
   "description": "Iris",
   "main": "app/main.js",
   "author": "Iris",
+  "homepage": "https://github.com/masyourtdiscord-tech/Iris",
   "license": "UNLICENSED",
   "private": true,
   "scripts": {
     "start": "electron .",
     "dev": "electron . --watch",
-    "test": "node tools/check-src.mjs && electron . --selftest",
+    "test": "node tools/check-src.mjs && node tools/check-paths.mjs && electron . --selftest",
     "perf": "node tools/perf-run.mjs",
     "gold": "node tools/gold-run.mjs",
     "mem": "node tools/mem-run.mjs",
@@ -19,7 +20,8 @@
     "check-assets": "node tools/check-assets.mjs --quiet",
     "check-i18n": "node tools/check-i18n.mjs",
     "dist": "node tools/dist.mjs",
-    "dist:full": "node tools/dist.mjs --full"
+    "dist:full": "node tools/dist.mjs --full",
+    "dist:linux": "node tools/dist.mjs --linux"
   },
   "dependencies": {
     "electron-updater": "^6.8.11",
@@ -89,11 +91,23 @@
     "portable": {
       "artifactName": "${productName}-${version}-Portable.${ext}"
     },
+    "linux": {
+      "icon": "app/icon.png",
+      "category": "Graphics",
+      "maintainer": "Iris <masyourtdiscord-tech@users.noreply.github.com>",
+      "synopsis": "Weapon skin studio",
+      "artifactName": "${productName}-${version}-${arch}.${ext}",
+      "target": [
+        "AppImage",
+        "deb"
+      ]
+    },
     "fileAssociations": [
       {
         "ext": "kskin",
         "name": "Iris Skin Project",
-        "description": "Iris skin project"
+        "description": "Iris skin project",
+        "mimeType": "application/x-iris-kskin"
       }
     ]
   },

@@ -3,6 +3,7 @@
 import { PERF } from './perf.js';
 import { tr } from './i18n.js';
 import { canvas, clamp, release } from './util.js';
+import { fontFamily } from './osdep.js';
 import { composeFace } from './doc.js';
 
 /* frees a cache entry's canvases (the full-size composite and its reduced copies): only for an entry the caller has just forgotten */
@@ -186,13 +187,13 @@ export class View {
       this.blitStatic(g, 'rTop', key, 0, 0, w, Math.min(h, rp), (cg) => this.rulerBands(cg, Infinity, rp / dpr + 100));
       this.blitStatic(g, 'rLeft', key, 0, rp, Math.min(w, rp), h - rp, (cg) => this.rulerBands(cg, rp / dpr + 4, Infinity));
       /* the state the direct drawing leaves on g */
-      g.strokeStyle = tx; g.fillStyle = this.rot ? tx : bg; g.font = '10px Segoe UI'; g.lineWidth = 1; }
+      g.strokeStyle = tx; g.fillStyle = this.rot ? tx : bg; g.font = '10px ' + fontFamily('Segoe UI'); g.lineWidth = 1; }
     if (this.rot) return;
     if (this.mouse) { g.strokeStyle = '#2d8ceb'; g.beginPath(); g.moveTo(this.mouse[0] + 0.5, 0); g.lineTo(this.mouse[0] + 0.5, R); g.moveTo(0, this.mouse[1] + 0.5); g.lineTo(R, this.mouse[1] + 0.5); g.stroke(); } }
   // the ruler bands with their ticks and numbers (no mouse marker). mx / my: ticks past this CSS x (top ruler) / y (left
   // ruler) are skipped; only used for the cached strips, which those ticks can not reach
   rulerBands(g, mx = Infinity, my = Infinity) { const R = 20, W = this.cw, H = this.ch, bg = this._rc.bg, tx = this._rc.tx;
-    g.fillStyle = bg; g.fillRect(0, 0, W, R); g.fillRect(0, 0, R, H); g.strokeStyle = tx; g.fillStyle = tx; g.font = '10px Segoe UI'; g.lineWidth = 1;
+    g.fillStyle = bg; g.fillRect(0, 0, W, R); g.fillRect(0, 0, R, H); g.strokeStyle = tx; g.fillStyle = tx; g.font = '10px ' + fontFamily('Segoe UI'); g.lineWidth = 1;
     const steps = [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 5000], step = steps.find(s => s * this.scale >= 60) || 5000, sub = step / 5;
     if (this.rot) { g.fillText(tr('Görünüm döndürülmüş — cetvel düz açıda çalışır'), R + 6, 14); return; }
     const [x0] = this.toDoc(R, 0), [x1] = this.toDoc(Math.min(W, mx), 0); g.beginPath(); for (let x = Math.floor(x0 / sub) * sub; x <= x1; x += sub) { const sx = Math.round(this.toScr(x, 0)[0]) + 0.5, big = Math.abs(x % step) < 1e-6; g.moveTo(sx, R); g.lineTo(sx, big ? 4 : 14); if (big) g.fillText(String(Math.round(x)), sx + 2, 10); } g.stroke();

@@ -4,7 +4,7 @@
 //   node tools/i18n-extract.mjs          writes source.json and lists keys missing from en/ru/de.json
 import fs from 'node:fs'; import path from 'node:path'; import * as acorn from 'acorn';
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/(\w:)/, '$1')), '..');
-const SKIP = new Set(['selftest.js', 'perftest.js', 'diag.js', 'help.js', 'roblox.js', 'substance.js', 'blenderobj.js', 'i18n.js']);   // tests; texts written per language; files written for other tools
+const SKIP = new Set(['selftest.js', 'perftest.js', 'diag.js', 'help.js', 'roblox.js', 'substance.js', 'blenderobj.js', 'i18n.js', 'osdep.js']);   // tests; texts written per language; files written for other tools; font names
 // any *test.js module is test-only too (the --selftest=NAME runners)
 const files = [...fs.readdirSync(path.join(ROOT, 'app/renderer/js')).filter(f => f.endsWith('.js') && !SKIP.has(f) && !/test\.js$/.test(f)).map(f => 'app/renderer/js/' + f), 'app/renderer/index.html', 'app/main.js'];
 const TR = /[çğıöşüÇĞİÖŞÜ]/, out = new Set();

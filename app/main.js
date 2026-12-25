@@ -4,6 +4,7 @@ const path = require('node:path');
 const fs = require('node:fs');
 const zlib = require('node:zlib');
 const os = require('node:os');
+const { sysPath, withExt } = require('./ospath.js');
 
 const ROOT = path.join(__dirname, '..');
 // in the installed app the templates sit next to app.asar (asarUnpack), so Explorer can open them too
@@ -193,21 +194,24 @@ const trOpts = (o0) => { const o = o0 || {}; return { ...o, title: L(o.title), m
 const NODLG = (kind, o, cancel) => { console.log('[i18n-dlg] ' + kind + ' ' + JSON.stringify({ title: o.title, message: o.message, detail: o.detail, buttons: o.buttons, filters: o.filters && o.filters.map(f => f.name) })); return cancel; };
 const DLG_OFF = ST_MODE === 'i18ntest' || ST_MODE === 'usertest';
 ipcMain.handle('dlg:open', async (_e, opts) => { if (DLG_OFF) return NODLG('open', trOpts(opts), null); const r = await dialog.showOpenDialog(win, trOpts(opts)); return r.canceled ? null : r.filePaths; });
-ipcMain.handle('dlg:save', async (_e, opts) => { if (DLG_OFF) return NODLG('save', trOpts(opts), null); const r = await dialog.showSaveDialog(win, trOpts(opts)); return r.canceled ? null : r.filePath; });
+ipcMain.handle('dlg:save', async (_e, opts) => { if (DLG_OFF) return NODLG('save', trOpts(opts), null); let o = trOpts(opts);
+  /* a name typed without its extension (Linux) gets it; when that file exists the box opens again on it, so the system asks before anything is replaced */
+  for (;;) { const r = await dialog.showSaveDialog(win, o); if (r.canceled) return null; const p = withExt(r.filePath, o.filters); if (p === r.filePath || !fs.existsSync(p)) return p; o = { ...o, defaultPath: p }; } });
 ipcMain.handle('dlg:dir', async (_e, opts) => { if (DLG_OFF) return NODLG('dir', trOpts(opts), null); const r = await dialog.showOpenDialog(win, { ...trOpts(opts), properties: ['openDirectory', 'createDirectory'] }); return r.canceled ? null : r.filePaths[0]; });
 ipcMain.handle('dlg:ask', async (_e, opts) => { const o = trOpts(opts); if (DLG_OFF) return NODLG('ask', o, o.cancelId ?? Math.max(0, (o.buttons || []).length - 1)); return (await dialog.showMessageBox(win, o)).response; });
 
-ipcMain.handle('fs:read', (_e, p) => { const b = fs.readFileSync(p); return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength); });
+/* every path from the page goes through sysPath (ospath.js): the page joins with backslashes on every system */
+ipcMain.handle('fs:read', (_e, p) => { const b = fs.readFileSync(sysPath(p)); return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength); });
 // files are written to a temp file next to the target and then renamed over it: writeFileSync empties the old file first, so a full
 // disk or a crash mid-write used to destroy the previous project / autosave / settings; if the rename is refused (the target is open
 // in another program) the file is written in place as before
 function writeSafe(p, data, enc) { fs.mkdirSync(path.dirname(p), { recursive: true }); const tmp = p + '.' + process.pid + '.tmp';
   try { fs.writeFileSync(tmp, data, enc); } catch (e) { try { fs.rmSync(tmp, { force: true }); } catch { } throw e; }
   try { fs.renameSync(tmp, p); } catch { try { fs.writeFileSync(p, data, enc); } finally { try { fs.rmSync(tmp, { force: true }); } catch { } } } }
-ipcMain.handle('fs:write', (_e, p, data) => { writeSafe(p, Buffer.from(data)); return true; });
-ipcMain.handle('fs:writeText', (_e, p, s) => { writeSafe(p, s, 'utf8'); return true; });
-ipcMain.handle('fs:exists', (_e, p) => fs.existsSync(p));
-ipcMain.handle('fs:delete', (_e, p) => { try { fs.rmSync(p, { force: true }); return true; } catch { return false; } });
+ipcMain.handle('fs:write', (_e, p, data) => { writeSafe(sysPath(p), Buffer.from(data)); return true; });
+ipcMain.handle('fs:writeText', (_e, p, s) => { writeSafe(sysPath(p), s, 'utf8'); return true; });
+ipcMain.handle('fs:exists', (_e, p) => fs.existsSync(sysPath(p)));
+ipcMain.handle('fs:delete', (_e, p) => { try { fs.rmSync(sysPath(p), { force: true }); return true; } catch { return false; } });
 ipcMain.handle('menu:set', (_e, accel, labels) => { ACCEL = accel || {}; LABELS = labels || {}; buildMenu();
   if (DLG_OFF) { const out = [], walk = (items) => { for (const it of items || []) { if (it.label) out.push(it.label); if (it.submenu) walk(it.submenu.items); } }; const mm = Menu.getApplicationMenu(); if (mm) walk(mm.items); console.log('[i18n-menu] ' + JSON.stringify(out)); }
   return true; });
@@ -260,7 +264,7 @@ ipcMain.handle('app:text', (_e, rel) => fs.readFileSync(path.join(__dirname, rel
 ipcMain.handle('app:root', () => ROOT);
 ipcMain.handle('user:readJson', (_e, name, fallback) => { const p = path.join(app.getPath('userData'), name); try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch { return fallback; } });
 ipcMain.handle('user:writeJson', (_e, name, obj) => { const p = path.join(app.getPath('userData'), name); writeSafe(p, JSON.stringify(obj)); return true; });
-ipcMain.handle('shell:open', (_e, p) => shell.openPath(p));
+ipcMain.handle('shell:open', (_e, p) => shell.openPath(sysPath(p)));
 ipcMain.handle('win:title', (_e, t) => { if (win) win.setTitle(t); });
 ipcMain.handle('win:close', () => { if (win) { win.__forceClose = true; win.close(); } });
 /* Electron 45 replaced clipboard.readImage / writeImage with the asynchronous read() / write() of ClipboardItem objects (the old
@@ -283,7 +287,7 @@ ipcMain.handle('clip:writeImage', async (_e, dataUrl) => { const { clipboard, Cl
 /* Cut, Copy, Paste, Undo… in the app's text boxes (the menu takes these keys). document.execCommand('paste') in the page does nothing in this Electron, so the window's own editing commands are used */
 ipcMain.handle('clip:edit', (e, c) => { if (!['undo', 'redo', 'cut', 'copy', 'paste', 'selectAll', 'delete'].includes(c)) return false; e.sender[c](); return true; });
 // self test: capture the window into a PNG
-ipcMain.handle('test:capture', async (_e, p) => { const img = await win.webContents.capturePage(); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, img.toPNG()); return true; });
+ipcMain.handle('test:capture', async (_e, p0) => { const p = sysPath(p0), img = await win.webContents.capturePage(); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, img.toPNG()); return true; });
 ipcMain.handle('test:done', (_e, code) => { console.log('SELFTEST DONE', code); app.exit(code || 0); });
 ipcMain.on('log', (_e, ...a) => console.log('[renderer]', ...a));
 

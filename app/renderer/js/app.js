@@ -1,5 +1,6 @@
 // Iris: application state, commands, input handling, files.
 import { readPixels, $, $$, h, canvas, cloneCanvas, release, clamp, toast, dialog, confirmBox, isTyping, loadImage, imageFromBytes, mimeOf, canvasToPngBytes, fileUrl, hex2rgb, rgb2hex } from './util.js';
+import { pathKey, textFont } from './osdep.js';
 import { mirrorStyle } from './doc.js';
 import { Doc, Layer, composeFace, flattenFace, flattenFaceAlpha, materialMap, hasStyle, seamOn, topPage, releaseScratch, serialize, deserialize, MATERIALS, setPatternResolver, isGroup, isPixel, descendantIds, childrenOf, ancestorsVisible } from './doc.js';
 import { ADJ_TYPES, ADJ_DEFAULTS, ADJ_FIELDS } from './adjcore.js';
@@ -326,7 +327,7 @@ function mirroredCopy(L, name) { const d = S.doc, n = new Layer(name, d.W, d.H, 
   if (L.empty) return n;   /* an empty layer's mirror stays empty (no canvas) */
   n.ctx.translate(d.W, 0); n.ctx.scale(-1, 1); n.ctx.drawImage(L.canvas, 0, 0); n.ctx.setTransform(1, 0, 0, 1, 0, 0); return n; }
 // the text of L, re-typed on n at the mirrored place (readable, not flipped)
-function mirrorText(n, L) { const d = S.doc, t = L.text, g = n.ctx; g.setTransform(1, 0, 0, 1, 0, 0); g.font = `${t.italic ? 'italic ' : ''}${t.bold ? '700 ' : '400 '}${t.size}px "${t.font}"`; try { g.letterSpacing = (t.spacing || 0) + 'px'; } catch (e) { }
+function mirrorText(n, L) { const d = S.doc, t = L.text, g = n.ctx; g.setTransform(1, 0, 0, 1, 0, 0); g.font = textFont(t); try { g.letterSpacing = (t.spacing || 0) + 'px'; } catch (e) { }
   const w = Math.max(...String(t.str).split('\n').map(s => g.measureText(s).width)); const left = t.align === 'center' ? t.x - w / 2 : t.align === 'right' ? t.x - w : t.x; const nl = d.W - (left + w);
   n.text = { ...t, x: t.align === 'center' ? nl + w / 2 : t.align === 'right' ? nl + w : nl }; if (t.path) n.text.path = t.path.map(([x, y]) => [d.W - x, y]).reverse(); renderText(n); }
 // the live mirror redraws an existing mirror layer n from its source L in place: n keeps its identity, so history items (mirrorSide's layer list, a redo of an edit made on the linked face) keep pointing at the layer the document shows
@@ -348,7 +349,7 @@ S.copyLayerToOtherSide = (L) => { if (!isPixel(L)) { toast('Bu işlem piksel kat
 
 // text layers
 function renderText(L) { const t = L.text, g = L.ctx; g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, L.canvas.width, L.canvas.height);
-  g.font = `${t.italic ? 'italic ' : ''}${t.bold ? '700 ' : '400 '}${t.size}px "${t.font}"`; g.textBaseline = 'top'; g.textAlign = t.align || 'left'; g.fillStyle = t.color; try { g.letterSpacing = (t.spacing || 0) + 'px'; } catch (e) { }
+  g.font = textFont(t); g.textBaseline = 'top'; g.textAlign = t.align || 'left'; g.fillStyle = t.color; try { g.letterSpacing = (t.spacing || 0) + 'px'; } catch (e) { }
   if (t.path && t.path.length > 1) { drawTextOnPath(g, t); try { g.letterSpacing = '0px'; } catch (e) { } L.touch(); return; }
   const lines = String(t.str).split('\n'); lines.forEach((ln, i) => g.fillText(ln, t.x, t.y + i * t.size * (t.lh || 1.15))); try { g.letterSpacing = '0px'; } catch (e) { } L.touch(); }
 // letters placed one by one along the path, sitting on it, rotated with it
@@ -924,7 +925,7 @@ async function saveProject(as, forcePath) { const d = S.doc; if (S.float) S.comm
   // Save As starts at the current file (a scaled-down copy of a full-resolution file: at a new name beside it, old name + _hafif); a plain image is offered under its own name (not "custom_skin" for every image)
   let p = forcePath || d.path; if (!forcePath && (as || !p)) { p = await api.dlg.save({ defaultPath: d.path && d.fullResSource ? d.path.replace(/(\.kskin)?$/i, '_hafif.kskin') : d.path || (d.meta.custom ? `${fileSafe(d.meta.name)}.kskin` : `${d.meta.id}_skin.kskin`), filters: [{ name: 'Iris projesi', extensions: ['kskin'] }] }); if (!p) return false;
     /* Save As picked the full-resolution file itself: the same question as for Ctrl+S */
-    const same = (a, b) => String(a).replace(/\//g, '\\').toLowerCase() === String(b).replace(/\//g, '\\').toLowerCase();
+    const same = (a, b) => pathKey(a) === pathKey(b);
     if (d.path && d.fullResSource && same(p, d.path) && !(await confirmBox('Tam çözünürlüklü proje', 'Seçtiğin dosya tam çözünürlükte kaydedilmiş projenin kendisi; açık belge onun küçültülmüş hâli. Üstüne yazarsan dosyadaki ayrıntı kalıcı olarak azalır. Yine de üstüne yazılsın mı?', 'Üstüne yaz'))) return false; }
   toast('Kaydediliyor…', 8000); syncMirror(); const c0 = d.changes || 0;
   try { const json = await serialize(d, projectExtra(d)); await api.fs.write(p, await api.gz.pack(json)); }
@@ -952,7 +953,7 @@ async function openProject(p, { recent = true } = {}) { /* a file that was moved
   catch (e) { console.error(e); toast('Açılamadı: ' + e.message, e && e.noTemplate ? 8000 : 4000); return false; } }
 function addRecent(p) { S.recent = [p, ...(S.recent || []).filter(x => x !== p)].slice(0, 8); saveSettings(); }
 // a fingerprint of the project file's full path (slashes and case normalized) for bilgi.json: two FNV-1a lanes, so an export folder tells this project apart from another one with the same file name without storing the path (which would show the user name)
-const projKey = (p) => { if (!p) return ''; const s = p.replace(/\//g, '\\').toLowerCase(); let a = 0x811c9dc5, b = 0x9e3779b9; for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); a = Math.imul(a ^ c, 0x01000193); b = (Math.imul(b ^ c, 0x85ebca6b) + i) | 0; } return (a >>> 0).toString(16).padStart(8, '0') + (b >>> 0).toString(16).padStart(8, '0'); };
+const projKey = (p) => { if (!p) return ''; const s = pathKey(p); let a = 0x811c9dc5, b = 0x9e3779b9; for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); a = Math.imul(a ^ c, 0x01000193); b = (Math.imul(b ^ c, 0x85ebca6b) + i) | 0; } return (a >>> 0).toString(16).padStart(8, '0') + (b >>> 0).toString(16).padStart(8, '0'); };
 async function exportMaps(dirArg) {
   const d = S.doc; if (S.float) S.commitFloat('Taşı'); if (!dirArg) await offerMirror('export'); const dir = dirArg || await api.dlg.dir({ title: 'Dokuların kaydedileceği klasörü seç' }); if (!dir) return;
   const base = dir.replace(/[\\/]+$/, '') + '\\'; const SN = { L: 'SOL', R: 'SAG' };
