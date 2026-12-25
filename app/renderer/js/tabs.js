@@ -104,9 +104,10 @@ export function setupTabs(S, io) {
     const busy = h('div', { class: 'back' }); $('#modalRoot').append(busy);
     try { await unpack(t); return true; } catch (e) { console.error(e); toast(`Sekme açılamadı: ${tr((e && e.message) || '')}`, 6000); return false; } finally { busy.remove(); } }
   async function go(t) { if (t === cur) return true; if (!tabs.includes(t) || !(await ready(t)) || !tabs.includes(t)) return false; leave(); enter(t); tidy(); return true; }
-  /* one switch, open or close at a time; a command still at work (a save, a bake) is waited for, a dialog or a drag refuses. Of several requests the last one counts */
-  async function turn(fn) { const mine = ++request; let told = false; const t0 = performance.now();
-    for (;;) { if (mine !== request || moving || io.blocked()) return false; if (!io.running()) break; if (!told && performance.now() - t0 > 500) { told = true; toast('Süren işlem bitince sekme değişecek.', 3000); } await pause(40); }
+  /* one switch, open or close at a time: one that is still going on and a command at work (a save, a bake) are waited for, a dialog or a drag refuses.
+     Of several switches the last one counts; every close counts (each) */
+  async function turn(fn, each = false) { const mine = each ? 0 : ++request; let told = false; const t0 = performance.now();
+    for (;;) { if ((!each && mine !== request) || io.blocked()) return false; if (!moving && !io.running()) break; if (!told && performance.now() - t0 > 500) { told = true; toast('Süren işlem bitince sekme değişecek.', 3000); } await pause(40); }
     moving = true; try { return await fn(); } finally { moving = false; } }
   const pick = (t) => (t ? turn(() => go(t)) : Promise.resolve(false));
   const step = (n) => pick(tabs[(tabs.indexOf(cur) + n + tabs.length) % tabs.length]);
@@ -131,7 +132,7 @@ export function setupTabs(S, io) {
     render(); tidy(); return true; }
   /* the weapon picker still fills its lists when the last project is gone: that is waited for outside the turn, so a tab opened meanwhile can be used at once */
   const close = async (t = cur) => { const ok = await closeOne(t), p = homeShown; homeShown = null; if (p) await p; return ok; };
-  const closeOne = (t) => (!t || (tabs.length === 1 && !S.doc) ? Promise.resolve(false) : turn(async () => { const back = cur; if (dirtyOf(t) && (!(await go(t)) || !(await io.askUnsaved('Sekmeyi kapat')))) return false; return remove(t, back); }));
+  const closeOne = (t) => (!t || (tabs.length === 1 && !S.doc) ? Promise.resolve(false) : turn(async () => { if (!tabs.includes(t) || (tabs.length === 1 && !S.doc)) return false; const back = cur; if (dirtyOf(t) && (!(await go(t)) || !(await io.askUnsaved('Sekmeyi kapat')))) return false; return remove(t, back); }, true));
   /* before the window closes: every unsaved project is shown and asked about, the open one first; false = stay */
   async function askAll() { if (moving) { toast('Önce açık pencereyi kapat.', 4000); return false; } const list = tabs.filter(dirtyOf).sort((a, b) => (b === cur) - (a === cur)); if (!list.length) return true;
     if (list.some(t => t !== cur) && io.blocked()) { toast('Önce açık pencereyi kapat.', 4000); return false; }
