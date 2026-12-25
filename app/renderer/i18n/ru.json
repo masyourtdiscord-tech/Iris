@@ -80,7 +80,6 @@
  "Açık": "Светлая",
  "Açık belge tam çözünürlüğe büyütülsün mü? Geri alma geçmişi temizlenir. Büyütmek ayrıntı eklemez; bundan sonra boyananlar tam çözünürlükte olur.": "Увеличить открытый документ до полного разрешения? История отмен будет очищена. Увеличение не добавляет деталей; всё, что вы нарисуете дальше, будет в полном разрешении.",
  "Açık belge yarım çözünürlüğe çevrilsin mi? Geri alma geçmişi temizlenir. Çevirmezsen bu belge tam çözünürlükte kalır; yeni açılan belgeler yarım çözünürlükte çalışır.": "Перевести открытый документ в половинное разрешение? История отмен будет очищена. Если нет, этот документ останется в полном разрешении; новые документы будут работать в половинном.",
- "Açık belgedeki kaydedilmemiş değişiklikler kaybolacak. Devam edilsin mi?": "Несохранённые изменения в открытом документе будут потеряны. Продолжить?",
  "Açıkken kaynak her darbede kalemle birlikte kayar": "Если включено, источник смещается вместе с кистью при каждом мазке",
  "Açıklaştır": "Замена светлым",
  "Açıklık": "Яркость",

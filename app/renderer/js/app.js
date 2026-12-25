@@ -146,7 +146,7 @@ async function convertDocRes() { const d = S.doc; if (!d || d.meta.custom) retur
   // on a weak PC this takes seconds: a dimmed layer in #modalRoot blocks input like a dialog, so no edit made meanwhile is lost
   const busy = h('div', { class: 'back' }); $('#modalRoot').append(busy); let doc, extra;
   try { await new Promise(r => setTimeout(r, 30)); syncMirror();
-    const json = await serialize(d, { fg: S.fg, bg: S.bg, guides: d.guides || null, mirrorLink: d.mirrorLink ? { from: d.mirrorLink.from, to: d.mirrorLink.to } : null });
+    const json = await serialize(d, projectExtra(d));
     ({ doc, extra } = await deserialize(json, d.meta, await api.guns.dir(d.meta.id))); }
   catch (e) { console.error(e); toast(`Belge çevrilemedi: ${e.message}`, 5000); return false; } finally { busy.remove(); }
   if (S.doc !== d) return false; doc.path = d.path; doc.edits = { ...d.edits }; doc.mirrorAsked = d.mirrorAsked; doc.side = d.side;
@@ -164,7 +164,9 @@ S.convertDocRes = convertDocRes;
 // fullResSource: saving over that file would lose detail it has
 const fileResOf = (extra, doc) => doc.meta.custom ? 1 : typeof extra.res === 'number' ? extra.res : extra.W ? extra.W / doc.meta.W : 1;
 const fullResOf = (doc) => !!doc.path && !doc.meta.custom && (doc.fileRes || 1) > (doc.minRes ?? doc.res ?? 1);
-// what a project carries besides its layers; positions follow the scale it was resampled with
+// what a project carries besides its layers (every save, autosave and safety copy writes the same set)
+const projectExtra = (d) => ({ fg: S.fg, bg: S.bg, guides: d.guides || null, mirrorLink: d.mirrorLink ? { from: d.mirrorLink.from, to: d.mirrorLink.to } : null });
+// positions follow the scale it was resampled with
 function applyExtra(doc, extra) { const k = extra._scale || 1; if (extra.guides) doc.guides = { v: (extra.guides.v || []).map(x => Math.round(x * k)), h: (extra.guides.h || []).map(y => Math.round(y * k)) }; if (extra.mirrorLink) doc.mirrorLink = { from: extra.mirrorLink.from, to: extra.mirrorLink.to }; }
 // a weapon map at the template's full size (Hafif mode documents are half size)
 function fullSize(c, d) { if (d.meta.custom || (c.width === d.meta.W && c.height === d.meta.H)) return c; const o = canvas(d.meta.W, d.meta.H, 'export'), g = o.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(c, 0, 0, o.width, o.height); return o; }
@@ -203,8 +205,9 @@ for (const ev of ['pointerdown', 'pointerup', 'keydown']) window.addEventListene
 S.commit = (item) => { if (!item) return; idleKick(); noteRecentColor(item);
   // an edit on a linked mirror face unlinks it; undo of that edit links it again, redo unlinks it again
   /* redo first brings the linked face up to date with its source (a sync still waiting on its timer would otherwise never run: the face stays as it was when an earlier step was undone); the live mirror redraws its layers in place, so the redo still writes into the layers the face shows */
-  const ln = breakMirrorIfTarget(), md = S.doc; if (ln) { const it = item; item = { ...it, undo() { it.undo(); md.mirrorLink = ln; refreshSideTabs(); }, redo() { if (md === S.doc && md.mirrorLink === ln) syncMirror(); md.mirrorLink = null; it.redo(); refreshSideTabs(); } }; }
-  S.hist.push(item); scheduleMirror(); if (S.doc) S.doc.edits[S.doc.side]++; markDirty(); buildLayers(S); S.schedule3d(); S.view.redraw(); };
+  /* docWide: a step about the whole skin (wear, seam, bake), not an edit of the face on screen: the link stays and no face counts as painted */
+  const ln = item.docWide ? null : breakMirrorIfTarget(), md = S.doc; if (ln) { const it = item; item = { ...it, undo() { it.undo(); md.mirrorLink = ln; refreshSideTabs(); }, redo() { if (md === S.doc && md.mirrorLink === ln) syncMirror(); md.mirrorLink = null; it.redo(); refreshSideTabs(); } }; }
+  S.hist.push(item); scheduleMirror(); if (S.doc && !item.docWide) S.doc.edits[S.doc.side]++; markDirty(); buildLayers(S); S.schedule3d(); S.view.redraw(); };
 // only one face painted? offer to build the other one by mirroring (asked once per moment, or on every export)
 async function offerMirror(when) {
   const d = S.doc; if (!d || d.meta.custom) return; const cur = d.side, o = cur === 'L' ? 'R' : 'L';
@@ -310,7 +313,7 @@ S.editAdj = async (L, fresh = false) => { const a = L.adj, old = JSON.parse(JSON
   if (!v) { L.adj = old; L.touch(); S.view.redraw(); if (fresh) S.cmd('undo'); return; } const neu = { type: a.type, v: { ...a.v, ...v } }; if (!fresh) S.pushProp(L, 'adj', old, neu, 'Ayarlamayı düzenle'); else { L.adj = neu; L.touch(); } };S.rasterize = (L) => { if (!L.text) return; const t = L.text; S.commit({ label: 'Rasterleştir', bytes: 0, undo() { L.text = t; }, redo() { L.text = null; } }); L.text = null; buildLayers(S); };
 // a layer mirrored for the other face; text stays readable (re-typed at the mirrored place instead of flipped)
 function mirroredCopy(L, name) { const d = S.doc, n = new Layer(name, d.W, d.H, L.kind || 'pixel');
-  Object.assign(n, { visible: L.visible, opacity: L.opacity, blend: L.blend, clip: L.clip, lockAlpha: L.lockAlpha, material: { ...L.material }, style: mirrorStyle(L.style), adj: L.adj ? JSON.parse(JSON.stringify(L.adj)) : null, collapsed: L.collapsed, parent: L.parent, maskOn: L.maskOn, ownName: L.ownName, noWear: !!L.noWear, matBrush: L.matBrush });
+  Object.assign(n, { visible: L.visible, opacity: L.opacity, blend: L.blend, clip: L.clip, lockAlpha: L.lockAlpha, material: { ...L.material }, style: mirrorStyle(L.style), adj: L.adj ? JSON.parse(JSON.stringify(L.adj)) : null, collapsed: L.collapsed, parent: L.parent, maskOn: L.maskOn, ownName: L.ownName, noWear: !!L.noWear, matBrush: L.matBrush, bake: L.bake });
   if (L.mask) { n.addMask(false); const mg = n.mask.getContext('2d'); mg.translate(d.W, 0); mg.scale(-1, 1); mg.drawImage(L.mask, 0, 0); mg.setTransform(1, 0, 0, 1, 0, 0); n.maskOn = L.maskOn; }
   if (!isPixel(L)) return n;
   if (L.text) { mirrorText(n, L); return n; }
@@ -456,7 +459,7 @@ async function copySel(cut) { const d = S.doc, L = d.layer, sel = d.face.sel; co
   /* the piece also goes to the system clipboard. Paste recognises its own piece by the length of what the clipboard gives back (the system may
      re-encode the image), so that is read back once; when the clipboard cannot be written the piece is "local": Paste uses it anyway */
   api.clip.writeImage(url).then(async (ok) => { if (!ok) { cl.local = true; return; } const back = await api.clip.image(); if (back) cl.len = back.length; else cl.local = true; }).catch(() => { cl.local = true; });
-  if (cut) { if (L.locked) return; const tok = beginPixels(L, bb); const g = L.ctx; g.save(); if (sel) { g.globalCompositeOperation = 'destination-out'; g.drawImage(sel, 0, 0); } else g.clearRect(0, 0, d.W, d.H); g.restore(); L.touch(); S.commit(endPixels(tok, 'Kes')); } else toast('Kopyalandı.'); }
+  if (cut) { if (L.locked) return; if (!isPixel(L) || L.text) { toast('Bir boya katmanı seç.'); return; } const tok = beginPixels(L, bb); const g = L.ctx; g.save(); if (sel) { g.globalCompositeOperation = 'destination-out'; g.drawImage(sel, 0, 0); } else g.clearRect(0, 0, d.W, d.H); g.restore(); L.touch(); S.commit(endPixels(tok, 'Kes')); } else toast('Kopyalandı.'); }
 async function paste() { let url = null; try { url = await api.clip.image(); } catch (e) { /* the system clipboard cannot be read: a local piece can still be pasted */ }
   if (!url && !(S.clip && S.clip.local)) { toast('Panoda görsel yok.'); return; }
   // the same weapon at another resolution (Normal / Hafif) gets the piece scaled to the same spot; a piece that would not fit is centred
@@ -529,7 +532,7 @@ function syncMirror() { const d = S.doc, ln = d && d.mirrorLink; if (!ln || d.me
     /* an existing mirror layer of the same kind and size is redrawn in place; a new layer or a changed kind / size gets a fresh copy */
     if (n && n._mk !== key && (n.kind || 'pixel') === (L.kind || 'pixel') && n.w === L.w && n.h === L.h && n.cw === L.cw && n.chh === L.chh && (!n.mask || !L.mask || (n.mask.width === L.mask.width && n.mask.height === L.mask.height))) { mirrorInto(n, L); n._mk = key; changed = true; }
     else if (!n || n._mk !== key) { const nn = mirroredCopy(L, L.name); if (n) nn.id = n.id; nn._mk = key; nn._ps = propKey(L); map.set(L.id, nn); n = nn; changed = true; }
-    for (const k of ['name', 'ownName', 'visible', 'opacity', 'blend', 'clip', 'lockAlpha', 'collapsed', 'maskOn', 'locked', 'noWear', 'matBrush']) if (n[k] !== L[k]) { n[k] = L[k]; changed = true; }
+    for (const k of ['name', 'ownName', 'visible', 'opacity', 'blend', 'clip', 'lockAlpha', 'collapsed', 'maskOn', 'locked', 'noWear', 'matBrush', 'bake']) if (n[k] !== L[k]) { n[k] = L[k]; changed = true; }
     const pk = propKey(L); if (n._ps !== pk) { const [m, st, a] = JSON.parse(pk); n.material = m; n.style = mirrorStyle(st); n.adj = a; n._ps = pk; n.touch(); changed = true; }
     return n; });
   src.layers.forEach((L, i) => { const p = L.parent != null ? ((map.get(L.parent) || {}).id ?? null) : null; if (out[i].parent !== p) { out[i].parent = p; changed = true; } });
@@ -610,15 +613,15 @@ S.cmd = async (c) => { idleKick();
       const pr = S.doc.res || 1, src = pr === 1 ? crop : (() => { const c = canvas(Math.max(1, Math.round(crop.width / pr)), Math.max(1, Math.round(crop.height / pr))), g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(crop, 0, 0, c.width, c.height); return c; })();
       const pt = { id: 'p' + Date.now(), name: v.n, tile: patternFromImage(src) }; S.patterns.push(pt); S.pattern = pt; await saveUserPatterns(S.patterns); S.brushTab = 'pattern'; buildBrushPanel(S); toast('Desen eklendi.'); break; }
     case 'importBrush': { const p = await api.dlg.open({ filters: [{ name: 'Fırça (PNG, JPG, Photoshop .abr)', extensions: ['abr', 'png', 'jpg', 'jpeg', 'webp'] }], properties: ['openFile', 'multiSelections'] }); if (p) await importBrushFiles(p); break; }
-    case 'importPattern': { const p = await api.dlg.open({ filters: [{ name: 'Görseller', extensions: ['png', 'jpg', 'jpeg', 'webp'] }], properties: ['openFile', 'multiSelections'] }); if (!p) return;
-      for (const q of p) { try { const img = await imageFromBytes(await api.fs.read(q), mimeOf(q)); const pt = { id: 'p' + Date.now() + Math.random(), name: q.split(/[\\/]/).pop().replace(/\.[^.]+$/, ''), tile: patternFromImage(img) }; S.patterns.push(pt); S.pattern = pt; } catch (e) { console.error(e); toast('Açılamadı: ' + q.split(/[\\/]/).pop(), 3500); } }
-      await saveUserPatterns(S.patterns); S.brushTab = 'pattern'; buildBrushPanel(S); toast('Desen eklendi.'); break; }
+    case 'importPattern': { const p = await api.dlg.open({ filters: [{ name: 'Görseller', extensions: ['png', 'jpg', 'jpeg', 'webp'] }], properties: ['openFile', 'multiSelections'] }); if (!p) return; let n = 0;
+      for (const q of p) { try { const img = await imageFromBytes(await api.fs.read(q), mimeOf(q)); const pt = { id: 'p' + Date.now() + Math.random(), name: q.split(/[\\/]/).pop().replace(/\.[^.]+$/, ''), tile: patternFromImage(img) }; S.patterns.push(pt); S.pattern = pt; n++; } catch (e) { console.error(e); toast('Açılamadı: ' + q.split(/[\\/]/).pop(), 3500); } }
+      if (!n) return; await saveUserPatterns(S.patterns); S.brushTab = 'pattern'; buildBrushPanel(S); toast('Desen eklendi.'); break; }
     case 'mirrorSide': if (d.meta.custom) { toast('Boş resimde tek yüz var.'); return; } await mirrorSide(); break;
     case 'seamMatch': await seamMatch(); break;
     case 'toggleSide': if (!d.meta.custom) setSide(d.side === 'L' ? 'R' : 'L'); break;
     case 'layerNew': S.addLayer(); break;
     case 'layerDup': { if (!L) return; structural('Katmanı çoğalt', (ff) => { const [a, b] = blockOf(ff, L), map = new Map(); const copies = ff.layers.slice(a, b + 1).map(o => { const n = new Layer(o === L ? o.name + ' kopya' : o.name, d.W, d.H, o.kind || 'pixel'); map.set(o.id, n.id);
-        if (isPixel(o) && !o.empty) n.ctx.drawImage(o.canvas, 0, 0); Object.assign(n, { visible: o.visible, opacity: o.opacity, blend: o.blend, clip: o.clip, lockAlpha: o.lockAlpha, material: { ...o.material }, style: JSON.parse(JSON.stringify(o.style || {})), text: o.text ? { ...o.text } : null, adj: o.adj ? JSON.parse(JSON.stringify(o.adj)) : null, collapsed: o.collapsed, maskOn: o.maskOn, parent: o.parent, ownName: o.ownName });
+        if (isPixel(o) && !o.empty) n.ctx.drawImage(o.canvas, 0, 0); Object.assign(n, { visible: o.visible, opacity: o.opacity, blend: o.blend, clip: o.clip, lockAlpha: o.lockAlpha, material: { ...o.material }, style: JSON.parse(JSON.stringify(o.style || {})), text: o.text ? { ...o.text } : null, adj: o.adj ? JSON.parse(JSON.stringify(o.adj)) : null, collapsed: o.collapsed, maskOn: o.maskOn, parent: o.parent, ownName: o.ownName, noWear: o.noWear, bake: o.bake });
         if (o.mask) { n.addMask(false); n.mask.getContext('2d').drawImage(o.mask, 0, 0); n.maskOn = o.maskOn; } n.touch(); return n; });
       for (const n of copies) if (map.has(n.parent)) n.parent = map.get(n.parent); ff.layers.splice(b + 1, 0, ...copies); ff.active = b + copies.length; }); break; }
     case 'layerDel': { const m0 = S.multi && S.multi.size > 1 ? f.layers.filter(l => S.multi.has(l.id)) : [], multi = m0.length ? m0 : [L]; if (!multi[0]) return; if (f.layers.length - multi.length < 1) { toast('Son katman silinemez.'); return; }
@@ -695,12 +698,15 @@ async function askUnsaved(title) { if (!(S.doc && (S.doc.dirty || floatPending()
 async function okToReplace() { return askUnsaved('Aç'); }
 const DISCARD_KEEP = 5;
 async function discardCopy() { const d = S.doc; if (!d) return; try { if (S.float) S.commitFloat('Taşı'); const name = d.path ? d.path.split(/[\\/]/).pop().replace(/\.kskin$/i, '') : (d.meta.custom ? d.meta.name : d.meta.name + ' skin');
-    const file = (await api.user.path()) + '\\autosave\\atilan\\' + fileSafe(name) + '_' + Date.now() + '.kskin', json = await serialize(d, { fg: S.fg, bg: S.bg, guides: d.guides || null, fullResSource: !!d.fullResSource, fileRes: d.fileRes || null, minRes: d.minRes ?? null });
+    const file = (await api.user.path()) + '\\autosave\\atilan\\' + fileSafe(name) + '_' + Date.now() + '.kskin', json = await serialize(d, { ...projectExtra(d), fullResSource: !!d.fullResSource, fileRes: d.fileRes || null, minRes: d.minRes ?? null });
     await api.fs.write(file, await api.gz.pack(json)); const list = [{ path: file, name, time: Date.now() }, ...(await api.user.readJson('atilan.json', []) || [])];
     for (const old of list.slice(DISCARD_KEEP)) await api.fs.del(old.path).catch(() => {}); await api.user.writeJson('atilan.json', list.slice(0, DISCARD_KEEP)); } catch (e) { api.log('discard copy', e && e.message); } }
-/* a safety copy opened from the home screen: it leaves the list and its file, and the work comes back unsaved (Kaydet asks where) */
-async function openDiscarded(it) { await openProject(it.path); if (S.doc && S.doc.path === it.path) { S.doc.path = null; S.doc.dirty = true; updateTitle(); }
-  const list = (await api.user.readJson('atilan.json', []) || []).filter(x => x.path !== it.path); await api.user.writeJson('atilan.json', list); await api.fs.del(it.path).catch(() => {}); }
+/* a safety copy opened from the home screen: the work comes back unsaved (Kaydet asks where). The copy and its file go only once the work is
+   on screen and in the autosave slot; one that could not be opened stays where it is */
+async function openDiscarded(it) { const missing = !(await api.fs.exists(it.path));
+  if (!missing) { if (!(await openProject(it.path, { recent: false }))) return; S.doc.path = null; S.doc.dirty = true; updateTitle(); if (!(await autosaveNow())) return; }
+  else toast(tr('Dosya bulunamadı (taşınmış ya da silinmiş olabilir):') + ' ' + it.name, 5000);
+  const list = (await api.user.readJson('atilan.json', []) || []).filter(x => x.path !== it.path); await api.user.writeJson('atilan.json', list); await api.fs.del(it.path).catch(() => {}); if (missing) showHome(); }
 // a file given at start (double-clicked .kskin) waits until the start is done: the home screen shown at the end of the start would close it again
 let started = false, pendingOpen = null;
 // a file handed over while a dialog is open (or a drag runs) waits too, and opens once the dialog has closed
@@ -908,7 +914,7 @@ async function saveProject(as, forcePath) { const d = S.doc; if (S.float) S.comm
     const same = (a, b) => String(a).replace(/\//g, '\\').toLowerCase() === String(b).replace(/\//g, '\\').toLowerCase();
     if (d.path && d.fullResSource && same(p, d.path) && !(await confirmBox('Tam çözünürlüklü proje', 'Seçtiğin dosya tam çözünürlükte kaydedilmiş projenin kendisi; açık belge onun küçültülmüş hâli. Üstüne yazarsan dosyadaki ayrıntı kalıcı olarak azalır. Yine de üstüne yazılsın mı?', 'Üstüne yaz'))) return false; }
   toast('Kaydediliyor…', 8000); syncMirror(); const c0 = d.changes || 0;
-  try { const json = await serialize(d, { fg: S.fg, bg: S.bg, guides: d.guides || null, mirrorLink: d.mirrorLink ? { from: d.mirrorLink.from, to: d.mirrorLink.to } : null }); await api.fs.write(p, await api.gz.pack(json)); }
+  try { const json = await serialize(d, projectExtra(d)); await api.fs.write(p, await api.gz.pack(json)); }
   catch (e) { console.error(e); toast(`Kaydedilemedi: ${e.message}`, 6000); return false; }
   /* an edit made while the file was being written is not in it: the document stays unsaved (and its autosave is kept) */
   d.path = p; d.fileRes = d.minRes = d.res || 1; d.dirty = (d.changes || 0) !== c0; d.fullResSource = false; updateTitle(); addRecent(p); saveThumb(d, p); if (!SELFTEST && !d.dirty) clearAutosave().catch(e => api.log('autosave', e && e.message)); toast('Kaydedildi: ' + p.split(/[\\/]/).pop()); return true; }
@@ -923,13 +929,14 @@ const fileSafe = (s) => String(s || 'Adsız').replace(/[\\/:*?"<>|]/g, '_');
 // the weapon template of a project; one that is not installed (e.g. a set the public build leaves out) gets a clear message instead of the raw IPC error
 // (translated here: inside 'Açılamadı: ' + message the toast's own lookup cannot match the pattern)
 async function gunMeta(id) { try { return await api.guns.meta(id); } catch (e) { api.log('guns.meta', id, e && e.message); const err = new Error(tr(`"${id}" silah şablonu bu sürümde yüklü değil.`)); err.noTemplate = true; throw err; } }
-async function openProject(p) { /* a file that was moved or deleted: a plain message, and it leaves the recent list */
-  if (!(await api.fs.exists(p))) { toast(tr('Dosya bulunamadı (taşınmış ya da silinmiş olabilir):') + ' ' + p.split(/[\\/]/).pop(), 5000); if ((S.recent || []).includes(p)) { S.recent = S.recent.filter(x => x !== p); saveSettings(); if (!S.doc) showHome(); } return; }
-  try { toast('Açılıyor…', 8000); const json = await api.gz.unpack(await api.fs.read(p)); const pj = JSON.parse(json); const meta = pj.gun === 'custom' ? pj.meta : await gunMeta(pj.gun); const { doc, extra } = await deserialize(json, meta, await api.guns.dir(meta.id)); doc.path = p; doc.edits = { L: 1, R: 1 }; applyExtra(doc, extra); doc.fileRes = fileResOf(extra, doc); doc.minRes = Math.min(doc.fileRes, doc.res ?? 1); doc.fullResSource = fullResOf(doc); setDoc(doc); if (extra.fg) S.setFg(extra.fg); if (extra.bg) S.setBg(extra.bg); addRecent(p);
+// true once the project is on screen; recent: false keeps it out of Son projeler (a safety copy)
+async function openProject(p, { recent = true } = {}) { /* a file that was moved or deleted: a plain message, and it leaves the recent list */
+  if (!(await api.fs.exists(p))) { toast(tr('Dosya bulunamadı (taşınmış ya da silinmiş olabilir):') + ' ' + p.split(/[\\/]/).pop(), 5000); if ((S.recent || []).includes(p)) { S.recent = S.recent.filter(x => x !== p); saveSettings(); if (!S.doc) showHome(); } return false; }
+  try { toast('Açılıyor…', 8000); const json = await api.gz.unpack(await api.fs.read(p)); const pj = JSON.parse(json); const meta = pj.gun === 'custom' ? pj.meta : await gunMeta(pj.gun); const { doc, extra } = await deserialize(json, meta, await api.guns.dir(meta.id)); doc.path = p; doc.edits = { L: 1, R: 1 }; applyExtra(doc, extra); doc.fileRes = fileResOf(extra, doc); doc.minRes = Math.min(doc.fileRes, doc.res ?? 1); doc.fullResSource = fullResOf(doc); setDoc(doc); if (extra.fg) S.setFg(extra.fg); if (extra.bg) S.setBg(extra.bg); if (recent) addRecent(p);
     if (extra._scale < 1) toast('Bu proje tam çözünürlükte kaydedilmiş. Hafif modda yarım çözünürlükte açıldı; dosyadaki ayrıntıyı korumak için Farklı Kaydet kullan.', 8000);
     else if (extra._scale > 1) toast('Bu proje Hafif modda (yarım çözünürlük) kaydedilmiş; tam boyuta büyütülerek açıldı.', 6000);
-    else toast('Açıldı: ' + p.split(/[\\/]/).pop()); }
-  catch (e) { console.error(e); toast('Açılamadı: ' + e.message, e && e.noTemplate ? 8000 : 4000); } }
+    else toast('Açıldı: ' + p.split(/[\\/]/).pop()); return true; }
+  catch (e) { console.error(e); toast('Açılamadı: ' + e.message, e && e.noTemplate ? 8000 : 4000); return false; } }
 function addRecent(p) { S.recent = [p, ...(S.recent || []).filter(x => x !== p)].slice(0, 8); saveSettings(); }
 // a fingerprint of the project file's full path (slashes and case normalized) for bilgi.json: two FNV-1a lanes, so an export folder tells this project apart from another one with the same file name without storing the path (which would show the user name)
 const projKey = (p) => { if (!p) return ''; const s = p.replace(/\//g, '\\').toLowerCase(); let a = 0x811c9dc5, b = 0x9e3779b9; for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); a = Math.imul(a ^ c, 0x01000193); b = (Math.imul(b ^ c, 0x85ebca6b) + i) | 0; } return (a >>> 0).toString(16).padStart(8, '0') + (b >>> 0).toString(16).padStart(8, '0'); };
@@ -965,9 +972,9 @@ async function exportMaps(dirArg) {
   const m = d.meta; let py = await api.app.text('blender/skin_uygula.py');
   py = py.replaceAll('__GUN_NAME__', m.name).replaceAll('__ID__', m.id.toUpperCase()).replace('__MODEL__', `weapon_${m.id}.obj`).replace('__U_Z__', `(${m.z[0]}, ${m.z[1]})`).replace('__V_Y__', `(${m.y[0]}, ${m.y[1]})`).replace('__ASPECT__', (m.H / m.W).toFixed(4));
   await api.fs.writeText(base + 'blender_uygula.py', py); await api.fs.writeText(base + `weapon_${m.id}.obj`, foldedObj(await api.guns.model(m.id), m, tops)); await api.fs.writeText(base + 'bilgi.json', JSON.stringify({ ...m, app: 'Iris', project: d.path ? d.path.split(/[\\/]/).pop() : '', projectKey: projKey(d.path), exported: new Date().toISOString() }, null, 2)); d.exportDir = base;
-  } catch (e) { console.error(e); toast(`Dışa aktarılamadı: ${e.message}`, 6000); return; }
+  } catch (e) { console.error(e); toast(`Dışa aktarılamadı: ${e.message}`, 6000); return false; }
   finally { release(col, bl, mc); releaseScratch(); busy.remove(); }
-  toast(tr('Dışa aktarıldı →') + ' ' + dir, 4000); /* the folder path stays as it is: translated apart from it (a path with - or \ split the sentence) */ if (!dirArg) api.shell.open(dir);
+  toast(tr('Dışa aktarıldı →') + ' ' + dir, 4000); /* the folder path stays as it is: translated apart from it (a path with - or \ split the sentence) */ if (!dirArg) api.shell.open(dir); return true;
 }
 function blurMap(col, mask, B) { const W = col.width, H = col.height, w = Math.ceil(W / B), hh = Math.ceil(H / B); const t = canvas(W, H, 'scratch'), tg = t.getContext('2d'); tg.drawImage(col, 0, 0); tg.globalCompositeOperation = 'destination-in'; tg.drawImage(mask, 0, 0, W, H);
   const s = canvas(w, hh, 'export'), sg = s.getContext('2d', { willReadFrequently: true }); sg.imageSmoothingQuality = 'high'; sg.drawImage(t, 0, 0, w, hh); release(t); const id = sg.getImageData(0, 0, w, hh), p = id.data;
@@ -981,11 +988,12 @@ async function requestClose() { if (S.doc && (S.doc.dirty || floatPending())) { 
 
 // ---------- home / documents ----------
 let GUNS = [];
-async function showHome() {
+let homeSeq = 0;
+async function showHome() { const seq = ++homeSeq, stale = () => seq !== homeSeq || !!S.doc;   /* typing in the search starts a new one while this one still waits: only the newest fills the lists */
   /* the closed document's history, canvases and 3D maps are released (the largest avoidable memory on the home screen) */
   /* the layers panel is emptied too: its rows' handlers hold the layer objects, which kept the whole closed document (layers, masks, selection, templates) alive */
   $('#editor').hidden = true; $('#home').hidden = false; toggle3d(false); if (S.doc) { dropDocState(); delete maps3d.L; delete maps3d.R; maps3d.rev = {}; } S.doc = null; buildLayers(S); updateTitle();
-  if (!GUNS.length) GUNS = await api.guns.list(); const dir = await api.guns.dir(), pdir = await api.guns.packDir(); const q = ($('#gunSearch').value || '').toLowerCase();
+  if (!GUNS.length) GUNS = await api.guns.list(); const dir = await api.guns.dir(), pdir = await api.guns.packDir(); if (stale()) return; const q = ($('#gunSearch').value || '').toLowerCase();
   const grid = $('#gunGrid'); grid.innerHTML = ''; const cats = ['Tüfek', 'Keskin Nişancı', 'Tabanca', 'Hafif Makineli', 'Pompalı', 'Ağır Makineli', 'Bıçak', 'Diğer'];
   const catOf = (g) => (cats.includes(g.category) ? g.category : 'Diğer'), match = (g) => !q || g.name.toLowerCase().includes(q) || g.id.includes(q);
   /* a card: click opens a new skin; the star keeps the template in "Favoriler" at the top (remembered) */
@@ -1003,10 +1011,11 @@ async function showHome() {
   for (const c of cats) { const list = inSet.filter(g => catOf(g) === c && match(g)); if (!list.length) continue;
     grid.append(h('div', { class: 'cat-title' }, c), h('div', { class: 'cat-grid' }, list.map(card))); } }
   /* safety copies of work closed with 'Kaydetme' (askUnsaved) */
-  { const dl = await api.user.readJson('atilan.json', []) || [], el = $('#discarded') || (() => { const e = h('div', { id: 'discarded' }); $('#recent').after(e); return e; })(); el.innerHTML = '';
+  { const dl = await api.user.readJson('atilan.json', []) || []; if (stale()) return; const el = $('#discarded') || (() => { const e = h('div', { id: 'discarded' }); $('#recent').after(e); return e; })(); el.innerHTML = '';
     if (dl.length) { el.append(h('span', { style: 'color:var(--dim);margin-right:4px' }, 'Kurtarılabilir çalışmalar:')); for (const it of dl) el.append(h('span', { class: 'rc', title: new Date(it.time).toLocaleString(), 'data-noi18n': '', onclick: () => openDiscarded(it) }, it.name)); } }
   /* recent projects as cards: the left face's picture (saved with the project), file name, weapon, when; ✕ takes one off the list */
-  const rc = $('#recent'); rc.innerHTML = ''; if ((S.recent || []).length) { const idx = await api.user.readJson('thumbs.json', {}) || {}, tdir = (await api.user.path()) + '\\thumbs\\';
+  const idx = await api.user.readJson('thumbs.json', {}) || {}, tdir = (await api.user.path()) + '\\thumbs\\'; if (stale()) return;
+  const rc = $('#recent'); rc.innerHTML = ''; if ((S.recent || []).length) {
     rc.append(h('div', { class: 'rc-head' }, 'Son projeler'));
     for (const p of S.recent) { const key = projKey(p), info = idx[key], img = h('img', { class: 'pc-img', src: fileUrl(tdir + key + '.png') + '?' + (info ? info.time : 0), alt: '' }); img.onerror = () => img.replaceWith(h('div', { class: 'pc-img pc-none' }, '◇'));
       rc.append(h('div', { class: 'pcard', title: p, onclick: () => openProject(p) }, img, h('div', { class: 'pc-n', 'data-noi18n': '' }, p.split(/[\\/]/).pop().replace(/\.kskin$/i, '')),
@@ -1020,13 +1029,13 @@ async function newDoc(id) { toast('Şablon yükleniyor…', 6000); let meta, doc
 function showDocName(d) { const own = !!d.meta.custom && d.meta.name !== 'Adsız', nm = () => h('span', own ? { 'data-noi18n': '' } : {}, d.meta.name);
   $('#stDoc').replaceChildren(nm(), ` · ${d.W} × ${d.H} px`); if (d.meta.custom) $('#docName').replaceChildren(nm(), `  ·  ${d.W} × ${d.H} px`); else $('#docName').textContent = ''; }
 // what belongs to the closed document goes with it: a stroke in progress, undo history, float, mask editing, multi-selection, the stroke scratch canvases
-function dropDocState() { if (S.tool && S.tool.abort) S.tool.abort(); S.hist.clear(); S.float = null; S.live = null; S.maskEdit = false; S.multi = null; S.guideDrag = null; clearTimeout(mirrorTimer); Stroke.release(); idleKick(); }
+function dropDocState() { if (S.tool && S.tool.abort) S.tool.abort(); S.hist.clear(); S.float = null; S.live = null; S.maskEdit = false; S.multi = null; S.guideDrag = null; clearTimeout(mirrorTimer); lastAutoKey = ''; Stroke.release(); idleKick(); }
 // ---------- wear levels (wear.js): one value per skin, a mask per face, nothing painted is changed ----------
 function applyWear(d = S.doc) { if (!d) return; for (const s of ['L', 'R']) { const f = d.faces[s], key = d.meta.custom ? '' : `wear:${d.wear.toFixed(3)}:${d.W}x${d.H}`;
     if (f._wearKey === key) continue; f._wearKey = key; if (f.wearMask) release(f.wearMask); f.wearMask = d.meta.custom || !(d.wear > 0) ? null : wearMask(d.tpl[s] && d.tpl[s].lines, d.W, d.H, d.wear, 1, PERF.mode === 'hafif' ? 1280 : 2048); } }
 function syncWearUi() { const d = S.doc, box = $('#wearBox'); if (!box) return; box.hidden = !d || !!d.meta.custom; if (!d) return; $('#wearR').value = Math.round((d.wear || 0) * 1000); $('#wearN').textContent = wearName(d.wear || 0); $('#wearV').textContent = (d.wear || 0).toFixed(2); }
 /* a new wear value: masks rebuilt, the view and the 3D maps redrawn (the slider: live while dragging, one undo step when let go) */
-function setWear(v, d = S.doc) { if (!d) return; d.wear = Math.max(0, Math.min(1, v)); applyWear(d); syncWearUi(); S.faceRev.L++; S.faceRev.R++; d.edits.L++; d.edits.R++; S.view.redraw(); S.schedule3d(); }
+function setWear(v, d = S.doc) { if (!d) return; d.wear = Math.max(0, Math.min(1, v)); applyWear(d); syncWearUi(); S.faceRev.L++; S.faceRev.R++; S.view.redraw(); S.schedule3d(); }
 S.setWear = setWear; S.applyWear = applyWear;
 /* 🧵 Dikiş: the automatic seam (doc.js seamOn): on / off and the band width, one undo step; the 3D maps and every export follow */
 function syncSeamUi() { const d = S.doc, b = $('#seamBtn'); if (!b) return; b.hidden = !d || !!d.meta.custom; if (!d) return; b.classList.toggle('on', !!(d.seam && d.seam.on)); }
@@ -1036,18 +1045,21 @@ async function seamDialog() { const d = S.doc; if (!d || d.meta.custom) return; 
     ...(d.seamLines && d.seamLines.length ? [] : [{ type: 'info', label: 'Bu şablonun modeli okunamadı; dikiş çizgileri bilinmiyor.' }]),
     { key: 'on', label: 'Yumuşak geçiş açık', type: 'check', value: cur.on !== false }], ok: 'Uygula' });
   if (!v) return; const old = { ...cur }, neu = { on: !!v.on, w: cur.w || 16 }; if (old.on === neu.on) return;
-  setSeam(neu, d); S.commit({ label: 'Dikiş', bytes: 0, undo() { setSeam(old, d); }, redo() { setSeam(neu, d); } }); toast(neu.on ? 'Dikiş: üst ve alt yüzlerde iki yarı yumuşakça birleşir.' : 'Dikiş: yumuşak geçiş kapalı.', 3500); }
+  setSeam(neu, d); S.commit({ label: 'Dikiş', bytes: 0, docWide: true, undo() { setSeam(old, d); }, redo() { setSeam(neu, d); } }); toast(neu.on ? 'Dikiş: üst ve alt yüzlerde iki yarı yumuşakça birleşir.' : 'Dikiş: yumuşak geçiş kapalı.', 3500); }
 $('#seamBtn').onclick = () => seamDialog(); S.seamDialog = seamDialog;
 /* the skin's maps at all five wear levels, one subfolder each (the value in the middle of each CS range); the wear is put back afterwards */
 const WEAR_EXPORT = [[0.03, '1_Fabrikadan_Yeni'], [0.11, '2_Az_Kullanilmis'], [0.26, '3_Gorevde_Kullanilmis'], [0.41, '4_Epey_Asinmis'], [0.6, '5_Savas_Gormus']];
-async function exportWearLevels(dirArg) { const d = S.doc; if (d.meta.custom) { toast('Aşınma seviyeleri silah skinlerinde çalışır.'); return; } if (S.float) S.commitFloat('Taşı');
-  const dir = dirArg || await api.dlg.dir({ title: 'Aşınma seviyelerinin kaydedileceği klasör' }); if (!dir) return; const w0 = d.wear || 0, root = dir.replace(/[\\/]+$/, '');
-  try { for (const [v, n] of WEAR_EXPORT) { setWear(v, d); await exportMaps(root + '\\' + n); } } finally { setWear(w0, d); }
+async function exportWearLevels(dirArg) { const d = S.doc; if (d.meta.custom) { toast('Aşınma seviyeleri silah skinlerinde çalışır.'); return; } if (S.float) S.commitFloat('Taşı'); if (!dirArg) await offerMirror('export');
+  const dir = dirArg || await api.dlg.dir({ title: 'Aşınma seviyelerinin kaydedileceği klasör' }); if (!dir) return; const w0 = d.wear || 0, last = d.exportDir, root = dir.replace(/[\\/]+$/, '');
+  if (!dirArg) { let old = false; for (const [, n] of WEAR_EXPORT) old = old || await api.fs.exists(`${root}\\${n}\\skin_SOL.png`);
+    if (old && !(await confirmBox('Klasörde önceki dışa aktarım var', 'Bu klasörde daha önce dışa aktarılmış dokular var. Üzerine yazılırsa eski dosyalar kaybolur. Devam edilsin mi? (Her skin için ayrı klasör seçmen önerilir.)', 'Üzerine yaz'))) return; }
+  /* the first level that cannot be written ends it (exportMaps has shown why); "export again" keeps its own folder, not the last level's */
+  try { for (const [v, n] of WEAR_EXPORT) { setWear(v, d); if (!(await exportMaps(root + '\\' + n))) return; } } finally { setWear(w0, d); d.exportDir = last; }
   toast(tr('Beş aşınma seviyesi dışa aktarıldı →') + ' ' + root, 5000); if (!dirArg) api.shell.open(root); }
 S.exportWearLevels = exportWearLevels;
 { const r = $('#wearR'); let w0 = null, raf = 0; r.addEventListener('pointerdown', () => { if (S.doc) w0 = S.doc.wear || 0; });
   r.addEventListener('input', () => { if (!S.doc) return; if (w0 == null) w0 = S.doc.wear || 0; const v = r.value / 1000; $('#wearN').textContent = wearName(v); $('#wearV').textContent = v.toFixed(2); cancelAnimationFrame(raf); raf = requestAnimationFrame(() => setWear(v)); });
-  r.addEventListener('change', () => { const d = S.doc; if (!d || w0 == null) return; const a = w0, b = r.value / 1000; w0 = null; setWear(b); if (a === b) return; S.commit({ label: 'Aşınma', bytes: 0, undo() { setWear(a, d); }, redo() { setWear(b, d); } }); }); }
+  r.addEventListener('change', () => { const d = S.doc; if (!d || w0 == null) return; const a = w0, b = r.value / 1000; w0 = null; setWear(b); if (a === b) return; S.commit({ label: 'Aşınma', bytes: 0, docWide: true, undo() { setWear(a, d); }, redo() { setWear(b, d); } }); }); }
 function setDoc(doc) {
   dropDocState(); S.doc = doc; S.faceRev = { L: 1, R: 1 }; $('#home').hidden = true; $('#editor').hidden = false;
   $$('.side-tab').forEach(b => b.classList.toggle('on', b.dataset.side === doc.side)); showDocName(doc);
@@ -1317,7 +1329,7 @@ async function bakeCmd() {
     /* a new bake replaces the old one; both layers go on top of the stack */
     const keep = f.layers.filter(l => !l.bake); f.layers = [...keep, A, E]; f.active = Math.min(f.active, f.layers.length - 1); after[s] = snapFace(f); }
   const bytes = sides.reduce((n, s) => n + onlyBytes(before[s].layers, after[s].layers), 0);
-  S.commit({ label: 'Bake', bytes, undo() { for (const s of sides) restoreFace(d.faces[s], before[s]); }, redo() { for (const s of sides) restoreFace(d.faces[s], after[s]); } });
+  S.commit({ label: 'Bake', bytes, docWide: true, undo() { for (const s of sides) restoreFace(d.faces[s], before[s]); }, redo() { for (const s of sides) restoreFace(d.faces[s], after[s]); } });
   for (const s of sides) S.faceRev[s]++; buildLayers(S); S.view.redraw(); update3d(true);
   toast(sides.length === 2 ? 'Bake iki yüze de eklendi (en üstte iki "Bake" katmanı).' : 'Bake eklendi; aynalı yüz canlı aynayla güncellenir.', 4500);
 }
@@ -1325,15 +1337,18 @@ S.bakeCmd = bakeCmd;
 S.splitByParts = splitByParts; S.partStats = partStats; S.nameParts = nameParts; S.segmentBody = segmentBody;
 
 // ---------- autosave & crash recovery ----------
-const AUTOSAVE_EVERY = 3 * 60 * 1000; let lastAutoKey = '', lastAutoAt = 0, autosaving = false;
+const AUTOSAVE_EVERY = 3 * 60 * 1000; let lastAutoKey = '', lastAutoAt = 0, autoRun = null;
 const autoPaths = async () => { const u = (await api.user.path()) + '\\autosave'; return { file: u + '\\son_calisma.kskin', info: 'autosave.json' }; };
 // S.autosaveHold: a backup that was not recovered (kept, or the recovery failed) and could not be copied aside stays untouched this session
-async function autosaveNow() { const d = S.doc; if (!d || autosaving || S.live || S.float || S.autosaveHold) return; autosaving = true;
-  try { const p = await autoPaths(), json = await serialize(d, { fg: S.fg, bg: S.bg, guides: d.guides || null, autosave: true, fullResSource: !!d.fullResSource, fileRes: d.fileRes || null, minRes: d.minRes ?? null, mirrorLink: d.mirrorLink ? { from: d.mirrorLink.from, to: d.mirrorLink.to } : null }); await api.fs.write(p.file, await api.gz.pack(json));
-    await api.user.writeJson(p.info, { time: Date.now(), name: d.path ? d.path.split(/[\\/]/).pop() : (d.meta.custom ? d.meta.name : d.meta.name + ' skin'), path: d.path || null }); lastAutoAt = Date.now(); } catch (e) { api.log('autosave', e.message); } finally { autosaving = false; } }
-async function clearAutosave() { if (S.autosaveHold) return; const p = await autoPaths(); await api.fs.del(p.file); await api.user.writeJson(p.info, null); lastAutoKey = ''; }
-setInterval(() => { if (SELFTEST || !S.doc || !S.doc.dirty || Date.now() - lastAutoAt < AUTOSAVE_EVERY) return; const key = S.hist.pos + ':' + S.faceRev.L + ':' + S.faceRev.R; if (key === lastAutoKey) return; lastAutoKey = key;
-  (window.requestIdleCallback || setTimeout)(() => autosaveNow(), { timeout: 2000 }); }, 20000);
+// true when the work is in the slot; one run at a time (autoRun)
+function autosaveNow() { const d = S.doc; if (!d || autoRun || S.live || S.float || S.autosaveHold) return Promise.resolve(false); return autoRun = writeAutosave(d).finally(() => { autoRun = null; }); }
+async function writeAutosave(d) {
+  try { const p = await autoPaths(), json = await serialize(d, { ...projectExtra(d), autosave: true, fullResSource: !!d.fullResSource, fileRes: d.fileRes || null, minRes: d.minRes ?? null }); await api.fs.write(p.file, await api.gz.pack(json));
+    await api.user.writeJson(p.info, { time: Date.now(), name: d.path ? d.path.split(/[\\/]/).pop() : (d.meta.custom ? d.meta.name : d.meta.name + ' skin'), path: d.path || null }); return true; } catch (e) { api.log('autosave', e.message); return false; } finally { lastAutoAt = Date.now(); } }
+async function clearAutosave() { if (S.autosaveHold) return; /* a backup still being written would land after the delete and be offered as lost work */ if (autoRun) await autoRun; const p = await autoPaths(); await api.fs.del(p.file); await api.user.writeJson(p.info, null); lastAutoKey = ''; }
+setInterval(() => { if (SELFTEST || !S.doc || !S.doc.dirty || Date.now() - lastAutoAt < AUTOSAVE_EVERY) return; const key = S.hist.pos + ':' + S.faceRev.L + ':' + S.faceRev.R; if (key === lastAutoKey) return;
+  /* the state counts as saved only after the write worked (a pending transform or a full disk: tried again) */
+  requestIdleCallback(async () => { const d = S.doc; if (await autosaveNow() && S.doc === d) lastAutoKey = key; }, { timeout: 2000 }); }, 20000);
 async function offerRecovery() { const p = await autoPaths(), info = await api.user.readJson(p.info, null); if (!info || !(await api.fs.exists(p.file))) return;
   const mins = Math.max(1, Math.round((Date.now() - info.time) / 60000)); S.recoveryPending = true; let ok;
   try { ok = await dialog({ title: 'Kaydedilmemiş çalışma bulundu', ok: 'Kurtar', cancel: 'Sil', fields: [{ type: 'info', label: `Uygulama son kapanışta düzgün kapanmamış. "${info.name}" çalışmasının ${mins} dakika önceki otomatik yedeği var. Kurtarılsın mı?` }] });
@@ -1402,7 +1417,8 @@ async function exportRoblox(dirArg, studsArg) { const d = S.doc; if (d.meta.cust
   /* the file names are fixed per weapon: an earlier export of this weapon in the same folder is replaced only after a yes */
   if (!dirArg && await api.fs.exists(base + '_roblox.obj') && !(await confirmBox('Klasörde önceki dışa aktarım var', `Bu klasörde ${d.meta.name} için daha önce Roblox'a aktarılmış dosyalar var. Üzerine yazılırsa eski dosyalar kaybolur. Devam edilsin mi?`, 'Üzerine yaz'))) return;
   toast('Roblox için hazırlanıyor…', 15000); await new Promise(r => setTimeout(r, 30)); let A = null, obj = null;
-  try { A = buildAtlas(d, size); obj = robloxObj(await api.guns.model(d.meta.id), d.meta, A.lay, studs); for (const [k, c] of [['ColorMap', A.col], ['MetalnessMap', A.met], ['RoughnessMap', A.rou], ['NormalMap', A.nor], ['EmissiveMask', A.emi]]) if (c) await api.fs.write(`${base}_${k}.png`, await canvasToPngBytes(c));
+  try { if (syncMirror()) { buildLayers(S); S.view.redraw(); S.schedule3d(); } A = buildAtlas(d, size); obj = robloxObj(await api.guns.model(d.meta.id), d.meta, A.lay, studs); for (const [k, c] of [['ColorMap', A.col], ['MetalnessMap', A.met], ['RoughnessMap', A.rou], ['NormalMap', A.nor], ['EmissiveMask', A.emi]]) if (c) await api.fs.write(`${base}_${k}.png`, await canvasToPngBytes(c));
+    /* nothing glows any more: the mask of an earlier export must not stay beside the new maps */ if (!A.emi) await api.fs.del(base + '_EmissiveMask.png');
     await api.fs.writeText(base + '_roblox.obj', obj.text); { const tr0 = currentLang() === 'tr'; await api.fs.writeText(dir.replace(/[\\/]+$/, '') + (tr0 ? '\\ROBLOX_KURULUM.txt' : '\\ROBLOX_SETUP.txt'), (tr0 ? ROBLOX_README : ROBLOX_README_EN)(d.meta, obj.parts, studs, !!A.emi)); } }
   catch (e) { console.error(e); toast(`Dışa aktarılamadı: ${e.message}`, 6000); return; }
   finally { if (A) release(A.col, A.met, A.rou, A.nor, A.emi); releaseScratch(); }
@@ -1502,7 +1518,7 @@ async function newImageDialog() {
     onChange: (vv) => { if (vv.preset && vv.preset !== 'custom' && vv._last !== vv.preset) { const [w, hh] = vv.preset.split('x').map(Number); vv.W = w; vv.H = hh; vv._last = vv.preset; const rows = document.querySelectorAll('.modal .row'); rows[2].querySelector('input').value = w; rows[3].querySelector('input').value = hh; } } });
   if (!v) return; const W = clamp(Math.round(+v.W), 1, maxSide()), H = clamp(Math.round(+v.H), 1, maxSide());
   const bg = { white: '#ffffff', black: '#000000', transparent: null, fg: S.fg, bgc: S.bg }[v.bg];
-  if (S.doc && S.doc.dirty && !(await confirmBox('Yeni resim', 'Açık belgedeki kaydedilmemiş değişiklikler kaybolacak. Devam edilsin mi?', 'Devam'))) return;
+  if (!(await askUnsaved('Yeni resim'))) return;
   createImageDoc({ name: v.name || 'Adsız', W, H, bgColor: bg }); toast(`${W} × ${H} px boş resim hazır.`);
 }
 async function openImageAsDoc(p) { try { const img = await imageFromBytes(await api.fs.read(p), mimeOf(p)); let W = img.width, H = img.height; const k = Math.min(1, maxSide() / Math.max(W, H)); if (k < 1) { W = Math.round(W * k); H = Math.round(H * k); toast(`Resim çok büyüktü, ${W} × ${H} px'e küçültüldü.`, 3500); }
@@ -1536,11 +1552,15 @@ async function resizeDoc(kind) {
   /* undo brings the selection back (at the old size); apply and redo clear it as before */
   /* (by reference: selections are immutable) */
   before.sel = { L: d.faces.L.sel || null, R: d.faces.R.sel || null };
+  /* guides and pen paths follow the pixels */
+  const mx = kind === 'image' ? (x) => x * kx : (x) => x + ox, my = kind === 'image' ? (y) => y * ky : (y) => y + oy, pt = (q) => q && [mx(q[0]), my(q[1])];
+  before.guides = d.guides; after.guides = d.guides && { v: d.guides.v.map(x => Math.round(mx(x))).filter(x => x >= 0 && x <= NW), h: d.guides.h.map(y => Math.round(my(y))).filter(y => y >= 0 && y <= NH) };
+  const pathAt = (P) => P && { ...P, pts: P.pts.map(q => ({ ...q, x: mx(q.x), y: my(q.y), hi: pt(q.hi), ho: pt(q.ho) })) }; before.path = {}; after.path = {}; for (const s of ['L', 'R']) { before.path[s] = d.faces[s].path; after.path[s] = pathAt(d.faces[s].path); }
   for (const s of ['L', 'R']) for (const L of d.faces[s].layers) { if (L.mask) { before.masks.push([L, L.mask]); const mc = canvas(NW, NH, 'mask'), mg = mc.getContext('2d'); mg.imageSmoothingQuality = 'high'; if (kind === 'image') mg.drawImage(L.mask, 0, 0, NW, NH); else { mg.fillStyle = '#fff'; mg.fillRect(0, 0, NW, NH); mg.clearRect(ox, oy, d.W, d.H); mg.drawImage(L.mask, ox, oy); } after.masks.push([L, mc]); }
     if (!isPixel(L)) continue; if (L.empty && !L.text) { before.layers.push([L, null, null, null]); after.layers.push([L, null, null, null]); continue; } before.layers.push([L, L.canvas, L.ctx, L.text]); const c = canvas(NW, NH, 'layer'), g = c.getContext('2d'); g.imageSmoothingQuality = 'high';
     if (kind === 'image') g.drawImage(L.canvas, 0, 0, NW, NH); else g.drawImage(L.canvas, ox, oy);
     const t = L.text ? (kind === 'image' ? { ...L.text, x: L.text.x * kx, y: L.text.y * ky, size: Math.max(1, Math.round(L.text.size * Math.sqrt(kx * ky))) } : { ...L.text, x: L.text.x + ox, y: L.text.y + oy }) : null; after.layers.push([L, c, g, t]); }
-  const put = (st) => { d.W = st.W; d.H = st.H; d.meta = st.meta; for (const s of ['L', 'R']) { d.faces[s].w = st.W; d.faces[s].h = st.H; d.faces[s].sel = (st.sel && st.sel[s]) || null; d.faces[s].selRev++; } for (const [L, c, g, t] of st.layers) { L.canvas = c; L.ctx = g; L.text = t; L.touch(); } for (const [L, m] of st.masks || []) { L.mask = m; L.touch(); } for (const s of ['L', 'R']) for (const L of d.faces[s].layers) { L.w = st.W; L.h = st.H; }
+  const put = (st) => { d.W = st.W; d.H = st.H; d.meta = st.meta; d.guides = st.guides; for (const s of ['L', 'R']) { d.faces[s].path = st.path[s]; d.faces[s].w = st.W; d.faces[s].h = st.H; d.faces[s].sel = (st.sel && st.sel[s]) || null; d.faces[s].selRev++; } for (const [L, c, g, t] of st.layers) { L.canvas = c; L.ctx = g; L.text = t; L.touch(); } for (const [L, m] of st.masks || []) { L.mask = m; L.touch(); } for (const s of ['L', 'R']) for (const L of d.faces[s].layers) { L.w = st.W; L.h = st.H; }
     if (st.tpl) d.tpl = st.tpl; else { d.blankTemplates(); st.tpl = d.tpl; } showDocName(d); S.view.invalidate(); S.view.fit(); };
   put(after); S.commit({ label: kind === 'image' ? 'Görüntü boyutu' : 'Tuval boyutu', bytes: NW * NH * 4 * before.layers.length, undo() { put(before); }, redo() { put(after); } });
 }

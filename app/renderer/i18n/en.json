@@ -80,7 +80,6 @@
  "Açık": "Light",
  "Açık belge tam çözünürlüğe büyütülsün mü? Geri alma geçmişi temizlenir. Büyütmek ayrıntı eklemez; bundan sonra boyananlar tam çözünürlükte olur.": "Upscale the open document to full resolution? The undo history will be cleared. Upscaling adds no detail; what you paint from now on will be at full resolution.",
  "Açık belge yarım çözünürlüğe çevrilsin mi? Geri alma geçmişi temizlenir. Çevirmezsen bu belge tam çözünürlükte kalır; yeni açılan belgeler yarım çözünürlükte çalışır.": "Convert the open document to half resolution? The undo history will be cleared. If you don't, this document stays at full resolution; newly opened documents run at half resolution.",
- "Açık belgedeki kaydedilmemiş değişiklikler kaybolacak. Devam edilsin mi?": "Unsaved changes in the open document will be lost. Continue?",
  "Açıkken kaynak her darbede kalemle birlikte kayar": "When on, the source moves with the pen on every stroke",
  "Açıklaştır": "Lighten",
  "Açıklık": "Lightness",
