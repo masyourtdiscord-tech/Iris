@@ -19,6 +19,8 @@ export function copyOf(o, name = o.name) { const n = new Layer(name, o.w, o.h, o
 /* a fingerprint of what the system clipboard gives back: tells the app's own copy from a picture copied elsewhere */
 const sigOf = (url) => { if (!url) return null; let x = 2166136261; const st = Math.max(1, Math.floor(url.length / 4096)); for (let i = 0; i < url.length; i += st) x = Math.imul(x ^ url.charCodeAt(i), 16777619); return url.length + ':' + (x >>> 0); };
 const dataUrl = (c) => new Promise((res, rej) => c.toBlob((b) => { if (!b) { rej(new Error('png')); return; } const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => rej(r.error); r.readAsDataURL(b); }, 'image/png'));
+/* width x height of a PNG data URL, from its header */
+const sizeOf = (url) => { try { const h = atob(url.slice(url.indexOf(',') + 1).slice(0, 32)), n = (i) => ((h.charCodeAt(i) << 24) | (h.charCodeAt(i + 1) << 16) | (h.charCodeAt(i + 2) << 8) | h.charCodeAt(i + 3)) >>> 0; return n(16) + 'x' + n(20); } catch (e) { return ''; } };
 const crop = (c, b) => { const n = canvas(b.w, b.h); n.getContext('2d').drawImage(c, b.x, b.y, b.w, b.h, 0, 0, b.w, b.h); return n; };
 const LOCKED = 'Katman kilitli (Katmanlar panelinden kilidi aç).';
 
@@ -33,7 +35,9 @@ export function setupClipboard(S, io) {
   /* cl becomes the clipboard. cl.canvas (the picture at cl.x, cl.y) goes to the system too; Paste waits for cl.ready, so Ctrl+C, Ctrl+V in a row never brings the picture that was there before.
      Copies in a row are written one after the other: a big first picture must not arrive after the second one */
   const keep = (cl) => { const d = S.doc, old = S.clip; Object.assign(cl, { W: d.W, H: d.H, gun: d.meta.custom ? null : d.meta.id, sig: null }); S.clip = cl; if (old) release(old.canvas, ...(old.layers || []).flatMap(l => [l.px, l.mask]));
-    cl.ready = (async () => { if (old && old.ready) await old.ready; if (S.clip !== cl) return; try { if (cl.canvas) cl.local = !(await api.clip.writeImage(await dataUrl(cl.canvas))); else cl.local = true; } catch (e) { cl.local = true; } try { cl.sig = sigOf(await api.clip.image()); } catch (e) { /* cannot be read: Paste uses the app's own copy */ } })(); };
+    cl.ready = (async () => { if (old && old.ready) await old.ready; if (S.clip !== cl) return; const want = cl.canvas ? cl.canvas.width + 'x' + cl.canvas.height : '';
+      /* a write can be lost while another program holds the clipboard: what is there is read back, and written again when it is not this picture */
+      try { const png = want ? await dataUrl(cl.canvas) : null; cl.local = true; for (let n = 0; n < 3 && cl.local && S.clip === cl; n++) { if (png) await api.clip.writeImage(png); const back = await api.clip.image(); cl.sig = sigOf(back); if (!png) break; cl.local = !back || sizeOf(back) !== want; } } catch (e) { cl.local = true; /* Paste uses the app's own copy */ } })(); };
   const picture = (c, extra) => { const bb = maskBBox(c); if (!bb) { release(c); return false; } const p = crop(c, bb); release(c); keep({ kind: 'pixels', canvas: p, x: bb.x, y: bb.y, ...extra }); return true; };
 
   async function copy(cut = false) { const d = S.doc, f = d.face, L = d.layer, sel = f.sel; if (!L) return; const mt = S.maskTarget();

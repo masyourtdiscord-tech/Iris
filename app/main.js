@@ -269,15 +269,17 @@ ipcMain.handle('win:title', (_e, t) => { if (win) win.setTitle(t); });
 ipcMain.handle('win:close', () => { if (win) { win.__forceClose = true; win.close(); } });
 /* Electron 45 replaced clipboard.readImage / writeImage with the asynchronous read() / write() of ClipboardItem objects (the old
    calls no longer exist, so copy and paste threw). Both forms are handled; neither handler throws: no image is null, a failed write is false. */
-ipcMain.handle('clip:image', async () => { const { clipboard } = require('electron');
+const clipImage = async (seen) => { const { clipboard } = require('electron');
   try {
     if (typeof clipboard.readImage === 'function') { const img = clipboard.readImage(); return img.isEmpty() ? null : img.toDataURL(); }
-    for (const it of await clipboard.read()) { const types = it.types || [], t = types.includes('image/png') ? 'image/png' : types.find(x => /^image\//.test(x)); if (!t) continue;
+    for (const it of await clipboard.read()) { const types = it.types || []; seen.push(...types); const t = types.includes('image/png') ? 'image/png' : types.find(x => /^image\//.test(x)); if (!t) continue;
       const buf = Buffer.from(await (await it.getType(t)).arrayBuffer()); if (!buf.length) continue;
       if (t === 'image/png') return 'data:image/png;base64,' + buf.toString('base64');
       const img = nativeImage.createFromBuffer(buf); if (!img.isEmpty()) return img.toDataURL(); }
-  } catch (e) { console.error('clip:image', e && e.message); }
-  return null; });
+  } catch (e) { seen.push('image/?'); console.error('clip:image', e && e.message); }
+  return null; };
+/* right after a write the Windows clipboard can be held by another program (its history, for one) and reads as empty: asked again for a moment. Only text there: no waiting */
+ipcMain.handle('clip:image', async () => { for (let n = 0; ; n++) { const seen = [], url = await clipImage(seen); if (url || n === 6 || (seen.length && !seen.some(t => /^image\//.test(t)))) return url; await new Promise(r => setTimeout(r, 50)); } });
 ipcMain.handle('clip:writeImage', async (_e, dataUrl) => { const { clipboard, ClipboardItem } = require('electron');
   try {
     if (typeof clipboard.writeImage === 'function') { clipboard.writeImage(nativeImage.createFromDataURL(dataUrl)); return true; }
