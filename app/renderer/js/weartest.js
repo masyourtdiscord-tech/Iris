@@ -16,7 +16,8 @@ export async function run(S) {
     /* base: metal grey (the bottom layer), paint: red over everything */
     f.layers[0].ctx.fillStyle = '#9aa0a8'; f.layers[0].ctx.fillRect(0, 0, W, H); f.layers[0].touch();
     const red = S.addLayer('Boya', (l) => { l.ctx.fillStyle = '#d01818'; l.ctx.fillRect(0, 0, W, H); }); d.edits.L++; S.faceRev.L++;
-    const k = 0.25, w = Math.round(W * k), h = Math.round(H * k);
+    /* measured at the same picture size in both modes: a quarter of a half-size (Hafif) page is too small to tell the edge from the flat beside it */
+    const k = 0.25 / (d.res || 1), w = Math.round(W * k), h = Math.round(H * k);
     const msk = document.createElement('canvas'); msk.width = w; msk.height = h; const mg = msk.getContext('2d', { willReadFrequently: true }); mg.drawImage(d.tpl.L.mask, 0, 0, w, h); const M = mg.getImageData(0, 0, w, h).data;
     const ln = document.createElement('canvas'); ln.width = w; ln.height = h; const lg = ln.getContext('2d', { willReadFrequently: true }); lg.filter = 'blur(2px)'; lg.drawImage(d.tpl.L.lines, 0, 0, w, h); const LN = lg.getImageData(0, 0, w, h).data;
     /* share of red pixels inside the gun, on the edges (near a line) and away from them */

@@ -101,7 +101,7 @@ export async function run(S) {
       /* a second view on its own canvases: after destroy() its frame loop no longer draws and its timers are cleared */
       const { View } = await import('./view.js'); const host = document.createElement('div'); host.style.cssText = 'position:fixed;left:0;top:0;width:200px;height:120px;opacity:0;pointer-events:none';
       const a = document.createElement('canvas'), b = document.createElement('canvas'); host.append(a, b); document.body.append(host);
-      const V = new View(a, b, S); let draws = 0; const d0 = V.draw.bind(V); V.draw = () => { draws++; d0(); }; V.need = true; await wait(120); must(draws > 0, 'the view never drew');
+      const V = new View(a, b, S); let draws = 0; const d0 = V.draw.bind(V); V.draw = () => { draws++; d0(); }; V.need = true; for (let i = 0; i < 50 && !draws; i++) await wait(60);   /* a busy PC takes longer to draw a frame */ must(draws > 0, 'the view never drew');
       V.destroy(); const n = draws; V.need = true; await wait(200); must(draws === n, 'the frame loop still draws after destroy'); must(V._ro === null && V._mq === null, 'observer or media query kept');
       V.destroy(); host.remove(); return 'frame loop, resize observer, media query and timers stop; a second destroy() is harmless'; });
     await kase('knife_edge', async () => {
