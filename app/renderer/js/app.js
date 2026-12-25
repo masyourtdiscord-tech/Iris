@@ -1,5 +1,5 @@
 // Iris: application state, commands, input handling, files.
-import { readPixels, $, $$, h, canvas, cloneCanvas, release, clamp, toast, dialog, confirmBox, isTyping, loadImage, imageFromBytes, mimeOf, canvasToPngBytes, fileUrl, hex2rgb, rgb2hex } from './util.js';
+import { readPixels, $, $$, h, canvas, cloneCanvas, release, clamp, toast, dialog, confirmBox, isTyping, imageFromBytes, mimeOf, canvasToPngBytes, fileUrl, hex2rgb, rgb2hex } from './util.js';
 import { pathKey, textFont } from './osdep.js';
 import { mirrorStyle } from './doc.js';
 import { Doc, Layer, composeFace, flattenFace, flattenFaceAlpha, materialMap, hasStyle, seamOn, topPage, releaseScratch, serialize, deserialize, MATERIALS, setPatternResolver, isGroup, isPixel, descendantIds, childrenOf, ancestorsVisible } from './doc.js';
