@@ -13,6 +13,7 @@
 import fs from 'node:fs'; import path from 'node:path'; import zlib from 'node:zlib';
 import { readObj, bbox, parts } from './obj.mjs';
 import { encodePNG, downscale } from './png.mjs';
+import { SCOPED, findLenses, packModel } from './lens.mjs';
 
 const SRC = process.argv[2], ONLY = process.argv[3];
 const OUT = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/(\w:)/, '$1')), '..', 'assets', 'guns');
@@ -136,13 +137,13 @@ for (const f of fs.readdirSync(SRC).filter(f => /^weapon_.*\.obj$/.test(f)).sort
   else { const n = m.tri.length; pos = new Float32Array(n * 3); nor = new Float32Array(n * 3); idx = new Uint32Array(n);
     for (let k = 0; k < n; k++) { for (let c = 0; c < 3; c++) { pos[k * 3 + c] = m.P[m.tri[k] * 3 + c]; nor[k * 3 + c] = m.N[m.triN[k] * 3 + c]; } idx[k] = k; } }
   const nq = new Int8Array(nor.length); for (let k = 0; k < nor.length; k++) nq[k] = Math.max(-127, Math.min(127, Math.round(nor[k] * 127)));
-  const head = Buffer.alloc(12); head.writeUInt32LE(pos.length / 3, 0); head.writeUInt32LE(idx.length, 4); head.writeUInt32LE(1, 8);
-  const pad = Buffer.alloc((4 - (nq.length % 4)) % 4);
-  fs.writeFileSync(path.join(dir, 'model.bin.gz'), zlib.gzipSync(Buffer.concat([head, Buffer.from(pos.buffer, pos.byteOffset, pos.byteLength), Buffer.from(nq.buffer), pad, Buffer.from(idx.buffer, idx.byteOffset, idx.byteLength)]), { level: 9 }));
+  /* the scope's lenses: glass, not paint (lens.mjs) */
+  let mdl = { P: new Float32Array(pos), N: nq, T: new Uint32Array(idx) }, glass = null; if (SCOPED.test(id)) { const r = findLenses(mdl, id); if (r) { mdl = r; glass = r.glass; } else console.warn(id, 'no lens found in its scope'); }
+  fs.writeFileSync(path.join(dir, 'model.bin.gz'), packModel(mdl));
   // OBJs from tools/roblox-viewmodels.mjs carry their own name / category / set in a first-line comment
   let im = null; { const head = fs.readFileSync(path.join(SRC, f), 'utf8').slice(0, 600).split('\n')[0]; const mm = /^# iris-meta (\{.*\})/.exec(head); if (mm) im = JSON.parse(mm[1]); }
   const [name, cat] = im ? [im.name, im.category] : (NAMES[key] || [id, 'Diğer']);
-  const meta = { id, file: f, name, category: cat, ...(im ? { set: im.set, setName: im.setName } : {}), W, H, z: win.z, y: win.y, parts: pr.count, convention: 'x: z from z[0] (muzzle, left on L) to z[1]; y: y from y[1] (top) to y[0]; L = seen from +X, R = seen from -X (muzzle right)' };
+  const meta = { id, file: f, name, category: cat, ...(im ? { set: im.set, setName: im.setName } : {}), W, H, z: win.z, y: win.y, parts: pr.count, ...(glass ? { glass } : {}), convention: 'x: z from z[0] (muzzle, left on L) to z[1]; y: y from y[1] (top) to y[0]; L = seen from +X, R = seen from -X (muzzle right)' };
   fs.writeFileSync(path.join(dir, 'meta.json'), JSON.stringify(meta, null, 2));
   index.push({ id, name, category: cat, ...(im ? { set: im.set, setName: im.setName } : {}), W, H });
   console.log(id.padEnd(16), `${W}x${H}`, 'parts', pr.count, ((Date.now() - t0) / 1000).toFixed(1) + 's');

@@ -4,17 +4,17 @@
 import { canvas, release } from './util.js';
 import { flattenFace, materialMap, seamOn, topPage } from './doc.js';
 import { faceEngraved, shrinkNormals } from './engrave.js';
-import { foldDv, foldWeight, foldData } from './fold.js';
+import { foldDv, foldWeight, foldData, glassSet } from './fold.js';
 
-const MAX_TRIS = 19000, PAD = 8;
+const MAX_TRIS = 19000, PAD = 8, GLASS = 16;   /* GLASS: the square of the atlas that the scope's lenses read (dark, glossy), only on weapons that have some */
 
 // where the two faces sit in the atlas; square: the atlas is size x size (Substance Painter texture sets are square), the rest stays empty.
 // tops (🧵 Dikiş, doc.js topPage): the folded top / bottom faces read their own top pages, at half size side by side under the faces
 // (LT, RT); without them (or for Substance, whose layers are placed per face) they read the side pages as before. reg: every region.
 export function atlasLayout(doc, size = 1024, square = false, tops = seamOn(doc)) {
-  const k = Math.min(size / doc.W, (size - PAD * (tops ? 2 : 1)) / (tops ? 2.5 : 2) / doc.H), w = Math.round(doc.W * k), h = Math.round(doc.H * k);
-  const tw = Math.floor((w - PAD) / 2), th = Math.round(h / 2), ty = h * 2 + PAD * 2, H = tops ? ty + th : h * 2 + PAD;
-  const reg = { L: { x: 0, y: 0, w, h }, R: { x: 0, y: h + PAD, w, h } }; reg.LT = tops ? { x: 0, y: ty, w: tw, h: th } : reg.L; reg.RT = tops ? { x: tw + PAD, y: ty, w: tw, h: th } : reg.R;
+  const gl = glassSet(doc.meta) ? GLASS + PAD : 0, k = Math.min(size / doc.W, (size - (gl ? gl + 2 : 0) - PAD * (tops ? 2 : 1)) / (tops ? 2.5 : 2) / doc.H), w = Math.round(doc.W * k), h = Math.round(doc.H * k);
+  const tw = Math.floor((w - PAD) / 2), th = Math.round(h / 2), ty = h * 2 + PAD * 2, H0 = tops ? ty + th : h * 2 + PAD, H = H0 + gl;
+  const reg = { L: { x: 0, y: 0, w, h }, R: { x: 0, y: h + PAD, w, h } }; reg.LT = tops ? { x: 0, y: ty, w: tw, h: th } : reg.L; reg.RT = tops ? { x: tw + PAD, y: ty, w: tw, h: th } : reg.R; if (gl) reg.G = { x: 0, y: H0 + PAD, w: GLASS, h: GLASS };
   return { k, w, h, W: size, H: square ? size : Math.max(H, 4), top: { L: 0, R: h + PAD }, reg, tops: !!tops };
 }
 // a face map (already at its atlas size) whose colours run on past the silhouette: what is outside the gun is filled from the nearest
@@ -69,6 +69,7 @@ export function buildAtlas(doc, size = 1024, square = false, tops = seamOn(doc))
       if (eg) { const c = tp('emi'), t = scaled(c, r.w, r.h); release(c); put(eg, t, r); }
       if (ng) { const c = topPage(doc, s, keep[s].eng, keep[o].eng, true), t = shrinkNormals(c, r.w, r.h); release(c); put(ng, fill(t, s), r); } }
     for (const s of ['L', 'R']) for (const k in keep[s]) release(keep[s][k]); }
+  if (lay.reg.G) { const { x, y, w: gw, h: gh } = lay.reg.G; for (const [g, c] of [[cg, '#0a1220'], [mg, '#000'], [rg, '#0d0d0d'], [hg, '#808080'], ...(eg ? [[eg, '#000']] : []), ...(ng ? [[ng, 'rgb(128,128,255)']] : [])]) { g.fillStyle = c; g.fillRect(x, y - PAD / 2, gw + PAD / 2, gh + PAD / 2); } }
   const nor = normalFromHeight(hei, 3.0, eng); release(hei, eng);
   /* Roblox's EmissiveMaskContent is a grey mask (only its red channel is read) and the glow's colour comes from the ColorMap, so the mask keeps the brightest channel */
   if (emi) { const x = emi.getContext('2d', { willReadFrequently: true }), id = x.getImageData(0, 0, lay.W, lay.H), d = id.data; for (let i = 0; i < d.length; i += 4) { const m = Math.max(d[i], d[i + 1], d[i + 2]); d[i] = d[i + 1] = d[i + 2] = m; d[i + 3] = 255; } x.putImageData(id, 0, 0); }
@@ -103,8 +104,11 @@ export function robloxObj(buf, meta, lay, lengthStuds, maxTris = MAX_TRIS, title
   /* the part of a polygon on one side of the plane x = bcx (s = 1: x >= bcx) */
   const clip = (poly, s) => { const out = []; for (let i = 0; i < poly.length; i++) { const p = poly[i], q = poly[(i + 1) % poly.length], dp = (p.x - bcx) * s, dq = (q.x - bcx) * s;
     if (dp >= 0) out.push(p); if ((dp >= 0) !== (dq >= 0)) out.push(lerp(p, q, dp / (dp - dq))); } return out; };
+  /* the lenses: spread over the inside of the atlas's glass square */
+  const gl = lay.reg && lay.reg.G ? glassSet(meta) : null, pane = (q) => { const r = lay.reg.G, k = 0.25; body.push(`v ${f((q.x - cx) * sc)} ${f((q.y - cy) * sc)} ${f((q.z - cz) * sc)}`, `vt ${f((r.x + r.w * (0.5 + k * Math.sin(q.x))) / lay.W)} ${f(1 - (r.y + r.h * (0.5 + k * Math.sin(q.y))) / lay.H)}`, `vn ${q.nx.toFixed(4)} ${q.ny.toFixed(4)} ${q.nz.toFixed(4)}`); };
   for (let t = 0, nt = ni / 3; t < nt; t++) {
     const V = [rec(I[t * 3]), rec(I[t * 3 + 1]), rec(I[t * 3 + 2])];
+    if (gl && gl.has(t)) { if (tris % maxTris === 0) { part++; body.push(`o ${meta.id}_part${part}`); } tris++; for (const q of V) pane(q); body.push(`f ${vi}/${vi}/${vi} ${vi + 1}/${vi + 1}/${vi + 1} ${vi + 2}/${vi + 2}/${vi + 2}`); vi += 3; continue; }
     // side faces: the vertex normals decide the side (as before); faces that look up / down are folded (fold.js): cut at the centre, each half on its own page
     const kAvg = (V[0].k + V[1].k + V[2].k) / 3, nyAvg = (V[0].ny + V[1].ny + V[2].ny) / 3;
     if (kAvg >= 0.5 && Math.abs(nyAvg) >= 0.05) { for (const [s, side] of [[1, 'LT'], [-1, 'RT']]) { const poly = clip(V, s); for (let i = 1; i + 1 < poly.length; i++) tri(poly[0], poly[i], poly[i + 1], side); } }

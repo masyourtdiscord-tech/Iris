@@ -96,3 +96,6 @@ export function foldSeams(buf, meta) {
   }
   return out;
 }
+
+/* the triangles that are the glass of a scope (meta.glass: [[first, count], ...]); null when the weapon has none */
+export function glassSet(meta) { if (!meta || !Array.isArray(meta.glass) || !meta.glass.length) return null; const s = new Set(); for (const [a, n] of meta.glass) for (let i = 0; i < n; i++) s.add(a + i); return s; }

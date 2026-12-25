@@ -14,5 +14,6 @@
     7.793
   ],
   "parts": 51,
+  "glass": [[5777,49],[5926,9],[39855,82]],
   "convention": "x: z from z[0] (muzzle, left on L) to z[1]; y: y from y[1] (top) to y[0]; L = seen from +X, R = seen from -X (muzzle right)"
 }

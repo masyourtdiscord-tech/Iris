@@ -2,7 +2,7 @@
 // the L and R maps mixed by the object-space normal.x; top / bottom faces read the side page folded over the edge (fold.js),
 // faces that look along the barrel a blurred (mip-biased) colour.
 import { PERF } from './perf.js';
-import { foldData } from './fold.js';
+import { foldData, glassSet } from './fold.js';
 import * as THREE from 'three';
 // vendored from three/examples/jsm (electron-builder drops "examples" folders from node_modules)
 import { OrbitControls } from '../vendor/OrbitControls.js';
@@ -40,7 +40,7 @@ export class Preview3D {
   // frees everything (GPU maps, geometry, environment, context) and takes the canvas out of the page
   dispose() { this.disposed = true; this.visible = false; if (this._raf) { cancelAnimationFrame(this._raf); this._raf = 0; } const q = (f) => { try { f(); } catch (e) { console.warn('Preview3D dispose', e); } };
     if (this.renderer) q(() => this.renderer.domElement.remove()); if (this.ro) q(() => this.ro.disconnect()); if (this.controls) q(() => this.controls.dispose());
-    if (this.mesh) q(() => { this.scene.remove(this.mesh); this.mesh.geometry.dispose(); }); if (this.mat) q(() => this.mat.dispose());
+    if (this.mesh) q(() => { this.scene.remove(this.mesh); this.mesh.geometry.dispose(); }); if (this.mat) q(() => this.mat.dispose()); if (this.glassMat) q(() => this.glassMat.dispose());
     for (const t of Object.values(this.tex)) q(() => t.dispose()); this.tex = {}; if (this.U) for (const u of Object.values(this.U)) if (u.value && u.value.isTexture) q(() => u.value.dispose());
     if (this.envRT) q(() => this.envRT.dispose()); if (this.bgTex) q(() => this.bgTex.dispose()); if (this.renderer) { q(() => this.renderer.dispose()); q(() => this.renderer.forceContextLoss()); } }
   /* 'Oyundaki gibi': materials as the Roblox export makes them (the caller also builds the maps at the export's size) */
@@ -75,7 +75,11 @@ export class Preview3D {
     geo.computeBoundingBox(); this.meta = meta; this.cx = (geo.boundingBox.min.x + geo.boundingBox.max.x) / 2;
     /* half width and the part's band in y at each vertex, for the fold (fold.js) */
     const fd = foldData(pos, idx, this.cx); geo.setAttribute('aXs', new THREE.BufferAttribute(fd.XS, 1)); geo.setAttribute('aRb', new THREE.BufferAttribute(fd.RB, 2));
-    this.mat = this.makeMaterial(meta); this.mesh = new THREE.Mesh(geo, this.mat); this.scene.add(this.mesh);
+    this.mat = this.makeMaterial(meta);
+    /* the scope's lenses (meta.glass, tools/lens.mjs) are dark glass, whatever is painted: their triangles go last and get a material of their own */
+    const gl = glassSet(meta); if (gl) { const paint = [], glass = []; for (let i = 0; i < ni; i += 3) (gl.has(i / 3) ? glass : paint).push(idx[i], idx[i + 1], idx[i + 2]); geo.setIndex(new THREE.BufferAttribute(new Uint32Array(paint.concat(glass)), 1)); geo.addGroup(0, paint.length, 0); geo.addGroup(paint.length, glass.length, 1);
+      if (!this.glassMat) this.glassMat = new THREE.MeshPhysicalMaterial({ color: '#0a1220', metalness: 0, roughness: 0.05, clearcoat: 1, clearcoatRoughness: 0.03, envMapIntensity: 1.3 }); }
+    this.mesh = new THREE.Mesh(geo, gl ? [this.mat, this.glassMat] : this.mat); this.scene.add(this.mesh);
     this.box = geo.boundingBox; this.reset(); if (this.light) this.setLight(this.light);
   }
   // kGame (setGame): 1 shows the materials the way the Roblox export makes them
@@ -155,7 +159,7 @@ vec2 kED = vec2(0.0);
   capture() { this.renderer.render(this.scene, this.camera); return this.renderer.domElement.toDataURL('image/png'); }
   // ---- painting on the model: where on the gun (object space) is under the mouse ----
   pick(clientX, clientY) { if (!this.mesh) return null; const r = this.renderer.domElement.getBoundingClientRect(); const ndc = new THREE.Vector2(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1);
-    this.ray.setFromCamera(ndc, this.camera); const hit = this.ray.intersectObject(this.mesh, false)[0]; if (!hit) return null;
+    this.ray.setFromCamera(ndc, this.camera); const hit = this.ray.intersectObject(this.mesh, false)[0]; if (!hit || (hit.face && hit.face.materialIndex === 1)) return null;   /* a scope's lens (material 1) takes no paint */
     /* ax: |x - cx| interpolated from the triangle's corners, for the fold of top / bottom faces (fold.js) */
     /* rb: the part's band in y there (fold.js foldRuns), interpolated like the shader's vRb */
     let ax = null, rb = null; if (hit.face) { const ga = this.mesh.geometry.attributes, pa = ga.position, xs = ga.aXs, ra = ga.aRb, f = hit.face, A = new THREE.Vector3().fromBufferAttribute(pa, f.a), B = new THREE.Vector3().fromBufferAttribute(pa, f.b), C = new THREE.Vector3().fromBufferAttribute(pa, f.c), w = new THREE.Vector3();

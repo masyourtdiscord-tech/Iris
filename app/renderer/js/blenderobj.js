@@ -5,7 +5,7 @@
 // original vertices first in their own order); the points where a top / bottom face is cut are appended after them, shared by the faces
 // on both sides of a cut edge. u from z: (z0 - z) / (z0 - z1) (page R: 1 - u); v from y: (y1 - y) / (y1 - y0), OBJ v = 1 - v.
 // Pure (no DOM): the self-test and the Node test load it directly.
-import { foldDv, foldWeight, foldData } from './fold.js';
+import { foldDv, foldWeight, foldData, glassSet } from './fold.js';
 
 // Blender's OBJ import makes a material for every usemtl name without an .mtl file; blender_uygula.py replaces both by name.
 // buf: the model binary (nv, ni, pad, positions Float32, normals Int8, indices Uint32); meta: the gun's meta.json
@@ -15,7 +15,7 @@ export function foldedObj(buf, meta, tops = false) {
   const P = new Float32Array(buf, o, nv * 3); o += nv * 12; const N = new Int8Array(buf, o, nv * 3); o += nv * 3; o += (4 - (nv * 3) % 4) % 4; const I = new Uint32Array(buf.slice(o, o + ni * 4));
   let xmin = Infinity, xmax = -Infinity; for (let i = 0; i < nv; i++) { const x = P[i * 3]; if (x < xmin) xmin = x; if (x > xmax) xmax = x; }
   const [z0, z1] = meta.z, [y0, y1] = meta.y, hy = y1 - y0, bcx = (xmin + xmax) / 2, { XS, RB } = foldData(P, I, bcx);
-  const vLines = [], nLines = [], tLines = [], faces = { L: [], R: [], LT: [], RT: [] }, tIndex = new Map(), cuts = new Map();
+  const vLines = [], nLines = [], tLines = [], faces = { L: [], R: [], LT: [], RT: [], G: [] }, gl = glassSet(meta), tIndex = new Map(), cuts = new Map();
   // the original vertices and normals, exactly as the plain export wrote them (v index == vn index throughout)
   for (let i = 0; i < nv; i++) vLines.push(`v ${P[i * 3].toFixed(5)} ${P[i * 3 + 1].toFixed(5)} ${P[i * 3 + 2].toFixed(5)}`);
   for (let i = 0; i < nv; i++) nLines.push(`vn ${(N[i * 3] / 127).toFixed(4)} ${(N[i * 3 + 1] / 127).toFixed(4)} ${(N[i * 3 + 2] / 127).toFixed(4)}`);
@@ -39,10 +39,11 @@ export function foldedObj(buf, meta, tops = false) {
   const tri = (A, B, C, side) => { if (A.id === B.id || B.id === C.id || A.id === C.id) return; faces[side].push(`f ${corner(A, side)} ${corner(B, side)} ${corner(C, side)}`); };
   for (let t = 0; t < ni; t += 3) {
     const V = [rec(I[t]), rec(I[t + 1]), rec(I[t + 2])];
+    if (gl && gl.has(t / 3)) { tri(V[0], V[1], V[2], 'G'); continue; }   /* a scope's lens: the material CAM */
     const kAvg = (V[0].k + V[1].k + V[2].k) / 3, nyAvg = (V[0].ny + V[1].ny + V[2].ny) / 3;
     if (kAvg >= 0.5 && Math.abs(nyAvg) >= 0.05) { for (const [s, side] of [[1, tops ? 'LT' : 'L'], [-1, tops ? 'RT' : 'R']]) { const poly = clip(V, s); for (let i = 1; i + 1 < poly.length; i++) tri(poly[0], poly[i], poly[i + 1], side); } }
     else tri(V[0], V[1], V[2], V[0].nx + V[1].nx + V[2].nx >= 0 ? 'L' : 'R');
   }
   const head = ['# Iris export (Valve CS2 weapon geometry)', `# ${meta.name}: UVs in page space, usemtl SOL = skin_SOL.png (page L), usemtl SAG = skin_SAG.png (page R); top / bottom faces folded`];
-  return head.concat(vLines, nLines, tLines, ['usemtl SOL'], faces.L, ['usemtl SAG'], faces.R, ...(faces.LT.length ? ['usemtl UST_SOL', ...faces.LT, 'usemtl UST_SAG', ...faces.RT] : [])).join('\n') + '\n';
+  return head.concat(vLines, nLines, tLines, ['usemtl SOL'], faces.L, ['usemtl SAG'], faces.R, ...(faces.LT.length ? ['usemtl UST_SOL', ...faces.LT, 'usemtl UST_SAG', ...faces.RT] : []), ...(faces.G.length ? ['usemtl CAM', ...faces.G] : [])).join('\n') + '\n';
 }

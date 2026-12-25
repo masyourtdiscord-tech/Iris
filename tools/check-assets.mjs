@@ -7,7 +7,7 @@
 //   node tools/check-assets.mjs --dir=X      check the guns folder X instead of assets/guns
 // Exit code 1 when at least one error was found, else 0.
 // Output: "TEMPLATE-ID  severity  message"; severity is error (must fix), warn (look at it) or info.
-import fs from 'node:fs'; import path from 'node:path'; import zlib from 'node:zlib';
+import fs from 'node:fs'; import path from 'node:path'; import zlib from 'node:zlib'; import { SCOPED } from './lens.mjs';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/(\w:)/, '$1')), '..');
 const args = process.argv.slice(2);
@@ -143,6 +143,9 @@ function checkModel(id, file, meta, winOk) {
   if (ni % 3) report(id, 'error', `model.bin.gz: index count ${ni} is not a multiple of 3`);
   const tris = Math.floor(ni / 3);
   if (nv > 3e6 || tris > 3e6) report(id, 'warn', `model.bin.gz: very heavy model (${nv} vertices, ${tris} triangles): the 3D preview will be slow on weak PCs`);
+  // a scope's lenses (tools/lens.mjs): ranges of triangles that are glass, not paint
+  if (meta.glass !== undefined && !(Array.isArray(meta.glass) && meta.glass.length && meta.glass.every(g => Array.isArray(g) && g.length === 2 && g.every(Number.isInteger) && g[0] >= 0 && g[1] > 0 && g[0] + g[1] <= tris))) report(id, 'error', 'meta.json: glass does not fit the model');
+  if (meta.glass === undefined && SCOPED.test(id)) report(id, 'error', 'meta.json: no glass (run node tools/lens.mjs ' + id + ')');
   if (tris < 12) report(id, 'warn', `model.bin.gz: only ${tris} triangles`);
   const ab = buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.length);
   const P = new Float32Array(ab, 12, nv * 3), N = new Int8Array(ab, 12 + nv * 12, nv * 3), I = new Uint32Array(ab, 12 + nv * 12 + nv * 3 + pad, ni);

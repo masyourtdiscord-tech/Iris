@@ -238,6 +238,17 @@ def materyal_kur(ad, taraf):
     return mat
 
 
+def cam_kur(m):
+    # dürbünün mercekleri: boyanmaz, koyu ve parlak cam
+    m.use_nodes = True
+    b = next((n for n in m.node_tree.nodes if n.type == "BSDF_PRINCIPLED"), None)
+    if b is None:
+        return
+    b.inputs["Base Color"].default_value = (0.003, 0.006, 0.014, 1)
+    b.inputs["Metallic"].default_value = 0
+    b.inputs["Roughness"].default_value = 0.05
+
+
 def materyal(ob):
     # her malzeme yuvası adına göre (SOL / SAG, varsa UST_SOL / UST_SAG) kendi tarafının malzemesini alır
     var = set(taraf_adi(m) for m in ob.data.materials)
@@ -246,6 +257,8 @@ def materyal(ob):
         t = taraf_adi(m)
         if t:
             ob.data.materials[i] = mats[t]
+        elif m is not None and m.name.split(".")[0] == "CAM":
+            cam_kur(m)
     # yüklemenin yarattığı, artık kullanılmayan boş SOL / SAG malzemeleri silinir
     for ad in YUKLEME_MALZEMELERI:
         m = bpy.data.materials.get(ad)
