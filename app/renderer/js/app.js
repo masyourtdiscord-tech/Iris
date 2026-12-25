@@ -547,7 +547,9 @@ const needDoc = new Set(['exportRoblox', 'exportSubstance', 'exportWear', 'expor
 // commands that keep a pending move / free transform (besides zoom*, view*, theme:, lang:, perf*): undo cancels it, the transform commands and flips work on it
 const FLOAT_KEEP = new Set(['undo', 'redo', 'transform', 'transformDistort', 'transformWarp', 'flipH', 'flipV', 'requestClose', 'help', 'shortcuts', 'keymap', 'checkUpdate', 'gridSize', 'guideNew', 'guideClear', 'openGuns', 'gradientEdit']);
 S.cmd = async (c) => { idleKick();
-  { const ed = isTyping() && { undo: 'undo', redo: 'redo', cut: 'cut', copy: 'copy', copyMerged: 'copy', paste: 'paste', pasteInPlace: 'paste', selAll: 'selectAll', del: 'delete' }[c]; if (ed) { await api.clip.edit(ed); return; } }
+  { const ed = isTyping() && { undo: 'undo', redo: 'redo', cut: 'cut', copy: 'copy', copyMerged: 'copy', paste: 'paste', pasteInPlace: 'paste', selAll: 'selectAll', del: 'delete' }[c]; if (ed) { const q = ed === 'paste' && document.activeElement.id === 'gunSearch' && document.activeElement, v = q && q.value; await api.clip.edit(ed);
+    /* the home screen's search box has the keyboard from the start: a picture cannot go into it, so say what to do instead of staying silent */
+    if (q) { await new Promise(r => setTimeout(r, 80)); if (q.value === v && await api.clip.image()) toast('Önce bir silah seç ya da proje aç.'); } return; } }
   /* a dropped Performans menu pick gets the native menu's radio mark put back on the real setting */
   if ($('#modalRoot').children.length && c !== 'requestClose') { if (c.startsWith('perf:')) perfMenuSync(); return; }
   // while a pointer drag runs on the canvas (a stroke, a selection, a guide, panning) only the view may change: a tool or document edit would lose the stroke
