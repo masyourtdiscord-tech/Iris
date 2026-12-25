@@ -32,7 +32,7 @@ export function canvasesOf(d, hist) {
    p3() the state of the 3D panel, blocked() a dialog or a drag, running() a command at work, floatPending(), askUnsaved(title), askClose(name),
    backup(t), clearBackup(t), menu */
 export function setupTabs(S, io) {
-  let seq = 0, tick = 0, moving = false, request = 0, tidyTimer = 0, thumbTimer = 0, shown = '', job = Promise.resolve();
+  let seq = 0, tick = 0, moving = false, request = 0, tidyTimer = 0, thumbTimer = 0, shown = '', job = Promise.resolve(), homeShown = null;
   const make = (hist) => ({ id: 'p' + (++seq), doc: null, hist, st: null, pack: new Map(), packed: false, gen: 0, at: 0, thumb: null, slot: null, autoKey: '', autoAt: 0, autoP: null, clearP: null });
   let cur = make(S.hist); const tabs = [cur];
   const docOf = (t) => (t === cur ? S.doc : t.doc), tabOf = (d) => tabs.find(t => docOf(t) === d) || null;
@@ -126,10 +126,12 @@ export function setupTabs(S, io) {
   async function remove(t, back) { const i = tabs.indexOf(t), next = t === cur && tabs.length > 1 ? (back && back !== t && tabs.includes(back) ? back : tabs[i + 1] || tabs[i - 1]) : null; if (next && !(await ready(next))) return false;
     t.closing = true; try { await io.clearBackup(t); const d = docOf(t), all = canvasesOf(d, t.hist).keys();
       if (t !== cur) { tabs.splice(i, 1); drop(t, d, [...all]); }
-      else if (!next) { const l = [...all], shown = io.home(); drop(t, d, l); await shown; }
+      else if (!next) { const l = [...all]; homeShown = io.home(); drop(t, d, l); }
       else { io.settle(); io.stow(); const l = [...all]; S.doc = null; tabs.splice(i, 1); enter(next); drop(t, d, l); } } finally { t.closing = false; }
     render(); tidy(); return true; }
-  const close = (t = cur) => (!t || (tabs.length === 1 && !S.doc) ? Promise.resolve(false) : turn(async () => { const back = cur; if (dirtyOf(t) && (!(await go(t)) || !(await io.askUnsaved('Sekmeyi kapat')))) return false; return remove(t, back); }));
+  /* the weapon picker still fills its lists when the last project is gone: that is waited for outside the turn, so a tab opened meanwhile can be used at once */
+  const close = async (t = cur) => { const ok = await closeOne(t), p = homeShown; homeShown = null; if (p) await p; return ok; };
+  const closeOne = (t) => (!t || (tabs.length === 1 && !S.doc) ? Promise.resolve(false) : turn(async () => { const back = cur; if (dirtyOf(t) && (!(await go(t)) || !(await io.askUnsaved('Sekmeyi kapat')))) return false; return remove(t, back); }));
   /* before the window closes: every unsaved project is shown and asked about, the open one first; false = stay */
   async function askAll() { if (moving) { toast('Önce açık pencereyi kapat.', 4000); return false; } const list = tabs.filter(dirtyOf).sort((a, b) => (b === cur) - (a === cur)); if (!list.length) return true;
     if (list.some(t => t !== cur) && io.blocked()) { toast('Önce açık pencereyi kapat.', 4000); return false; }
