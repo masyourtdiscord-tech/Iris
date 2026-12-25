@@ -292,5 +292,5 @@ canvas:focus-visible, .palette input:focus-visible { outline: none; }
 }
 /* narrow windows (the window can be 1100 px wide): a tighter option bar, dialog rows and home screen (the panel column keeps the width the user dragged) */
 @media (max-width: 1360px) { #optionsBar { gap: 8px; } }
-@media (max-width: 1200px) { #optionsBar { gap: 6px; padding: 0 6px; } .modal .row { grid-template-columns: 110px 1fr 56px; } .modal .row.two { grid-template-columns: 110px 1fr; } #home { padding: 20px 22px; } .cat-grid { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); } }
+@media (max-width: 1200px) { .side-tab { padding: 0 8px; } .side-tab small { display: none; } .tab-tools { gap: 6px; padding: 0 6px; } .tab-tools .btn.small { padding: 3px 5px; } .wear-box { margin-right: 0; } .wear-box b { max-width: 104px; overflow: hidden; text-overflow: ellipsis; } .wear-box input[type=range] { width: 60px; } #wearV { display: none; } #optionsBar { gap: 6px; padding: 0 6px; } .modal .row { grid-template-columns: 110px 1fr 56px; } .modal .row.two { grid-template-columns: 110px 1fr; } #home { padding: 20px 22px; } .cat-grid { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); } }
 @media (max-height: 760px) { .modal { max-height: 94vh; } }
