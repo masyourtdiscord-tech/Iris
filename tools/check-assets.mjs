@@ -22,7 +22,7 @@ const CATEGORIES = ['Tüfek', 'Keskin Nişancı', 'Tabanca', 'Hafif Makineli', '
 const FILES = ['id_L.png', 'id_R.png', 'lines_L.png', 'lines_R.png', 'shade_L.png', 'shade_R.png', 'thumb.png', 'model.bin.gz'];
 const FULL_PNGS = FILES.filter(f => f.endsWith('.png') && f !== 'thumb.png');
 // set prefixes that live only on some machines (ignored by git): a missing folder is "set not installed", not an error
-const LOCAL_SETS = ['cb_'];
+const LOCAL_SETS = ['cb_', 'cs13_'];
 const MAX_W = 6144;
 
 const problems = [], stats = { templates: 0, checked: 0, notInstalled: 0, notChecked: 0 };

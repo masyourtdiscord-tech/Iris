@@ -1193,7 +1193,7 @@ function segmentBody(t, W, side, kb, o = {}) {
 async function splitByParts() {
   const d = S.doc, f = d.face, L = d.layer; if (d.meta.custom) { toast('Parçalara ayırma silah skinlerinde çalışır.'); return; } if (!L || L.locked) { toast('Katman kilitli.'); return; } if (!isPixel(L)) { toast('Bu işlem piksel katmanları için.'); return; } if (L.text) { toast('Metin katmanı: önce Rasterleştir.'); return; }
   if (S.float) S.commitFloat('Taşı'); const st = partStats(d, d.side); const minN = st.total * 0.003, bigCount = st.parts.filter(p => p.n >= minN).length, pistolCat = d.meta.category === 'Tabanca', knifeCat = d.meta.category === 'Bıçak';
-  const tp = d.tpl[d.side], kb = st.parts.length ? st.parts[0].k : 0, tableCut = STOCK_CUT[d.meta.id];
+  const tp = d.tpl[d.side], kb = st.parts.length ? st.parts[0].k : 0, tableCut = STOCK_CUT[d.meta.id.replace(/^cs13_/, '')];
   const others = st.parts.slice(1).filter(p => p.n >= st.total * 0.015).map(p => ({ cx: p.sx / p.n, cy: p.sy / p.n, x0: p.x0, x1: p.x1, y0: p.y0, y1: p.y1 }));
   const segment = (stock, front) => segmentBody(tp, d.W, d.side, kb, { cat: d.meta.category, stock, front, others });
   // the shape cut runs once before the dialog, so the cut sliders start where it found the stock and the handguard

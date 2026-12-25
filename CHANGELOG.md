@@ -3,6 +3,10 @@
 Her sürümde gelenler. En yeni sürüm en üstte.
 Kaynak: README ve git geçmişi (`main` ve ayrıntılı geçmiş için `yerel-gecmis` dalı).
 
+## Yayınlanmadı
+
+- **CS:GO 2013 modelleri.** 31 silah ve 7 bıçağın eski modelleri şablon listesinde ayrı bir bölümde (yalnızca yerel kurulumda; herkese açık derlemeye girmez).
+
 ## 0.5.0 (2026-12-14)
 
 Yeni boyama özellikleri, daha az bellek ve yayın öncesi temizlik.

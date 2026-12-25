@@ -155,6 +155,10 @@ export async function runSelfTest(S) {
       for (const gid of ['cb_ak47', 'cb_awp', 'cb_glock', 'cb_knife_karambit', 'cb_knife_m9']) { await S.newDoc(gid); await wait(300); check(S.doc.meta.set === 'cb' && S.doc.tpl.L.part && S.doc.tpl.R.part, 'CB şablonu ' + gid + ' (' + S.doc.meta.category + ')'); }
       await shot('24_cb_sablonu'); check(cb === 40 && list.length >= 97, 'şablon listesi: ' + list.length + ' (CB ' + cb + ')');
     } else { log('CB şablonları kurulu değil, CB denetimi atlandı'); check(list.length >= 57, 'şablon listesi: ' + list.length + ' (CB kurulu değil)'); } }
+  /* the CS:GO 2013 set is a local add-on too */
+  { const n13 = (await api.guns.list()).filter(g => g.set === 'cs13').length;
+    if (n13) { for (const gid of ['cs13_ak47', 'cs13_elite', 'cs13_knife_karambit']) { await S.newDoc(gid); await wait(300); check(S.doc.meta.set === 'cs13' && S.doc.tpl.L.part && S.doc.tpl.R.part, '2013 şablonu ' + gid + ' (' + S.doc.meta.category + ')'); } check(n13 === 38, '2013 şablon sayısı: ' + n13); }
+    else log('2013 şablonları kurulu değil, denetimi atlandı'); }
   for (const gid of ['ak47', 'awp', 'm4a4', 'glock18', 'deagle']) { await S.newDoc(gid); await wait(300); log('PARCALAR', gid, S.nameParts(S.partStats(S.doc, 'L'), 'L', 8, S.doc.meta.category).map(p => p.name).join(', ')); }
   await S.newDoc('awp'); await wait(400); S.select(0); await viaDialog(S.splitByParts()); const pl = S.doc.face.layers; check(pl.length >= 6, 'parçalara ayrıldı (' + pl.length + ' katman)');
   const hues = ['#d43a2f', '#ff7a1a', '#ffd23a', '#3fa34d', '#2a9df4', '#6a3fd0', '#ff4fa3', '#e9dcc0', '#1f6f5c', '#b03ad4'];

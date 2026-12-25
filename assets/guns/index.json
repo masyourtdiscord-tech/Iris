@@ -757,5 +757,347 @@
     "setName": "CB Models 2026",
     "W": 6144,
     "H": 2416
+  },
+  {
+    "id": "cs13_ak47",
+    "name": "AK-47",
+    "category": "Tüfek",
+    "set": "cs13",
+    "setName": "CS:GO 2013",
+    "W": 5160,
+    "H": 1532
+  },
+  {
+    "id": "cs13_aug",
+    "name": "AUG",
+    "category": "Tüfek",
+    "set": "cs13",
+    "setName": "CS:GO 2013",
+    "W": 4248,
+    "H": 1834
+  },
+  {
+    "id": "cs13_awp",
+    "name": "AWP",
+    "category": "Keskin Nişancı",
+    "set": "cs13",
+    "setName": "CS:GO 2013",
+    "W": 6144,
+    "H": 1186
+  },
+  {
+    "id": "cs13_bizon",
+    "name": "PP-Bizon",
+    "category": "Hafif Makineli",
+    "set": "cs13",
+    "setName": "CS:GO 2013",
+    "W": 4064,
+    "H": 1150
+  },
+  {
+    "id": "cs13_deagle",
+    "name": "Desert Eagle",
+    "category": "Tabanca",
+    "set": "cs13",
+    "setName": "CS:GO 2013",
+    "W": 3072,
+    "H": 1684
+  },
+  {
+    "id": "cs13_elite",
+    "name": "Dual Berettas",
+    "category": "Tabanca",
+    "set": "cs13",
+    "setName": "CS:GO 2013",
+    "W": 3072,
+    "H": 2036
+  },
+  {
+    "id": "cs13_famas",
+    "name": "FAMAS",
+    "category": "Tüfek",
+    "set": "cs13",
+    "setName": "CS:GO 2013",
+    "W": 4808,
+    "H": 1888
+  },
+  {
+    "id": "cs13_fiveseven",
+    "name": "Five-SeveN",
+    "category": "Tabanca",
+    "set": "cs13",
+    "setName": "CS:GO 2013",
+    "W": 3072,
+    "H": 2206
+  },
+  {
+    "id": "cs13_g3sg1",
+    "name": "G3SG1",
+    "category": "Keskin Nişancı",
+    "set": "cs13",
+    "setName": "CS:GO 2013",
+    "W": 5736,
+    "H": 1538
+  },
+  {
+    "id": "cs13_galilar",
+    "name": "Galil AR",
+    "category": "Tüfek",
+    "set": "cs13",
+    "setName": "CS:GO 2013",
+    "W": 4504,
+    "H": 1522
+  },
+  {
+    "id": "cs13_glock18",
+    "name": "Glock-18",
+    "category": "Tabanca",
+    "set": "cs13",
+    "setName": "CS:GO 2013",
+    "W": 3072,
+    "H": 1952
+  },
+  {
+    "id": "cs13_hkp2000",
+    "name": "P2000",
+    "category": "Tabanca",
+    "set": "cs13",
+    "setName": "CS:GO 2013",
+    "W": 3072,
+    "H": 2398
+  },
+  {
+    "id": "cs13_knife_bayonet",
+    "name": "Bayonet",
+    "category": "Bıçak",
+    "set": "cs13",
+    "setName": "CS:GO 2013",
+    "W": 3072,
+    "H": 674
+  },
+  {
+    "id": "cs13_knife_default_ct",
+    "name": "Knife (CT)",
+    "category": "Bıçak",
+    "set": "cs13",
+    "setName": "CS:GO 2013",
+    "W": 3072,
+    "H": 728
+  },
+  {
+    "id": "cs13_knife_default_t",
+    "name": "Knife (T)",
+    "category": "Bıçak",
+    "set": "cs13",
+    "setName": "CS:GO 2013",
+    "W": 3072,
+    "H": 716
+  },
+  {
+    "id": "cs13_knife_flip",
+    "name": "Flip Knife",
+    "category": "Bıçak",
+    "set": "cs13",
+    "setName": "CS:GO 2013",
+    "W": 3072,
+    "H": 538
+  },
+  {
+    "id": "cs13_knife_gut",
+    "name": "Gut Knife",
+    "category": "Bıçak",
+    "set": "cs13",
+    "setName": "CS:GO 2013",
+    "W": 3072,
+    "H": 654
+  },
+  {
+    "id": "cs13_knife_karambit",
+    "name": "Karambit",
+    "category": "Bıçak",
+    "set": "cs13",
+    "setName": "CS:GO 2013",
+    "W": 3072,
+    "H": 2472
+  },
+  {
+    "id": "cs13_knife_m9",
+    "name": "M9 Bayonet",
+    "category": "Bıçak",
+    "set": "cs13",
+    "setName": "CS:GO 2013",
+    "W": 3072,
+    "H": 874
+  },
+  {
+    "id": "cs13_m249",
+    "name": "M249",
+    "category": "Ağır Makineli",
+    "set": "cs13",
+    "setName": "CS:GO 2013",
+    "W": 6144,
+    "H": 1434
+  },
+  {
+    "id": "cs13_m4a1_silencer",
+    "name": "M4A1-S",
+    "category": "Tüfek",
+    "set": "cs13",
+    "setName": "CS:GO 2013",
+    "W": 6144,
+    "H": 1558
+  },
+  {
+    "id": "cs13_m4a4",
+    "name": "M4A4",
+    "category": "Tüfek",
+    "set": "cs13",
+    "setName": "CS:GO 2013",
+    "W": 4824,
+    "H": 1590
+  },
+  {
+    "id": "cs13_mac10",
+    "name": "MAC-10",
+    "category": "Hafif Makineli",
+    "set": "cs13",
+    "setName": "CS:GO 2013",
+    "W": 3072,
+    "H": 2700
+  },
+  {
+    "id": "cs13_mag7",
+    "name": "MAG-7",
+    "category": "Pompalı",
+    "set": "cs13",
+    "setName": "CS:GO 2013",
+    "W": 3600,
+    "H": 1494
+  },
+  {
+    "id": "cs13_mp7",
+    "name": "MP7",
+    "category": "Hafif Makineli",
+    "set": "cs13",
+    "setName": "CS:GO 2013",
+    "W": 3072,
+    "H": 2296
+  },
+  {
+    "id": "cs13_mp9",
+    "name": "MP9",
+    "category": "Hafif Makineli",
+    "set": "cs13",
+    "setName": "CS:GO 2013",
+    "W": 3072,
+    "H": 1502
+  },
+  {
+    "id": "cs13_negev",
+    "name": "Negev",
+    "category": "Ağır Makineli",
+    "set": "cs13",
+    "setName": "CS:GO 2013",
+    "W": 5784,
+    "H": 1402
+  },
+  {
+    "id": "cs13_nova",
+    "name": "Nova",
+    "category": "Pompalı",
+    "set": "cs13",
+    "setName": "CS:GO 2013",
+    "W": 5424,
+    "H": 1154
+  },
+  {
+    "id": "cs13_p250",
+    "name": "P250",
+    "category": "Tabanca",
+    "set": "cs13",
+    "setName": "CS:GO 2013",
+    "W": 3072,
+    "H": 2176
+  },
+  {
+    "id": "cs13_p90",
+    "name": "P90",
+    "category": "Hafif Makineli",
+    "set": "cs13",
+    "setName": "CS:GO 2013",
+    "W": 3072,
+    "H": 1284
+  },
+  {
+    "id": "cs13_sawedoff",
+    "name": "Sawed-Off",
+    "category": "Pompalı",
+    "set": "cs13",
+    "setName": "CS:GO 2013",
+    "W": 3432,
+    "H": 724
+  },
+  {
+    "id": "cs13_scar20",
+    "name": "SCAR-20",
+    "category": "Keskin Nişancı",
+    "set": "cs13",
+    "setName": "CS:GO 2013",
+    "W": 6016,
+    "H": 1576
+  },
+  {
+    "id": "cs13_sg556",
+    "name": "SG 553",
+    "category": "Tüfek",
+    "set": "cs13",
+    "setName": "CS:GO 2013",
+    "W": 4968,
+    "H": 1778
+  },
+  {
+    "id": "cs13_ssg08",
+    "name": "SSG 08",
+    "category": "Keskin Nişancı",
+    "set": "cs13",
+    "setName": "CS:GO 2013",
+    "W": 6144,
+    "H": 1518
+  },
+  {
+    "id": "cs13_tec9",
+    "name": "Tec-9",
+    "category": "Tabanca",
+    "set": "cs13",
+    "setName": "CS:GO 2013",
+    "W": 3072,
+    "H": 2398
+  },
+  {
+    "id": "cs13_ump45",
+    "name": "UMP-45",
+    "category": "Hafif Makineli",
+    "set": "cs13",
+    "setName": "CS:GO 2013",
+    "W": 3992,
+    "H": 2056
+  },
+  {
+    "id": "cs13_usp_silencer",
+    "name": "USP-S",
+    "category": "Tabanca",
+    "set": "cs13",
+    "setName": "CS:GO 2013",
+    "W": 3072,
+    "H": 1210
+  },
+  {
+    "id": "cs13_xm1014",
+    "name": "XM1014",
+    "category": "Pompalı",
+    "set": "cs13",
+    "setName": "CS:GO 2013",
+    "W": 5080,
+    "H": 1014
   }
 ]

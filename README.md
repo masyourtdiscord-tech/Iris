@@ -133,6 +133,7 @@ When you are done, you export texture maps that are ready for Blender (or for Ro
 - **Magic wand.** Samples all layers by default. If the active layer is empty where you click, it samples all layers by itself.
 - **3D colors.** The 3D preview uses "Neutral" tone mapping, so saturated colors no longer look washed out.
 - **CB Models 2026.** 33 weapons and 7 knives in their own section. They are made from Roblox viewmodels with `tools/roblox-viewmodels.mjs` (knives are aligned automatically). These models belong to another game, so they are not in the repository (`.gitignore`); the app does not list templates whose folder is missing.
+- **CS:GO 2013.** The 2013 models of 31 weapons and 7 knives under their own heading (USP-S and M4A1-S with their silencers). Made with `tools/cs13-models.mjs` and `tools/make-templates.mjs`. Publishing them is not cleared, so they are not in the repository or the public build (`assets/guns/cs13_*`).
 - **Language.** The interface starts in English. The text extractor now parses the JavaScript (acorn), so no string is missed.
 - **Turntable video.** If the hardware encoder returns an empty video, it retries with WebM.
 - **New logo.**

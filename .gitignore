@@ -6,6 +6,7 @@ selftest/
 dist-*/
 # templates from other games' models stay local (not published) until cleared
 assets/guns/cb_*/
+assets/guns/cs13_*/
 # written by tools/i18n-extract.mjs while translations are missing
 app/renderer/i18n/missing.json
 # maps an export once wrote into the repository root (Roblox SurfaceAppearance names); exports go to their own folder

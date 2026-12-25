@@ -127,6 +127,7 @@ Bitince Blender'a hazır doku haritalarını dışa aktarırsın.
 - **Sihirli değnek.** Varsayılan olarak tüm katmanlara bakar. Aktif katman tıklanan yerde boşsa kendiliğinden tüm katmanlara bakar.
 - **3D renkleri.** 3D önizleme rengi soldurmayan "Neutral" ton eşlemesine geçti; doygun renkler artık soluk görünmez.
 - **CB Models 2026.** 33 silah ve 7 bıçak ayrı bir bölümde. Roblox görünüm modellerinden `tools/roblox-viewmodels.mjs` ile üretilir (bıçaklar otomatik hizalanır). Bu modeller başka bir oyuna ait olduğu için repoya konmaz (`.gitignore`); uygulama klasörü olmayan şablonları listelemez.
+- **CS:GO 2013.** 31 silah ve 7 bıçağın 2013'teki modelleri, kendi başlığı altında (USP-S ve M4A1-S susturucularıyla). `tools/cs13-models.mjs` ve `tools/make-templates.mjs` ile üretilir. Yayın hakkı belli olmadığı için repoya ve herkese açık derlemeye konmaz (`assets/guns/cs13_*`).
 - **Dil.** İlk açılışta arayüz İngilizce. Metin ayıklayıcı artık JavaScript'i ayrıştırarak çalışıyor (acorn), kaçan metin kalmıyor.
 - **Döner tabla videosu.** Donanım kodlayıcı boş video döndürürse WebM ile kendiliğinden yeniden dener.
 - **Yeni logo.**

@@ -58,6 +58,7 @@
       "!app/renderer/i18n/missing.json",
       "assets/**/*",
       "!assets/guns/cb_*{,/**/*}",
+      "!assets/guns/cs13_*{,/**/*}",
       "package.json",
       "!selftest/**",
       "!tools/**",
