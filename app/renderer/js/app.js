@@ -15,6 +15,7 @@ import { exportSubstanceFolder, SUBSTANCE_README, SUBSTANCE_README_EN } from './
 import { foldWeight, foldDv, foldSeams, thicknessPage } from './fold.js';
 import { setupBake } from './bakecmd.js';
 import { setupGradients } from './gradients.js';
+import { setupClipboard } from './clip.js';
 import { partStats, nameParts, STOCK_CUT, segmentBody } from './gunparts.js';
 import { setLang, tr, LANGS, currentLang } from './i18n.js';
 import { PERF, applyMode, setHistBudget, gpuInfo, gpuName, autoMode } from './perf.js';
@@ -374,7 +375,7 @@ S.hitText = (L, x, y) => !L.empty && readPixels(L.canvas, Math.floor(x), Math.fl
 
 // ---------- floating content (move / free transform) ----------
 // moving a group: every pixel layer (and mask) inside it shifts together
-S.beginGroupMove = () => { const d = S.doc, f = d.face, G = d.layer, ids = isGroup(G) ? descendantIds(f.layers, G.id) : new Set(); ids.add(G.id);
+S.beginGroupMove = () => { const d = S.doc, f = d.face, G = d.layer, ids = new Set(S.multi && S.multi.size > 1 ? S.multi : [G.id]); for (const id of [...ids]) { const g = f.layers.find(l => l.id === id); if (g && isGroup(g)) for (const x of descendantIds(f.layers, id)) ids.add(x); }
   const items = []; for (const l of f.layers) if (ids.has(l.id)) { if (isPixel(l)) items.push({ l, key: 'canvas', snap: cloneCanvas(l.canvas, 'hist') }); if (l.mask) items.push({ l, key: 'mask', snap: cloneCanvas(l.mask, 'hist') }); }
   if (!items.length) { toast('Grupta taşınacak piksel yok.'); return null; } return { items, dx: 0, dy: 0 }; };
 S.updateGroupMove = (gm, dx, dy) => { if (dx === gm.dx && dy === gm.dy) return; gm.dx = dx; gm.dy = dy; for (const it of gm.items) { const c = it.l[it.key], g = c.getContext('2d'); g.clearRect(0, 0, c.width, c.height); g.drawImage(it.snap, dx, dy); it.l.touch(); } S.view.redraw(); };
@@ -385,7 +386,7 @@ S.endGroupMove = (gm) => { if (!gm.dx && !gm.dy) { release(...gm.items.map(it =>
   const swap = () => { if (!held.length) return; its.forEach((it, k) => { const c = it.l[it.key], cur = cloneCanvas(c, 'hist'), g = c.getContext('2d'); g.clearRect(0, 0, c.width, c.height); g.drawImage(held[k], 0, 0); release(held[k]); held[k] = cur; it.l.touch(); }); done = !done; };
   /* a text layer in the group keeps its text at the new place too (the live mirror and Edit Text re-type it from there), as a moved text layer does in commitFloat */
   const texts = gm.items.filter(it => it.key === 'canvas' && it.l.text).map(it => { const t0 = it.l.text, t1 = { ...t0, x: t0.x + gm.dx, y: t0.y + gm.dy, path: t0.path ? t0.path.map(([x, y]) => [x + gm.dx, y + gm.dy]) : t0.path }; it.l.text = t1; return { l: it.l, t0, t1 }; });
-  S.commit({ label: 'Grubu taşı', bytes: its.length * S.doc.W * S.doc.H * 4, undo() { if (!done) return; texts.forEach(o => { o.l.text = o.t0; }); swap(); }, redo() { if (done) return; texts.forEach(o => { o.l.text = o.t1; }); swap(); }, drop() { release(...held); held.length = 0; } }); };
+  S.commit({ label: S.multi && S.multi.size > 1 ? 'Katmanları taşı' : 'Grubu taşı', bytes: its.length * S.doc.W * S.doc.H * 4, undo() { if (!done) return; texts.forEach(o => { o.l.text = o.t0; }); swap(); }, redo() { if (done) return; texts.forEach(o => { o.l.text = o.t1; }); swap(); }, drop() { release(...held); held.length = 0; } }); };
 S.beginFloat = (kind) => {
   if (S.float) return; const d = S.doc, L = d.layer; if (!L) return; if (!isPixel(L)) { toast(kind === 'move' ? 'Grubu taşımak için Taşı aracıyla sürükle.' : 'Serbest dönüştürme piksel katmanlarında çalışır.'); return; } const sel = d.face.sel;
   /* content is a document-size local of this function (a new cutOut result or a new copy): released as soon as the cropped piece is taken from it */
@@ -399,7 +400,7 @@ S.beginFloat = (kind) => {
 /* the canvases only a float owns (its unended undo token's snapshot, the base, the lifted piece) and the floatLive scratch, for a float that ends without a step. F.sel0 is the live selection: never released */
 function dropFloat(F) { release(F.img); Stroke.releaseKeys('floatLive'); idleKick(); }
 /* the layer under the piece: L minus the selection, or nothing when the whole layer was lifted (g is cleared by the caller) */
-function floatBase(g, F) { if (!F.sel0) return; g.drawImage(F.L.canvas, 0, 0); g.globalCompositeOperation = 'destination-out'; g.drawImage(F.sel0, 0, 0); g.globalCompositeOperation = 'source-over'; }
+function floatBase(g, F) { if (!F.sel0) return; g.drawImage(F.L.canvas, 0, 0); if (F.copy) return; g.globalCompositeOperation = 'destination-out'; g.drawImage(F.sel0, 0, 0); g.globalCompositeOperation = 'source-over'; }
 /* the box drawFloat can paint: the corners (free, distort) or all 16 control points (a Bezier patch stays inside them) */
 function floatDstBox(F) { const pts = F.mode === 'warp' ? F.P : cornersOf(F); let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (const [x, y] of pts) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; } return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }; }
 // free = affine (move / scale / rotate); distort = 4 free corners (perspective); warp = 4x4 control points (bend)
@@ -425,7 +426,7 @@ S.commitFloat = (label) => {
   if (!moved) { S.live = null; dropFloat(F); if (S.tool.id === 'transform') S.setTool(S.prevTool || 'move'); S.view.redraw(); return; }
   /* the undo rectangle: what the commit clears (src0) and what the piece covers now, 2 px wider for the smoothed edges */
   const tok = beginPixels(L, padBox(rectUnion(F.src0, floatDstBox(F)), 2, d.W, d.H));
-  const g = L.ctx; g.save(); g.setTransform(1, 0, 0, 1, 0, 0); if (F.sel0) { g.globalCompositeOperation = 'destination-out'; g.drawImage(F.sel0, 0, 0); } else g.clearRect(0, 0, d.W, d.H); g.restore(); drawFloat(g, F); L.touch(); S.live = null;
+  const g = L.ctx; g.save(); g.setTransform(1, 0, 0, 1, 0, 0); if (F.copy) { /* Alt + drag of a selection: the original pixels stay */ } else if (F.sel0) { g.globalCompositeOperation = 'destination-out'; g.drawImage(F.sel0, 0, 0); } else g.clearRect(0, 0, d.W, d.H); g.restore(); drawFloat(g, F); L.touch(); S.live = null;
   /* the lifted piece was last read by the draw above (the selection below is drawn from its own copy) */
   release(F.img); Stroke.releaseKeys('floatLive'); idleKick();
   let item = endPixels(tok, label);
@@ -458,19 +459,8 @@ async function placeImage(img, name, own = false) {
   S.maskEdit = false; face.sel = null; face.selRev++; freeTransform(); toast(sel ? 'Fotoğraf seçimin içine yerleşti (katman maskesi). Taşı / boyutlandır, Enter ile uygula.' : 'Köşelerden boyutlandır, dışarıdan döndür, Enter ile uygula.', 3500);
 }
 S.placeImage = placeImage;
-async function copySel(cut) { const d = S.doc, L = d.layer, sel = d.face.sel; const c = cutOut(L, sel, d.W, d.H), bb = maskBBox(c); if (!bb) { release(c); toast('Kopyalanacak piksel yok.'); return; }
-  /* c is this call's own cutOut result: only the crop (kept by the clipboard) is read after this line */
-  const crop = canvas(bb.w, bb.h); crop.getContext('2d').drawImage(c, bb.x, bb.y, bb.w, bb.h, 0, 0, bb.w, bb.h); release(c); const url = crop.toDataURL('image/png'); const cl = { canvas: crop, x: bb.x, y: bb.y, len: url.length, W: d.W, H: d.H, gun: d.meta.custom ? null : d.meta.id }; S.clip = cl;
-  /* the piece also goes to the system clipboard. Paste recognises its own piece by the length of what the clipboard gives back (the system may
-     re-encode the image), so that is read back once; when the clipboard cannot be written the piece is "local": Paste uses it anyway */
-  api.clip.writeImage(url).then(async (ok) => { if (!ok) { cl.local = true; return; } const back = await api.clip.image(); if (back) cl.len = back.length; else cl.local = true; }).catch(() => { cl.local = true; });
-  if (cut) { if (L.locked) return; if (!isPixel(L) || L.text) { toast('Bir boya katmanı seç.'); return; } const tok = beginPixels(L, bb); const g = L.ctx; g.save(); if (sel) { g.globalCompositeOperation = 'destination-out'; g.drawImage(sel, 0, 0); } else g.clearRect(0, 0, d.W, d.H); g.restore(); L.touch(); S.commit(endPixels(tok, 'Kes')); } else toast('Kopyalandı.'); }
-async function paste() { let url = null; try { url = await api.clip.image(); } catch (e) { /* the system clipboard cannot be read: a local piece can still be pasted */ }
-  if (!url && !(S.clip && S.clip.local)) { toast('Panoda görsel yok.'); return; }
-  // the same weapon at another resolution (Normal / Hafif) gets the piece scaled to the same spot; a piece that would not fit is centred
-  if (S.clip && (S.clip.local || Math.abs(url.length - S.clip.len) < 64)) { const c = S.clip, d = S.doc, k = c.gun && c.gun === d.meta.id && c.W && c.W !== d.W ? d.W / c.W : 1, w = c.canvas.width * k, hh = c.canvas.height * k; let x = c.x * k, y = c.y * k; if (x < 0 || y < 0 || x + w > d.W || y + hh > d.H) { x = Math.round((d.W - w) / 2); y = Math.round((d.H - hh) / 2); }
-    S.addLayer('Yapıştırılan', (L) => { if (k !== 1) { L.ctx.imageSmoothingQuality = 'high'; L.ctx.drawImage(c.canvas, x, y, w, hh); } else L.ctx.drawImage(c.canvas, x, y); }, { label: 'Yapıştır' }); return; }
-  const img = await loadImage(url); placeImage(img, 'Yapıştırılan'); }
+/* copy, cut, paste, duplicate and the arrow keys: clip.js */
+const clip = setupClipboard(S, { api, structural, insertPoint, blockOf, placeImage, buildLayers }); S.clipTools = clip;
 async function openImageFiles(paths) { for (const p of paths) { const low = p.toLowerCase(); if (low.endsWith('.abr')) { await importBrushFiles([p]); continue; } if (low.endsWith('.kskin')) { if (await okToReplace()) await openProject(p); continue; }
   try { const img = await imageFromBytes(await api.fs.read(p), mimeOf(p)); await placeImage(img, p.split(/[\\/]/).pop().replace(/\.[^.]+$/, ''), true); } catch (e) { toast('Açılamadı: ' + p.split(/[\\/]/).pop()); } } }
 
@@ -552,16 +542,16 @@ function refreshSideTabs() { const d = S.doc; if (!d) return; const kn = d.meta.
   document.querySelectorAll('.side-tab small').forEach((el, i) => { const s = i ? 'R' : 'L'; el.textContent = ln && ln.to === s ? (s === 'R' ? '(sol yüzün aynası)' : '(sağ yüzün aynası)') : kn ? (i ? '(uç sağda)' : '(uç solda)') : (i ? '(namlu sağda)' : '(namlu solda)'); }); }
 
 // ---------- commands (menu + buttons) ----------
-const needDoc = new Set(['exportRoblox', 'exportSubstance', 'exportWear', 'exportAgain', 'seamMatch', 'viewRulers', 'viewGuides', 'viewGrid', 'viewSnap', 'gridSize', 'guideNew', 'guideClear', 'viewRotReset', 'viewRotL', 'viewRotR', 'transformDistort', 'transformWarp', 'pathToSel', 'pathFill', 'pathStroke', 'pathShape', 'pathText', 'pathDelete', 'layerGroup', 'layerUngroup', 'groupNew', 'maskAdd', 'maskFromSel', 'maskInvert', 'maskApply', 'maskDelete', 'maskToggle', 'maskEdit', 'splitParts', 'bake', 'layerViaCut', 'imageSize', 'canvasSize', 'save', 'saveAs', 'place', 'export', 'exportSide', 'undo', 'redo', 'cut', 'copy', 'paste', 'fill', 'strokeSel', 'transform', 'flipH', 'flipV', 'defineBrush', 'definePattern', 'mirrorSide', 'toggleSide', 'layerNew', 'layerDup', 'layerDel', 'layerClip', 'layerMerge', 'layerFlatten', 'layerStyle', 'layerMaterial', 'layerViaCopy', 'layerUp', 'layerDown', 'selAll', 'selNone', 'selInvert', 'selGun', 'selLayer', 'selGrow', 'selShrink', 'selFeather', 'zoomIn', 'zoomOut', 'zoomFit', 'zoom100', 'viewLines', 'viewShade', 'viewParts', 'viewDim', 'view3d']);
+const needDoc = new Set(['exportRoblox', 'exportSubstance', 'exportWear', 'exportAgain', 'seamMatch', 'viewRulers', 'viewGuides', 'viewGrid', 'viewSnap', 'gridSize', 'guideNew', 'guideClear', 'viewRotReset', 'viewRotL', 'viewRotR', 'transformDistort', 'transformWarp', 'pathToSel', 'pathFill', 'pathStroke', 'pathShape', 'pathText', 'pathDelete', 'layerGroup', 'layerUngroup', 'groupNew', 'maskAdd', 'maskFromSel', 'maskInvert', 'maskApply', 'maskDelete', 'maskToggle', 'maskEdit', 'splitParts', 'bake', 'layerViaCut', 'imageSize', 'canvasSize', 'save', 'saveAs', 'place', 'export', 'exportSide', 'undo', 'redo', 'cut', 'copy', 'copyMerged', 'paste', 'pasteInPlace', 'del', 'fill', 'strokeSel', 'transform', 'flipH', 'flipV', 'defineBrush', 'definePattern', 'mirrorSide', 'toggleSide', 'layerNew', 'layerDup', 'layerDel', 'layerClip', 'layerMerge', 'layerFlatten', 'layerStyle', 'layerMaterial', 'layerViaCopy', 'layerUp', 'layerDown', 'selAll', 'selNone', 'selInvert', 'selGun', 'selLayer', 'selGrow', 'selShrink', 'selFeather', 'zoomIn', 'zoomOut', 'zoomFit', 'zoom100', 'viewLines', 'viewShade', 'viewParts', 'viewDim', 'view3d']);
 // commands that keep a pending move / free transform (besides zoom*, view*, theme:, lang:, perf*): undo cancels it, the transform commands and flips work on it
 const FLOAT_KEEP = new Set(['undo', 'redo', 'transform', 'transformDistort', 'transformWarp', 'flipH', 'flipV', 'requestClose', 'help', 'shortcuts', 'keymap', 'checkUpdate', 'gridSize', 'guideNew', 'guideClear', 'openGuns', 'gradientEdit']);
 S.cmd = async (c) => { idleKick();
-  if (isTyping() && ['undo', 'redo', 'cut', 'copy', 'paste', 'selAll'].includes(c)) { document.execCommand({ undo: 'undo', redo: 'redo', cut: 'cut', copy: 'copy', paste: 'paste', selAll: 'selectAll' }[c]); return; }
+  { const ed = isTyping() && { undo: 'undo', redo: 'redo', cut: 'cut', copy: 'copy', copyMerged: 'copy', paste: 'paste', pasteInPlace: 'paste', selAll: 'selectAll', del: 'delete' }[c]; if (ed) { await api.clip.edit(ed); return; } }
   /* a dropped Performans menu pick gets the native menu's radio mark put back on the real setting */
   if ($('#modalRoot').children.length && c !== 'requestClose') { if (c.startsWith('perf:')) perfMenuSync(); return; }
   // while a pointer drag runs on the canvas (a stroke, a selection, a guide, panning) only the view may change: a tool or document edit would lose the stroke
   if (dragging() && !/^(zoom|view(?!3d)|theme:)/.test(c)) { if (c.startsWith('perf:')) perfMenuSync(); return; }
-  if (needDoc.has(c) && !S.doc) { if (c !== 'paste') toast('Önce bir silah seç ya da proje aç.'); return; }
+  if (needDoc.has(c) && !S.doc) { toast('Önce bir silah seç ya da proje aç.'); return; }
   // a pending move / free transform is applied before any command that edits the document (otherwise it works on the old pixels and Enter later paints over its result)
   if (S.float && !FLOAT_KEEP.has(c) && !/^(zoom|view|theme:|lang:|perf)/.test(c)) S.commitFloat(S.float.kind === 'move' ? 'Taşı' : 'Serbest dönüştür');
   const d = S.doc, f = d && d.face, L = d && d.layer;
@@ -585,7 +575,8 @@ S.cmd = async (c) => { idleKick();
     case 'exportSide': await exportImage(); break;
     case 'undo': { if (S.float) { S.cancelFloat(); return; } const p0 = S.hist.pos; if (S.hist.undo()) afterHist(p0); break; }
     case 'redo': { if (S.float) { S.cancelFloat(); return; } const p0 = S.hist.pos; if (S.hist.redo()) afterHist(p0); break; }
-    case 'copy': await copySel(false); break; case 'cut': await copySel(true); break; case 'paste': if (!S.doc) return; await paste(); break;
+    case 'copy': await clip.copy(false); break; case 'cut': await clip.copy(true); break; case 'copyMerged': await clip.copyMerged(); break; case 'paste': await clip.paste(); break; case 'pasteInPlace': await clip.paste(true); break;
+    case 'del': await deleteKey(); break;
     case 'fill': { if (!L || L.locked) return; if (!S.maskTarget() && (!isPixel(L) || L.text)) { toast('Bir boya katmanı seç.'); return; } const v = await fillDialog(S); if (!v) return; const col = { fg: S.fg, bg: S.bg, black: '#000', white: '#fff', gray: '#808080' }[v.src];
       // while the mask is edited the fill goes into the mask, like the brush and the bucket: a dark colour hides, a light one shows
       const mt = S.maskTarget(); if (mt) { if (v.src === 'pattern') { toast('Maskeye desen uygulanamaz; bir renk seç.'); return; } const [r, g0, b] = hex2rgb(col), mtok = beginPixels(mt);
@@ -625,10 +616,7 @@ S.cmd = async (c) => { idleKick();
     case 'seamMatch': await seamMatch(); break;
     case 'toggleSide': if (!d.meta.custom) setSide(d.side === 'L' ? 'R' : 'L'); break;
     case 'layerNew': S.addLayer(); break;
-    case 'layerDup': { if (!L) return; structural('Katmanı çoğalt', (ff) => { const [a, b] = blockOf(ff, L), map = new Map(); const copies = ff.layers.slice(a, b + 1).map(o => { const n = new Layer(o === L ? o.name + ' kopya' : o.name, d.W, d.H, o.kind || 'pixel'); map.set(o.id, n.id);
-        if (isPixel(o) && !o.empty) n.ctx.drawImage(o.canvas, 0, 0); Object.assign(n, { visible: o.visible, opacity: o.opacity, blend: o.blend, clip: o.clip, lockAlpha: o.lockAlpha, material: { ...o.material }, style: JSON.parse(JSON.stringify(o.style || {})), text: o.text ? { ...o.text } : null, adj: o.adj ? JSON.parse(JSON.stringify(o.adj)) : null, collapsed: o.collapsed, maskOn: o.maskOn, parent: o.parent, ownName: o.ownName, noWear: o.noWear, bake: o.bake, engrave: o.engrave ? { ...o.engrave } : null });
-        if (o.mask) { n.addMask(false); n.mask.getContext('2d').drawImage(o.mask, 0, 0); n.maskOn = o.maskOn; } n.touch(); return n; });
-      for (const n of copies) if (map.has(n.parent)) n.parent = map.get(n.parent); ff.layers.splice(b + 1, 0, ...copies); ff.active = b + copies.length; }); break; }
+    case 'layerDup': clip.duplicate(); break;
     case 'layerDel': { const m0 = S.multi && S.multi.size > 1 ? f.layers.filter(l => S.multi.has(l.id)) : [], multi = m0.length ? m0 : [L]; if (!multi[0]) return; if (f.layers.length - multi.length < 1) { toast('Son katman silinemez.'); return; }
       structural(multi.length > 1 ? 'Katmanları sil' : (isGroup(L) ? 'Grubu sil' : 'Katmanı sil'), (ff) => { for (const x of multi) { if (!ff.layers.includes(x)) continue; const [a, b] = blockOf(ff, x); ff.layers.splice(a, b - a + 1); }
         if (!ff.layers.length) ff.layers.push(new Layer('Katman 1', d.W, d.H)); ff.active = Math.min(ff.layers.length - 1, Math.max(0, ff.active - 1)); }); S.multi = null; S.maskEdit = false; break; }
@@ -792,6 +780,11 @@ viewEl.addEventListener('wheel', (e) => { if (!S.doc) return; e.preventDefault()
 S.onViewChange = () => { $('#stZoom').textContent = Math.round(S.view.scale * 100) + '%' + (S.view.rot ? '  ·  ' + Math.round(S.view.rot * 180 / Math.PI) + '°' : ''); };
 
 // ---------- keyboard ----------
+// Delete works on the mask while the mask is edited (hiding there, like the eraser). Without a selection it deletes the selected layers (or the mask being edited)
+async function deleteKey() { const d = S.doc, L = d.layer; if (!L) return; if (!d.face.sel) { await clip.delWhole(); return; } if (L.locked) { toast('Katman kilitli (Katmanlar panelinden kilidi aç).'); return; } if (!S.maskTarget() && (!isPixel(L) || L.text)) { toast('Bir boya katmanı seç.'); return; }
+  const T = S.maskTarget() || L; const tok = beginPixels(T, padBox(selBox(d.face.sel), 2, d.W, d.H));
+  /* with the transparency lock on, Delete fills the selection with the background colour (like Photoshop) instead of removing pixels */
+  if (T === L && L.lockAlpha) fillThrough(L, d.face.sel, { color: S.bg, W: d.W, H: d.H }); else { const g = T.ctx; g.save(); g.globalCompositeOperation = 'destination-out'; g.drawImage(d.face.sel, 0, 0); g.restore(); T.touch(); } S.commit(endPixels(tok, 'Sil')); }
 let TOOL_KEYS = {}; function rebuildToolKeys() { TOOL_KEYS = {}; for (const t of Object.values(S.tools)) if (typeof t.key === 'string' && t.key && !t.hidden) (TOOL_KEYS[t.key.toLowerCase()] = TOOL_KEYS[t.key.toLowerCase()] || []).push(t.id); } rebuildToolKeys();
 window.addEventListener('keydown', (e) => {
   if ($('#modalRoot').children.length || isTyping() || !S.doc || $('#editor').hidden) return;
@@ -803,15 +796,14 @@ window.addEventListener('keydown', (e) => {
   if (e.key === ' ' && !spaceDown) { spaceDown = true; S.setCursor('grab'); S.hideCursor = true; e.preventDefault(); return; }
   if (e.key === 'Tab') { e.preventDefault(); S.cmd('toggleSide'); return; }
   if (e.key === '\\') { e.preventDefault(); S.cmd('maskEdit'); return; }
+  /* arrows: Move tool or Ctrl: the layer; a selection tool: the selection's outline; a list that has the focus keeps them */
+  if (/^Arrow/.test(e.key) && !(document.activeElement && document.activeElement.tagName === 'SELECT') && clip.arrow(e)) { e.preventDefault(); return; }
   /* AltGr arrives as Ctrl + Alt: on Turkish Q / German keyboards [ ] { } are AltGr keys (only those pass, so Ctrl+Alt shortcuts never pick a tool) */
   if ((e.ctrlKey || e.metaKey) && !(e.getModifierState && e.getModifierState('AltGraph') && '[]{}'.includes(e.key))) return;
   /* Turkish Q: the key printed I types the dotless ı */
   const k = e.key === 'ı' || e.key === 'İ' ? 'i' : e.key.toLowerCase();
   // Delete works on the mask while the mask is edited (hiding there, like the eraser); a pending transform is applied first
-  if (k === 'delete' || k === 'backspace') { const d = S.doc, L = d.layer; if (!L || L.locked) return; if (!d.face.sel) { toast('Silmek için önce seçim yap (ya da katmanı sil).'); return; } if (!S.maskTarget() && (!isPixel(L) || L.text)) { toast('Bir boya katmanı seç.'); return; } if (S.float) S.commitFloat(S.float.kind === 'move' ? 'Taşı' : 'Serbest dönüştür'); const T = S.maskTarget() || L; const tok = beginPixels(T, padBox(selBox(d.face.sel), 2, d.W, d.H));
-    /* with the transparency lock on, Delete fills the selection with the background colour (like Photoshop) instead of removing pixels */
-    if (T === L && L.lockAlpha) fillThrough(L, d.face.sel, { color: S.bg, W: d.W, H: d.H }); else { const g = T.ctx; g.save(); g.globalCompositeOperation = 'destination-out'; g.drawImage(d.face.sel, 0, 0); g.restore(); T.touch(); } S.commit(endPixels(tok, 'Sil')); return; }
-  if (k.startsWith('arrow') && S.tool.id === 'move') { const s = e.shiftKey ? 10 : 1; const dx = k === 'arrowleft' ? -s : k === 'arrowright' ? s : 0, dy = k === 'arrowup' ? -s : k === 'arrowdown' ? s : 0; S.tools.move.nudge(dx, dy); e.preventDefault(); return; }
+  if (k === 'delete' || k === 'backspace') { e.preventDefault(); S.cmd('del'); return; }
   /* [ ] size, Shift+[ ] hardness (Shift+[ types { on US keyboards, AltGr gives { } directly on Turkish Q) */
   /* 'Opaklık %50' in Turkish; other languages get the word translated and the number before the % sign (the toast's own lookup has no key for the glued form) */
   const pctMsg = (w, n) => currentLang() === 'tr' ? `${w} %${n}` : `${tr(w)} ${n}%`;
@@ -1233,7 +1225,7 @@ api.onUpdate((u) => { const st = $('#stUpdate'); if (!st) return;
   else if (u.state === 'none' && S.manualUpdate) { toast('En son sürümü kullanıyorsun.'); S.manualUpdate = false; } });
 // ---------- shortcut customisation ----------
 const CMD_KEYS = [['new', 'Yeni skin', 'CmdOrCtrl+N'], ['newImage', 'Yeni boş resim', 'CmdOrCtrl+Alt+N'], ['open', 'Aç', 'CmdOrCtrl+O'], ['save', 'Kaydet', 'CmdOrCtrl+S'], ['saveAs', 'Farklı kaydet', 'CmdOrCtrl+Shift+S'], ['place', 'Fotoğraf yerleştir', 'CmdOrCtrl+Shift+P'],
-  ['export', 'Dışa aktar', 'CmdOrCtrl+E'], ['exportRoblox', 'Roblox için dışa aktar', 'CmdOrCtrl+Shift+R'], ['undo', 'Geri al', 'CmdOrCtrl+Z'], ['redo', 'Yinele', 'CmdOrCtrl+Shift+Z'], ['transform', 'Serbest dönüştür', 'CmdOrCtrl+T'], ['fill', 'Doldur', 'Shift+F5'],
+  ['export', 'Dışa aktar', 'CmdOrCtrl+E'], ['exportRoblox', 'Roblox için dışa aktar', 'CmdOrCtrl+Shift+R'], ['undo', 'Geri al', 'CmdOrCtrl+Z'], ['redo', 'Yinele', 'CmdOrCtrl+Shift+Z'], ['cut', 'Kes', 'CmdOrCtrl+X'], ['copy', 'Kopyala', 'CmdOrCtrl+C'], ['copyMerged', 'Birleşik kopyala', 'CmdOrCtrl+Shift+C'], ['paste', 'Yapıştır', 'CmdOrCtrl+V'], ['pasteInPlace', 'Yerinde yapıştır', 'CmdOrCtrl+Shift+V'], ['transform', 'Serbest dönüştür', 'CmdOrCtrl+T'], ['fill', 'Doldur', 'Shift+F5'],
   ['layerNew', 'Yeni katman', 'CmdOrCtrl+Shift+N'], ['layerDup', 'Katmanı çoğalt', 'CmdOrCtrl+J'], ['layerGroup', 'Grupla', 'CmdOrCtrl+G'], ['layerUngroup', 'Grubu çöz', 'CmdOrCtrl+Shift+G'], ['layerMerge', 'Aşağı birleştir', 'CmdOrCtrl+Shift+E'], ['layerClip', 'Kırpma maskesi', 'CmdOrCtrl+Alt+G'],
   ['splitParts', 'Parçalara ayır', 'CmdOrCtrl+Shift+K'], ['bake', 'Bake (gölge ve kenar)', ''], ['layerViaCut', 'Seçimi yeni katmana kes', 'CmdOrCtrl+Shift+J'], ['selAll', 'Tümünü seç', 'CmdOrCtrl+A'], ['selNone', 'Seçimi kaldır', 'CmdOrCtrl+D'], ['selInvert', 'Seçimi ters çevir', 'CmdOrCtrl+Shift+I'],
   ['adj:hs', 'Ton / doygunluk', 'CmdOrCtrl+U'], ['adj:levels', 'Düzeyler', 'CmdOrCtrl+L'], ['adj:invert', 'Negatif', 'CmdOrCtrl+I'], ['zoomFit', 'Ekrana sığdır', 'CmdOrCtrl+0'], ['zoom100', '%100', 'CmdOrCtrl+1'], ['viewRulers', 'Cetveller', 'CmdOrCtrl+R'], ['viewGrid', 'Izgara', "CmdOrCtrl+'"], ['view3d', '3D önizleme', 'F3']];

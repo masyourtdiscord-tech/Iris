@@ -13,7 +13,7 @@ contextBridge.exposeInMainWorld('api', {
   app: { text: I('app:text'), root: I('app:root') },
   sys: { info: I('sys:info'), mem: I('sys:mem'), gpumem: I('sys:gpumem') },
   win: { title: I('win:title'), close: I('win:close') },
-  clip: { image: I('clip:image'), writeImage: I('clip:writeImage') },
+  clip: { image: I('clip:image'), writeImage: I('clip:writeImage'), edit: I('clip:edit') },
   test: { capture: I('test:capture'), done: I('test:done') },
   log: (...a) => ipcRenderer.send('log', ...a.map(String)),
   onMenu: (fn) => ipcRenderer.on('menu', (_e, cmd, arg) => fn(cmd, arg)),

@@ -157,16 +157,20 @@ export function makeTools(S) {
       const a = floodMask(data, D.W, D.H, x, y, S.opts.wand.tol, S.opts.wand.contig); if (!a) return; S.applySel(maskFromAlphaArray(D.W, D.H, a), op, 'Sihirli değnek'); } };
 
   // ---------- move & free transform ----------
-  T.move = { id: 'move', name: 'Taşı', key: 'V', icon: 'move', opts: [{ k: 'auto', label: 'Otomatik katman seç', type: 'check', tip: 'Tıkladığın yerdeki en üst katmanı seçer (Ctrl ile de olur)' }, { k: 'info', type: 'info', label: 'Ok tuşları: 1 px kaydır (Shift: 10 px) · Ctrl+T: serbest dönüştür' }],
-    down(e, p) { if ((S.opts.move.auto || e.ctrlKey) && !S.pickLayerAt(p)) return; if (!editable(false)) return;
-      if (layer().kind === 'group' || layer().kind === 'adj') { this.grp = S.beginGroupMove(); if (this.grp) this.grp.p = p; return; }
+  T.move = { id: 'move', name: 'Taşı', key: 'V', icon: 'move', opts: [{ k: 'auto', label: 'Otomatik katman seç', type: 'check', tip: 'Tıkladığın yerdeki en üst katmanı seçer (Ctrl ile de olur)' }, { k: 'info', type: 'info', label: 'Ok tuşları: 1 px kaydır (Shift: 10 px) · Alt + sürükle: çoğalt · Ctrl+T: serbest dönüştür' }],
+    /* Alt: a copy is dragged. Pixels of a selection are copied inside their layer, otherwise the selected layers are duplicated at the first move (a click alone makes nothing) */
+    down(e, p) { this.dup = null; if ((S.opts.move.auto || e.ctrlKey) && !S.pickLayerAt(p)) return; if (!editable(false)) return; const many = S.multi && S.multi.size > 1;
+      if (e.altKey && (many || !face().sel || (layer().kind && layer().kind !== 'pixel'))) { this.dup = { p }; return; }
+      this.start(p); if (e.altKey && S.float) { S.float.copy = true; this.dup = {}; } },
+    start(p) { if ((S.multi && S.multi.size > 1) || layer().kind === 'group' || layer().kind === 'adj') { this.grp = S.beginGroupMove(); if (this.grp) this.grp.p = p; return; }
       S.beginFloat('move'); if (!S.float) return; this.drag = { p, cx: S.float.cx, cy: S.float.cy }; },
-    move(e, p) { if (this.grp) { S.updateGroupMove(this.grp, Math.round(p[0] - this.grp.p[0]), Math.round(p[1] - this.grp.p[1])); return; }
+    move(e, p) { if (this.dup && this.dup.p) { const q = this.dup.p; if (Math.hypot(p[0] - q[0], p[1] - q[1]) * S.view.scale < 3) return; this.dup.p = null; S.clipTools.duplicate(); this.dup.step = S.clipTools.lastStep(); this.start(q); }
+      if (this.grp) { S.updateGroupMove(this.grp, Math.round(p[0] - this.grp.p[0]), Math.round(p[1] - this.grp.p[1])); return; }
       if (!this.drag || !S.float) return; const F = S.float; F.cx = this.drag.cx + p[0] - this.drag.p[0]; F.cy = this.drag.cy + p[1] - this.drag.p[1];
-      if (S.view.opts.snap && !e.altKey) { const hw = Math.abs(F.w * F.sx) / 2, hh = Math.abs(F.h * F.sy) / 2; let sx = null, sy = null; for (const ox of [-hw, 0, hw]) { const q = S.view.snap([F.cx + ox, F.cy]); if (q[0] !== F.cx + ox) { sx = q[0] - ox; break; } } for (const oy of [-hh, 0, hh]) { const q = S.view.snap([F.cx, F.cy + oy]); if (q[1] !== F.cy + oy) { sy = q[1] - oy; break; } } if (sx != null) F.cx = sx; if (sy != null) F.cy = sy; }
+      if (S.view.opts.snap && (!e.altKey || this.dup)) { const hw = Math.abs(F.w * F.sx) / 2, hh = Math.abs(F.h * F.sy) / 2; let sx = null, sy = null; for (const ox of [-hw, 0, hw]) { const q = S.view.snap([F.cx + ox, F.cy]); if (q[0] !== F.cx + ox) { sx = q[0] - ox; break; } } for (const oy of [-hh, 0, hh]) { const q = S.view.snap([F.cx, F.cy + oy]); if (q[1] !== F.cy + oy) { sy = q[1] - oy; break; } } if (sx != null) F.cx = sx; if (sy != null) F.cy = sy; }
       S.updateFloat(); },
-    up() { if (this.grp) { S.endGroupMove(this.grp); this.grp = null; return; } if (this.drag) { this.drag = null; S.commitFloat('Taşı'); } },
-    nudge(dx, dy) { if (!editable(false)) return; S.beginFloat('move'); if (!S.float) return; S.float.cx += dx; S.float.cy += dy; S.updateFloat(); S.commitFloat('Kaydır'); } };
+    up() { const D = this.dup; this.dup = null; if (this.grp) { S.endGroupMove(this.grp); this.grp = null; } else if (this.drag) { this.drag = null; S.commitFloat(S.float && S.float.copy ? 'Çoğalt' : 'Taşı'); } if (D && D.step) S.clipTools.joinWith(D.step); },
+    nudge(dx, dy) { if (!editable(false)) return; if ((S.multi && S.multi.size > 1) || layer().kind === 'group' || layer().kind === 'adj') { const g = S.beginGroupMove(); if (g) { S.updateGroupMove(g, dx, dy); S.endGroupMove(g); } return; } S.beginFloat('move'); if (!S.float) return; S.float.cx += dx; S.float.cy += dy; S.updateFloat(); S.commitFloat('Kaydır'); } };
 
   T.transform = { id: 'transform', name: 'Serbest dönüştür', key: '', icon: 'move', hidden: true, snaps: true,
     opts: [{ k: 'tinfo', type: 'transformInfo' }],

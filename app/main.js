@@ -68,7 +68,7 @@ function buildMenu() {
       { role: 'quit', label: 'Çıkış' } ] },
     { label: 'Düzen', submenu: [
       m('Geri al', 'undo', 'CmdOrCtrl+Z'), m('Yinele', 'redo', 'CmdOrCtrl+Shift+Z'), m('Yinele ', 'redo', 'CmdOrCtrl+Y', { visible: false }), sep,
-      m('Kes', 'cut', 'CmdOrCtrl+X'), m('Kopyala', 'copy', 'CmdOrCtrl+C'), m('Yapıştır', 'paste', 'CmdOrCtrl+V'), sep,
+      m('Kes', 'cut', 'CmdOrCtrl+X'), m('Kopyala', 'copy', 'CmdOrCtrl+C'), m('Birleşik kopyala', 'copyMerged', 'CmdOrCtrl+Shift+C'), m('Yapıştır', 'paste', 'CmdOrCtrl+V'), m('Yerinde yapıştır', 'pasteInPlace', 'CmdOrCtrl+Shift+V'), m('Sil', 'del', 'Delete', { registerAccelerator: false }), sep,
       m('Doldur…', 'fill', 'Shift+F5'), m('Kontur (Stroke)…', 'strokeSel', null), sep,
       m('Serbest dönüştür', 'transform', 'CmdOrCtrl+T'), { label: 'Dönüştür', submenu: [m('Perspektif (köşeleri serbest)', 'transformDistort', null), m('Çarpıtma (bük)', 'transformWarp', null), sep, m('Yatay çevir', 'flipH', null), m('Dikey çevir', 'flipV', null)] }, sep,
       m('Seçimden fırça tanımla…', 'defineBrush', null), m('Seçimden desen tanımla…', 'definePattern', null), sep,
@@ -280,6 +280,8 @@ ipcMain.handle('clip:writeImage', async (_e, dataUrl) => { const { clipboard, Cl
     const m = /^data:image\/png;base64,(.*)$/s.exec(String(dataUrl || '')), buf = m ? Buffer.from(m[1], 'base64') : nativeImage.createFromDataURL(dataUrl).toPNG();
     await clipboard.write([new ClipboardItem({ 'image/png': new Blob([buf], { type: 'image/png' }) })]); return true;
   } catch (e) { console.error('clip:writeImage', e && e.message); return false; } });
+/* Cut, Copy, Paste, Undo… in the app's text boxes (the menu takes these keys). document.execCommand('paste') in the page does nothing in this Electron, so the window's own editing commands are used */
+ipcMain.handle('clip:edit', (e, c) => { if (!['undo', 'redo', 'cut', 'copy', 'paste', 'selectAll', 'delete'].includes(c)) return false; e.sender[c](); return true; });
 // self test: capture the window into a PNG
 ipcMain.handle('test:capture', async (_e, p) => { const img = await win.webContents.capturePage(); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, img.toPNG()); return true; });
 ipcMain.handle('test:done', (_e, code) => { console.log('SELFTEST DONE', code); app.exit(code || 0); });
