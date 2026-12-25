@@ -3,9 +3,10 @@
 Her sürümde gelenler. En yeni sürüm en üstte.
 Kaynak: README ve git geçmişi (`main` ve ayrıntılı geçmiş için `yerel-gecmis` dalı).
 
-## Yayınlanmadı
+## 0.6.0 (2026-12-25)
 
 - **Proje sekmeleri.** Birden çok proje aynı anda açık kalır, üstteki sekmelerle geçilir; her proje katmanlarını, geri alma adımlarını, seçimini, renklerini, yakınlığını ve 3D açısını bıraktığın gibi bulur. Ctrl+N yeni sekme, Ctrl+W kapat, Ctrl+Tab ve Ctrl+Shift+Tab gez; sekmeler sürüklenip sıralanır. Tek proje açıkken çubuk görünmez. Yeni ve Aç artık açık projenin yerine geçmez, soru yalnız kaydedilmemiş sekme ya da pencere kapanırken gelir. Kayıt, otomatik yedek ve kurtarma her projede ayrıdır; kopyalanan katman başka sekmeye yapıştırılır. Arka plandaki projeler sıkıştırılıp saklanır, Hafif modda hemen. Yeni sınamalar: `tabstest`, `doctabstest`.
+- **Kurulum İngilizce.** Kurulum sihirbazı ve görseli her bilgisayarda İngilizce açılır; programın içindeki dil seçimi aynı.
 - **CS:GO 2013 modelleri.** 31 silah ve 7 bıçağın eski modelleri şablon listesinde ayrı bir bölümde (yalnızca yerel kurulumda; herkese açık derlemeye girmez).
 - **Kazıma (yüzeye oyma).** Katman → Kazıma (yüzeye oy)… bir katmandaki çizimi, yazıyı, deseni ya da resmi yüzeye oyar; grup seçiliyken gruptaki bütün boya katmanlarını. Derinlik, kenar yumuşaklığı, kenar biçimi (yumuşak, V, çanak) ve oyuk gölgesi sonradan değişir, pikseller aynı kalır. Resimlerde yalnız koyu ya da açık yerler oyulabilir. Oyuk 3D önizlemede ışıkla gerçek derinlik gibi görünür; Roblox NormalMap, Blender (`kazima_*.png`) ve Substance haritalarına girer. Aşınma oyukları silmez. Fırçanın Gravür malzemesi artık gerçekten oyar; eski projelerdeki gravür katmanları olduğu gibi kalır.
 - **Kes, kopyala, yapıştır ve kısayollar.** Seçim yokken katmanın kendisi kopyalanır: grup, birden çok katman, maske, stil, yazı ve kazıma ayarıyla, başka projeye de. Yeni: Birleşik kopyala (Ctrl+Shift+C), Yerinde yapıştır (Ctrl+Shift+V), Ctrl + ok tuşları, seçimi ok tuşlarıyla kaydırma, Taşı aracında Alt ile sürükleyip çoğaltma. Seçim yokken Delete ve Ctrl+X katmanı alır. Maske düzenlenirken kopyala ve yapıştır maskede çalışır. Yazı kutularında Ctrl+V çalışır; kopyalayıp hemen yapıştırınca panodaki eski resim gelmez.
