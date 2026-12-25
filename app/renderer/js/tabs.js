@@ -119,14 +119,15 @@ export function setupTabs(S, io) {
   async function place(from) { while (moving || io.blocked() || io.running()) await pause(60); if (!from || from === cur || !tabs.includes(from) || docOf(from)) return; moving = true; try { await go(from); } finally { moving = false; } }
 
   // ---------- closing ----------
-  const drop = (t) => { t.gen++; t.pack.clear(); t.hist.clear(); t.doc = t.st = t.thumb = null; };
+  /* its canvases are given back at once (the garbage collector may take long); the clipboard has copies of its own */
+  const drop = (t, d, canvases) => { t.gen++; if (!(d && d._io)) release(...canvases); t.thumb = null; if (t === cur) return; t.pack.clear(); t.hist.clear(); t.doc = t.st = null; };
   /* back: the project that was on screen before this one was brought up for its question. The backup goes before the tab: until the tab is gone nobody else can
      get its slot (t.closing: nothing is written into it any more) */
   async function remove(t, back) { const i = tabs.indexOf(t), next = t === cur && tabs.length > 1 ? (back && back !== t && tabs.includes(back) ? back : tabs[i + 1] || tabs[i - 1]) : null; if (next && !(await ready(next))) return false;
-    t.closing = true; try { await io.clearBackup(t);
-      if (t !== cur) { tabs.splice(i, 1); drop(t); }
-      else if (!next) await io.home();
-      else { io.settle(); io.stow(); S.doc = null; tabs.splice(i, 1); enter(next); drop(t); } } finally { t.closing = false; }
+    t.closing = true; try { await io.clearBackup(t); const d = docOf(t), all = canvasesOf(d, t.hist).keys();
+      if (t !== cur) { tabs.splice(i, 1); drop(t, d, [...all]); }
+      else if (!next) { const l = [...all], shown = io.home(); drop(t, d, l); await shown; }
+      else { io.settle(); io.stow(); const l = [...all]; S.doc = null; tabs.splice(i, 1); enter(next); drop(t, d, l); } } finally { t.closing = false; }
     render(); tidy(); return true; }
   const close = (t = cur) => (!t || (tabs.length === 1 && !S.doc) ? Promise.resolve(false) : turn(async () => { const back = cur; if (dirtyOf(t) && (!(await go(t)) || !(await io.askUnsaved('Sekmeyi kapat')))) return false; return remove(t, back); }));
   /* before the window closes: every unsaved project is shown and asked about, the open one first; false = stay */

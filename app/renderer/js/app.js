@@ -1029,7 +1029,7 @@ function blurMap(col, mask, B) { const W = col.width, H = col.height, w = Math.c
 // a pending move / free transform that changed something is unsaved work too (it is not applied before the answer: Cancel keeps it editable, Save applies it)
 const floatPending = () => { const F = S.float; return !!F && (F.mode === 'distort' || F.mode === 'warp' || F.cx !== F.x0 || F.cy !== F.y0 || F.sx !== 1 || F.sy !== 1 || F.rot !== 0); };
 /* the question for the project on screen before the window closes; n: how many are asked about (none of their safety copies may push another one out). false = stay */
-async function askClose(name, n) { const r = await api.dlg.ask({ type: 'question', buttons: ['Kaydet', 'Kaydetme', 'İptal'].map(tr), defaultId: 0, cancelId: 2, title: 'Iris', message: tr('Değişiklikler kaydedilsin mi?'), ...(name ? { detail: name } : {}) });
+async function askClose(name, n) { const r = await (SELFTEST && S.testAsk || api.dlg.ask)({   /* testAsk: a test answers instead of the native dialog */ type: 'question', buttons: ['Kaydet', 'Kaydetme', 'İptal'].map(tr), defaultId: 0, cancelId: 2, title: 'Iris', message: tr('Değişiklikler kaydedilsin mi?'), ...(name ? { detail: name } : {}) });
   if (r === 2) return false; if (r === 0) return !!(await saveProject(false)); if (!SELFTEST) await putAside(Math.max(DISCARD_KEEP, n)); return true; }
 /* every project is saved or put aside. An unanswered recovery question keeps its backup; settings still waiting in the debounce are written before the window goes */
 async function readyToLeave() { if (!(await T.askAll())) return false; if (!SELFTEST && !S.recoveryPending) for (const t of T.list()) await clearAutosave(t).catch(e => api.log('autosave', e && e.message)); await flushSettings(); return true; }
@@ -1257,7 +1257,9 @@ async function clearSlot(n) { if (held.has(n)) return; const p = await autoPaths
 function clearAutosave(t = T.cur()) { return t.clearP || (t.clearP = (async () => { if (t.autoP) await t.autoP; const n = t.slot ?? (T.list().some(x => x.slot === 0) ? null : 0); if (n != null) await clearSlot(n); t.slot = null; t.autoKey = ''; })().finally(() => { t.clearP = null; })); }
 setInterval(() => { if (SELFTEST) return; if (T.list().some(t => T.needsBackup(t) && Date.now() - t.autoAt > 60000)) T.tidy(0); const t = T.cur(); if (!S.doc || !S.doc.dirty || Date.now() - t.autoAt < AUTOSAVE_EVERY || T.keyOf(t) === t.autoKey) return;
   requestIdleCallback(() => { autosaveNow(); }, { timeout: 2000 }); }, 20000);
-async function offerRecovery() { const found = []; for (let n = 0; n < SLOTS; n++) { const p = await autoPaths(n), info = await api.user.readJson(p.info, null); if (info && await api.fs.exists(p.file)) found.push({ p, info }); } if (!found.length) return; found.sort((a, b) => a.info.time - b.info.time);
+async function offerRecovery() { const found = []; for (let n = 0; n < SLOTS; n++) { const p = await autoPaths(n); if (!(await api.fs.exists(p.file))) continue;
+    /* a backup whose note is missing (the app stopped between the two files) is offered too, without the place it was saved to */
+    found.push({ p, info: (await api.user.readJson(p.info, null)) || { time: Date.now(), name: tr('Adsız skin'), path: null } }); } if (!found.length) return; found.sort((a, b) => a.info.time - b.info.time);
   for (const f of found) waiting.add(f.p.n); try { await askRecovery(found); } finally { waiting.clear(); } }
 async function askRecovery(found) {
   const last = found[found.length - 1].info, mins = Math.max(1, Math.round((Date.now() - last.time) / 60000)); S.recoveryPending = true; let ok;

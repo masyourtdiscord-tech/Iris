@@ -7,7 +7,7 @@
 import { h, canvas, readPixels } from './util.js';
 import { tr } from './i18n.js';
 
-const THUMB_W = 96, THUMB_H = 32, NAMED = 112, DRAG_FROM = 5;
+const THUMB_W = 96, THUMB_H = 32, NAMED = 125 /* app.css hides the name at 111px of content, 13px are padding */, DRAG_FROM = 5;
 
 /* the picture of a tab: the painted part of src (transparent outside the weapon), cropped to what is there so that a long rifle and a small
    pistol both fill the space; twice the shown size for sharp screens. src stays with the caller */
