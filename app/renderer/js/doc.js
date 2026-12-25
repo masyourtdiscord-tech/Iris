@@ -483,6 +483,17 @@ export async function serialize(doc, extra = {}) {
     faces[s] = { active: f.active, layers }; }
   return JSON.stringify({ app: 'kontra-skin-studio', version: 1, gun: doc.meta.id, meta: doc.meta.custom ? doc.meta : undefined, res: doc.res, W: doc.W, H: doc.H, wear: doc.wear || undefined, seam: doc.seam && (!doc.seam.on || doc.seam.w !== 16) ? doc.seam : undefined, faces, ...extra });
 }
+const num = (v) => typeof v === 'number' && Number.isFinite(v);
+export const scaleText = (t, k) => t && k !== 1 ? { ...t, x: t.x * k, y: t.y * k, size: t.size * k, path: t.path ? t.path.map(([x, y]) => [x * k, y * k]) : t.path, ...(num(t.spacing) ? { spacing: t.spacing * k } : {}), ...(num(t.offset) ? { offset: t.offset * k } : {}), ...(num(t.rise) ? { rise: t.rise * k } : {}) } : t;
+// layer style values in pixels follow the resolution: size (blur / stroke / bevel width) and dist (shadow offset) of every
+// effect, and the pattern overlay's scale (a percentage of the tile's pixel size); spread, soften, depth, angle, opacity are ratios
+// a missing value is drawn with drawStyled's default (the ?? values there), so that default is written out and scaled too
+const SDEF = { shadow: 10, glow: 20, innerShadow: 8, innerGlow: 12, bevel: 10, stroke: 6 };
+export const scaleStyle = (st, k) => { if (!st || k === 1) return st; const out = {};
+  for (const [n, e] of Object.entries(st)) { if (!e || typeof e !== 'object') { out[n] = e; continue; } const c = { ...e };
+    if (!num(c.size) && SDEF[n] != null) c.size = SDEF[n]; if (n === 'innerShadow' && !num(c.dist)) c.dist = 6; if (n === 'patOverlay' && !num(c.scale)) c.scale = 100;
+    if (num(c.size)) c.size = c.size > 0 ? Math.max(0.5, c.size * k) : 0; if (num(c.dist)) c.dist = Math.max(0, c.dist * k); if (n === 'patOverlay' && num(c.scale)) c.scale = Math.max(0, c.scale * k); if (num(c.ox)) c.ox *= k; if (num(c.oy)) c.oy *= k; out[n] = c; }
+  return out; };
 export async function deserialize(json, meta, gunDir) {
   const o = JSON.parse(json); if (o.app !== 'kontra-skin-studio') throw new Error('Bu bir Iris projesi değil.');
   if (o.gun === 'custom' && o.meta) meta = o.meta; const doc = new Doc(meta, gunDir); await doc.loadTemplates();
@@ -492,20 +503,9 @@ export async function deserialize(json, meta, gunDir) {
   // each PNG is decoded straight from its bytes into an ImageBitmap (closed once drawn); an <img> decode is the fallback
   const decode = async (bytes) => { ioStats.pngDecodes++; if (typeof createImageBitmap === 'function') { try { return await createImageBitmap(new Blob([bytes], { type: 'image/png' })); } catch (e) { /* decoded below like before */ } } return imageFromBytes(bytes); };
   const done = (img) => { if (img && typeof img.close === 'function') img.close(); };
-  const num = (v) => typeof v === 'number' && Number.isFinite(v);
-  const scaleText = (t) => t && k !== 1 ? { ...t, x: t.x * k, y: t.y * k, size: t.size * k, path: t.path ? t.path.map(([x, y]) => [x * k, y * k]) : t.path, ...(num(t.spacing) ? { spacing: t.spacing * k } : {}), ...(num(t.offset) ? { offset: t.offset * k } : {}), ...(num(t.rise) ? { rise: t.rise * k } : {}) } : t;
-  // layer style values in pixels follow the resolution: size (blur / stroke / bevel width) and dist (shadow offset) of every
-  // effect, and the pattern overlay's scale (a percentage of the tile's pixel size); spread, soften, depth, angle, opacity are ratios
-  // a missing value is drawn with drawStyled's default (the ?? values there), so that default is written out and scaled too
-  const SDEF = { shadow: 10, glow: 20, innerShadow: 8, innerGlow: 12, bevel: 10, stroke: 6 };
-  const scaleStyle = (st) => { if (!st || k === 1) return st; const out = {};
-    for (const [n, e] of Object.entries(st)) { if (!e || typeof e !== 'object') { out[n] = e; continue; } const c = { ...e };
-      if (!num(c.size) && SDEF[n] != null) c.size = SDEF[n]; if (n === 'innerShadow' && !num(c.dist)) c.dist = 6; if (n === 'patOverlay' && !num(c.scale)) c.scale = 100;
-      if (num(c.size)) c.size = c.size > 0 ? Math.max(0.5, c.size * k) : 0; if (num(c.dist)) c.dist = Math.max(0, c.dist * k); if (n === 'patOverlay' && num(c.scale)) c.scale = Math.max(0, c.scale * k); if (num(c.ox)) c.ox *= k; if (num(c.oy)) c.oy *= k; out[n] = c; }
-    return out; };
   for (const s of ['L', 'R']) { const f = doc.faces[s], src = o.faces[s]; f.layers = [];
     const idMap = new Map();
-    for (const l of src.layers) { const ly = new Layer(l.ownName ? l.name : (LEGACY_NAMES[l.name] || l.name), doc.W, doc.H, l.kind || 'pixel'); Object.assign(ly, { visible: l.visible, opacity: l.opacity, blend: l.blend, locked: l.locked, lockAlpha: l.lockAlpha, clip: l.clip, material: l.material || { type: 'paint', ...MATERIALS.paint }, style: scaleStyle(l.style) || {}, text: scaleText(l.text) || null, adj: l.adj || null, collapsed: !!l.collapsed, maskOn: l.maskOn !== false, ownName: !!l.ownName, noWear: !!l.noWear, matBrush: l.matBrush || undefined, bake: l.bake || undefined, engrave: readEngrave(l.engrave, k) });
+    for (const l of src.layers) { const ly = new Layer(l.ownName ? l.name : (LEGACY_NAMES[l.name] || l.name), doc.W, doc.H, l.kind || 'pixel'); Object.assign(ly, { visible: l.visible, opacity: l.opacity, blend: l.blend, locked: l.locked, lockAlpha: l.lockAlpha, clip: l.clip, material: l.material || { type: 'paint', ...MATERIALS.paint }, style: scaleStyle(l.style, k) || {}, text: scaleText(l.text, k) || null, adj: l.adj || null, collapsed: !!l.collapsed, maskOn: l.maskOn !== false, ownName: !!l.ownName, noWear: !!l.noWear, matBrush: l.matBrush || undefined, bake: l.bake || undefined, engrave: readEngrave(l.engrave, k) });
       if (l.id != null) idMap.set(l.id, ly.id); ly._oldParent = l.parent ?? null;
       // each base64 string is dropped as soon as it is turned into bytes, so the parsed file shrinks layer by layer
       if (l.png) { const bytes = b64ToBytes(l.png); l.png = null; const img = await decode(bytes); put(ly.ctx, img); done(img); }

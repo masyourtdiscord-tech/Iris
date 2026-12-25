@@ -4,13 +4,13 @@
 //  - the mask is being edited: the mask as a grey picture; pasting while a mask is edited goes into that mask (white shows, black hides)
 //  - every copy also goes to the system clipboard as a picture, for other programs
 import { canvas, release, readPixels, loadImage, toast } from './util.js';
-import { Layer, composeFace, flattenFaceAlpha, isGroup, isPixel, descendantIds } from './doc.js';
+import { Layer, composeFace, flattenFaceAlpha, isGroup, isPixel, descendantIds, scaleStyle, scaleText } from './doc.js';
 import { beginPixels, endPixels } from './history.js';
 import { maskBBox, cutOut, selBox } from './paint.js';
 
 const json = (o) => JSON.parse(JSON.stringify(o || {}));
 /* a text's position (and size, k) after its pixels moved by dx, dy */
-const textAt = (t, k, dx, dy) => ({ ...t, x: t.x * k + dx, y: t.y * k + dy, ...(k !== 1 ? { size: Math.max(1, Math.round(t.size * k)) } : {}), ...(t.path ? { path: t.path.map(([x, y]) => [x * k + dx, y * k + dy]) } : {}) });
+const textAt = (t0, k, dx, dy) => { const t = scaleText(t0, k); return { ...t, x: t.x + dx, y: t.y + dy, ...(k !== 1 ? { size: Math.max(1, Math.round(t.size)) } : {}), ...(t.path ? { path: t.path.map(([x, y]) => [x + dx, y + dy]) } : {}) }; };
 const engraveAt = (e, k) => (e ? { ...e, depth: e.depth * k, soft: e.soft * k } : null);   /* its lengths follow the picture's size */
 /* everything of a layer except its pixels, mask, parent and lock (a copy is never locked) */
 const propsOf = (o) => ({ visible: o.visible, opacity: o.opacity, blend: o.blend, clip: o.clip, lockAlpha: o.lockAlpha, material: { ...o.material }, style: json(o.style), text: o.text ? { ...o.text } : null, adj: o.adj ? json(o.adj) : null, collapsed: o.collapsed, maskOn: o.maskOn, ownName: o.ownName, noWear: o.noWear, bake: o.bake, engrave: o.engrave ? { ...o.engrave } : null });
@@ -30,9 +30,10 @@ export function setupClipboard(S, io) {
   const blocks = (list) => list.flatMap(t => { const [a, b] = blockOf(S.doc.face, t); return S.doc.face.layers.slice(a, b + 1); });
   /* those layers as they look together, on nothing: hidden ones are shown, the lowest has nothing to be clipped to */
   const together = (list) => { const d = S.doc, all = blocks(list), c = canvas(d.W, d.H); composeFace(c.getContext('2d'), { layers: all.map(l => { const i = list.indexOf(l); return i < 0 ? l : Object.assign(Object.create(Object.getPrototypeOf(l)), l, { parent: null, visible: true, clip: i > 0 && l.clip }); }) }, d.W, d.H, null, null, d.W, d.H); return c; };
-  /* cl becomes the clipboard. cl.canvas (the picture at cl.x, cl.y) goes to the system too; Paste waits for cl.ready, so Ctrl+C, Ctrl+V in a row never brings the picture that was there before */
+  /* cl becomes the clipboard. cl.canvas (the picture at cl.x, cl.y) goes to the system too; Paste waits for cl.ready, so Ctrl+C, Ctrl+V in a row never brings the picture that was there before.
+     Copies in a row are written one after the other: a big first picture must not arrive after the second one */
   const keep = (cl) => { const d = S.doc, old = S.clip; Object.assign(cl, { W: d.W, H: d.H, gun: d.meta.custom ? null : d.meta.id, sig: null }); S.clip = cl; if (old) release(old.canvas, ...(old.layers || []).flatMap(l => [l.px, l.mask]));
-    cl.ready = (async () => { try { if (cl.canvas) cl.local = !(await api.clip.writeImage(await dataUrl(cl.canvas))); else cl.local = true; } catch (e) { cl.local = true; } try { cl.sig = sigOf(await api.clip.image()); } catch (e) { /* cannot be read: Paste uses the app's own copy */ } })(); };
+    cl.ready = (async () => { if (old && old.ready) await old.ready; if (S.clip !== cl) return; try { if (cl.canvas) cl.local = !(await api.clip.writeImage(await dataUrl(cl.canvas))); else cl.local = true; } catch (e) { cl.local = true; } try { cl.sig = sigOf(await api.clip.image()); } catch (e) { /* cannot be read: Paste uses the app's own copy */ } })(); };
   const picture = (c, extra) => { const bb = maskBBox(c); if (!bb) { release(c); return false; } const p = crop(c, bb); release(c); keep({ kind: 'pixels', canvas: p, x: bb.x, y: bb.y, ...extra }); return true; };
 
   async function copy(cut = false) { const d = S.doc, f = d.face, L = d.layer, sel = f.sel; if (!L) return; const mt = S.maskTarget();
@@ -42,7 +43,8 @@ export function setupClipboard(S, io) {
       const tok = beginPixels(mt, bb), mg = mt.ctx; mg.save(); mg.globalCompositeOperation = 'destination-out'; if (sel) mg.drawImage(sel, 0, 0); else mg.fillRect(0, 0, d.W, d.H); mg.restore(); mt.touch(); S.commit(endPixels(tok, 'Kes')); return; }
     const list = tops(), all = blocks(list); if (cut && all.some(l => l.locked)) { toast(LOCKED); return; }
     if (sel) { const one = list.length === 1 && isPixel(L); if (cut && (!one || L.text)) { toast('Bir boya katmanı seç.'); return; }
-      if (!picture(one ? cutOut(L, sel, d.W, d.H) : cutOut({ canvas: together(list) }, sel, d.W, d.H), one ? { material: { ...L.material }, engrave: L.engrave ? { ...L.engrave } : null } : {})) { toast('Kopyalanacak piksel yok.'); return; }
+      const seen = one ? null : together(list), piece = cutOut(seen ? { canvas: seen } : L, sel, d.W, d.H); release(seen);
+      if (!picture(piece, one ? { material: { ...L.material }, engrave: L.engrave ? { ...L.engrave } : null } : {})) { toast('Kopyalanacak piksel yok.'); return; }
       if (!cut) { toast('Kopyalandı.'); return; } const tok = beginPixels(L, selBox(sel)), g = L.ctx; g.save(); g.globalCompositeOperation = 'destination-out'; g.drawImage(sel, 0, 0); g.restore(); L.touch(); S.commit(endPixels(tok, 'Kes')); return; }
     /* the only layer of the page stays: Cut then takes its pixels, as Photoshop does with the background */
     const last = cut && f.layers.length === all.length; if (last && !(all.length === 1 && isPixel(L) && !L.text)) { toast('Son katman silinemez.'); return; } if (last && L.empty) { toast('Kopyalanacak piksel yok.'); return; }
@@ -54,7 +56,7 @@ export function setupClipboard(S, io) {
     structural('Kes', (ff) => { const at = ff.layers.indexOf(all[0]), gone = new Set(all); ff.layers = ff.layers.filter(l => !gone.has(l)); ff.active = Math.max(0, Math.min(ff.layers.length, at) - 1); }); S.multi = null; S.maskEdit = false; buildLayers(S); }
 
   /* what the page shows (all visible layers), in the selection or everywhere */
-  async function copyMerged() { const d = S.doc, all = flattenFaceAlpha(d, d.side), c = d.face.sel ? cutOut({ canvas: all }, d.face.sel, d.W, d.H) : all; toast(picture(c, {}) ? 'Görünen her şey birleşik kopyalandı.' : 'Kopyalanacak piksel yok.'); }
+  async function copyMerged() { const d = S.doc, all = flattenFaceAlpha(d, d.side), c = d.face.sel ? cutOut({ canvas: all }, d.face.sel, d.W, d.H) : all; if (c !== all) release(all); toast(picture(c, {}) ? 'Görünen her şey birleşik kopyalandı.' : 'Kopyalanacak piksel yok.'); }
 
   /* where a piece w x h that was at x, y goes: the same place, scaled when it is the same weapon at another resolution (Normal / Hafif); centred when it does not fit */
   const placeOf = (c, x, y, w, h) => { const d = S.doc, k = c.gun && c.gun === d.meta.id && c.W && c.W !== d.W ? d.W / c.W : 1; x *= k; y *= k; w *= k; h *= k; const fits = (c.W * k === d.W && Math.abs(c.H * k - d.H) < 2) || (x >= 0 && y >= 0 && x + w <= d.W && y + h <= d.H); return { k, w, h, x: fits ? x : Math.round((d.W - w) / 2), y: fits ? y : Math.round((d.H - h) / 2) }; };
@@ -74,7 +76,7 @@ export function setupClipboard(S, io) {
 
   function pasteLayers(c) { const d = S.doc, box = c.canvas ? { x: c.x, y: c.y, w: c.canvas.width, h: c.canvas.height } : { x: 0, y: 0, w: c.W, h: c.H }, p = placeOf(c, box.x, box.y, box.w, box.h), k = p.k, dx = p.x - box.x * k, dy = p.y - box.y * k; let made = [];
     structural('Yapıştır', (f) => { const group = c.layers.some(o => o.top && o.kind === 'group'), A = f.layer, ip = group && A ? { at: f.layers.indexOf(A) + 1, parent: A.parent ?? null } : insertPoint(f);   /* a group lands above the active layer, never inside the group it was copied from */
-      made = c.layers.map(o => { const n = new Layer(o.name, d.W, d.H, o.kind); Object.assign(n, o.props, { material: { ...o.props.material }, style: json(o.props.style), adj: o.props.adj ? json(o.props.adj) : null, engrave: engraveAt(o.props.engrave, k), text: o.props.text ? textAt(o.props.text, k, dx, dy) : null });
+      made = c.layers.map(o => { const n = new Layer(o.name, d.W, d.H, o.kind); Object.assign(n, o.props, { material: { ...o.props.material }, style: json(scaleStyle(o.props.style, k)), adj: o.props.adj ? json(o.props.adj) : null, engrave: engraveAt(o.props.engrave, k), text: o.props.text ? textAt(o.props.text, k, dx, dy) : null });
         if (o.px) { const g = n.ctx; g.imageSmoothingQuality = 'high'; g.drawImage(o.px, o.x * k + dx, o.y * k + dy, o.px.width * k, o.px.height * k); }
         if (o.mask) { const on = o.props.maskOn; n.addMask(false); const g = n.mask.getContext('2d'), w = o.mask.width * k, h = o.mask.height * k; if (dx || dy || w < d.W || h < d.H) { g.fillStyle = '#fff'; g.fillRect(0, 0, d.W, d.H); g.clearRect(dx, dy, w, h); } g.imageSmoothingQuality = 'high'; g.drawImage(o.mask, dx, dy, w, h); n.maskOn = on; } n.touch(); return n; });
       made.forEach((n, i) => { const o = c.layers[i]; n.parent = o.top || o.up < 0 ? ip.parent : made[o.up].id; }); f.layers.splice(ip.at, 0, ...made); f.active = ip.at + made.length - 1; });
@@ -101,7 +103,7 @@ export function setupClipboard(S, io) {
   /* ---------- arrow keys ---------- */
   /* the selection's outline alone; a row of key presses is one step */
   function nudgeSel(dx, dy) { const d = S.doc, f = d.face, sel = f.sel; if (!sel) return; const m = canvas(d.W, d.H, 'sel'); m.getContext('2d').drawImage(sel, dx, dy); const it = lastStep(), now = performance.now();
-    if (it && it.nudge && it.face === f && it.after === sel && S.hist.items.length === S.hist.pos && now - it.at < 1200) { it.after = m; it.at = now; f.sel = m; f.selRev++; S.view.redraw(); return; }
+    if (it && it.nudge && it.face === f && it.after === sel && S.hist.items.length === S.hist.pos && now - it.at < 1200) { it.after = m; it.at = now; f.sel = m; f.selRev++; release(sel); /* only this step held it */ S.view.redraw(); return; }
     f.sel = m; f.selRev++; S.hist.push({ label: 'Seçimi kaydır', bytes: d.W * d.H * 4, selOnly: true, nudge: true, face: f, before: sel, after: m, at: now, undo() { f.sel = this.before; f.selRev++; }, redo() { f.sel = this.after; f.selRev++; } }); S.view.redraw(); }
   /* e: an arrow key. true: used */
   function arrow(e) { const n = e.shiftKey ? 10 : 1, [dx, dy] = { ArrowLeft: [-n, 0], ArrowRight: [n, 0], ArrowUp: [0, -n], ArrowDown: [0, n] }[e.key], F = S.float, id = S.tool.id, ctrl = e.ctrlKey || e.metaKey; if (e.altKey) return false;

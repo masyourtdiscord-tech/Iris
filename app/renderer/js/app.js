@@ -377,6 +377,7 @@ S.hitText = (L, x, y) => !L.empty && readPixels(L.canvas, Math.floor(x), Math.fl
 // ---------- floating content (move / free transform) ----------
 // moving a group: every pixel layer (and mask) inside it shifts together
 S.beginGroupMove = () => { const d = S.doc, f = d.face, G = d.layer, ids = new Set(S.multi && S.multi.size > 1 ? S.multi : [G.id]); for (const id of [...ids]) { const g = f.layers.find(l => l.id === id); if (g && isGroup(g)) for (const x of descendantIds(f.layers, id)) ids.add(x); }
+  if (f.layers.some(l => ids.has(l.id) && l.locked)) { toast('Katman kilitli (Katmanlar panelinden kilidi aç).'); return null; }
   const items = []; for (const l of f.layers) if (ids.has(l.id)) { if (isPixel(l)) items.push({ l, key: 'canvas', snap: cloneCanvas(l.canvas, 'hist') }); if (l.mask) items.push({ l, key: 'mask', snap: cloneCanvas(l.mask, 'hist') }); }
   if (!items.length) { toast('Grupta taşınacak piksel yok.'); return null; } return { items, dx: 0, dy: 0 }; };
 S.updateGroupMove = (gm, dx, dy) => { if (dx === gm.dx && dy === gm.dy) return; gm.dx = dx; gm.dy = dy; for (const it of gm.items) { const c = it.l[it.key], g = c.getContext('2d'); g.clearRect(0, 0, c.width, c.height); g.drawImage(it.snap, dx, dy); it.l.touch(); } S.view.redraw(); };
@@ -640,10 +641,12 @@ S.cmd = async (c) => { idleKick();
       const loCut = !neuEng && engraved(lo) && !loNone, upCut = !neuEng && engraved(up) && !upNone, only = upCut && up.engrave.fill === 'none'; if (only && !(await dropGroove())) return; const keep = (loCut || upCut) && !only, tok = beginPixels(lo);
       /* a groove on top, plainly painted, takes its shade along (it follows when the depth is changed later); every other shade is in the picture */
       const own = keep && upCut && up.opacity === 1 && up.blend === 'source-over' && !up.clip && !hasStyle(up), gr = keep ? [...(loCut ? [grooveOf(lo)] : []), ...(upCut ? [grooveOf(up, own)] : [])] : [];
+      /* layers clipped to the upper one stay clipped to the merged colours, not to the lower one's groove (another shape); a blend mode needs the colours under it: the grooves then go above them */
+      const run = []; for (let q = si + 1; q < sib.length && sib[q].clip && sib[q].kind !== 'adj'; q++) run.push(sib[q]); const above = gr.length > 0 && run.length > 0 && ((loCut && !upCut && !lo.clip && !up.clip) || run.some(x => x.blend !== 'source-over'));
       const noCut = neuEng ? { engrave: null } : {}, was = { engrave: lo.engrave, material: lo.material, matBrush: lo.matBrush }, now = { ...was, engrave: neuEng };
       if (fromUp) now.material = { ...up.material }; else if (!neuEng && eA) now.material = shownMaterial([lo, up], { type: 'paint', ...MATERIALS.paint }); if (JSON.stringify(now.material) !== JSON.stringify(was.material)) now.matBrush = undefined;
       const c2 = canvas(d.W, d.H, 'scratch'); composeFace(c2.getContext('2d'), { layers: [copyLayer(lo, { blend: 'source-over', clip: false, style: {}, parent: null, visible: true, ...noCut }), copyLayer(up, { parent: null, ...noCut, ...(own ? { engrave: null } : {}) })] }, d.W, d.H, null, null, d.W, d.H);
-      lo.ctx.clearRect(0, 0, d.W, d.H); lo.ctx.drawImage(c2, 0, 0); release(c2); const loOp = lo.opacity, loMask = lo.mask; lo.opacity = 1; lo.mask = null; Object.assign(lo, now); if (keep) grooveKept(); lo.touch(); if (loMask) S.maskEdit = false; const pix = endPixels(tok, 'Aşağı birleştir'); const b0 = snapFace(f); f.layers.splice(f.layers.indexOf(up), 1, ...gr); f.active = f.layers.indexOf(lo); const a0 = snapFace(f); dropPng(b0.layers, a0.layers);
+      lo.ctx.clearRect(0, 0, d.W, d.H); lo.ctx.drawImage(c2, 0, 0); release(c2); const loOp = lo.opacity, loMask = lo.mask; lo.opacity = 1; lo.mask = null; Object.assign(lo, now); if (keep) grooveKept(); lo.touch(); if (loMask) S.maskEdit = false; const pix = endPixels(tok, 'Aşağı birleştir'); const b0 = snapFace(f); f.layers.splice(f.layers.indexOf(up), 1, ...(above ? [] : gr)); if (above) f.layers.splice(f.layers.indexOf(run[run.length - 1]) + 1, 0, ...gr); f.active = f.layers.indexOf(lo); const a0 = snapFace(f); dropPng(b0.layers, a0.layers);
       S.commit({ label: 'Aşağı birleştir', bytes: pix.bytes + onlyBytes(b0.layers, a0.layers) + (loMask ? loMask.width * loMask.height * 4 : 0), undo() { pix.undo(); lo.opacity = loOp; lo.mask = loMask; Object.assign(lo, was); lo.touch(); restoreFace(f, b0); }, redo() { pix.redo(); lo.opacity = 1; lo.mask = null; Object.assign(lo, now); lo.touch(); restoreFace(f, a0); }, drop() { if (pix.drop) pix.drop(); } }); break; }
     case 'layerFlatten': { const vis = f.layers.filter(x => x.visible && ancestorsVisible(f.layers, x) && isPixel(x)); if (vis.length < 2) return; const plan = mergePlan(f.layers.filter(x => x.visible && ancestorsVisible(f.layers, x))); if (plan.ask && !(await dropGroove())) return;
       const n = new Layer('Birleştirilmiş', d.W, d.H); composeFace(n.ctx, plan.same ? { ...f, layers: f.layers.map(x => x.engrave ? copyLayer(x, { engrave: null }) : x) } : f, d.W, d.H, null, null, d.W, d.H); if (plan.same) n.engrave = { ...plan.same }; const gr = plan.keep ? grooveLayers(f.layers, null, d.W, d.H) : []; if (gr.length) grooveKept(); n.material = shownMaterial([...vis].reverse(), { type: 'paint', ...MATERIALS.paint });
@@ -800,7 +803,9 @@ window.addEventListener('keydown', (e) => {
   if (e.key === 'Tab') { e.preventDefault(); S.cmd('toggleSide'); return; }
   if (e.key === '\\') { e.preventDefault(); S.cmd('maskEdit'); return; }
   /* arrows: Move tool or Ctrl: the layer; a selection tool: the selection's outline; a list that has the focus keeps them */
-  if (/^Arrow/.test(e.key) && !(document.activeElement && document.activeElement.tagName === 'SELECT') && clip.arrow(e)) { e.preventDefault(); return; }
+  if (/^Arrow/.test(e.key) && !((a) => a && (a.tagName === 'SELECT' || (a.tagName === 'INPUT' && a.matches(':focus-visible'))))(document.activeElement) && clip.arrow(e)) { e.preventDefault(); return; }
+  /* a key that is held down removes one thing, not layer after layer */
+  if (e.repeat && (e.key === 'Delete' || e.key === 'Backspace' || ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'x'))) { e.preventDefault(); return; }
   /* AltGr arrives as Ctrl + Alt: on Turkish Q / German keyboards [ ] { } are AltGr keys (only those pass, so Ctrl+Alt shortcuts never pick a tool) */
   if ((e.ctrlKey || e.metaKey) && !(e.getModifierState && e.getModifierState('AltGraph') && '[]{}'.includes(e.key))) return;
   /* Turkish Q: the key printed I types the dotless ı */
