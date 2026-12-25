@@ -1,6 +1,6 @@
 // Brush tips, brush presets, Photoshop .abr import, and fill patterns.
 // A tip is a canvas whose alpha is the paint coverage (white RGB). Presets add spacing and dynamics.
-import { canvas, loadImage, imageFromBytes, canvasToPngBytes, clamp, toast } from './util.js';
+import { canvas, imageFromBytes, canvasToPngBytes, clamp, toast } from './util.js';
 import { bytesToB64, b64ToBytes } from './doc.js';
 
 const TIP = 256;

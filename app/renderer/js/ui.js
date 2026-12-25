@@ -242,7 +242,7 @@ export function buildLayers(S) {
     btn('◐', 'Yeni ayarlama katmanı', (e) => { const r = e.currentTarget.getBoundingClientRect(); contextMenu(r.left, r.top - 290, ADJ_TYPES.map(([k, l]) => ({ label: l, fn: () => S.cmd('adjLayer:' + k) }))); }),
     btn('📁', 'Yeni grup (seçiliyse Ctrl+G ile grupla)', () => S.cmd(S.multi && S.multi.size > 1 ? 'layerGroup' : 'groupNew')), btn('↳', 'Kırpma maskesi (Ctrl+Alt+G)', () => S.cmd('layerClip')), btn('✂', 'Silah parçalarına ayır (Ctrl+Shift+K)', () => S.cmd('splitParts')),
     btn('＋', 'Yeni katman (Ctrl+Shift+N)', () => S.cmd('layerNew')), btn('⧉', 'Çoğalt (Ctrl+J)', () => S.cmd('layerDup')), btn('🗑', 'Sil', () => S.cmd('layerDel'))));
-}export function refreshThumbs(S) { if (!S.doc) return; buildLayers(S); }
+}
 
 // ---------- history ----------
 export function buildHistory(S) {

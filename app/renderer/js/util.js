@@ -25,7 +25,6 @@ export function memLedger() { const o = { count: 0, bytes: 0, tags: {} };
   return o; }
 /* give a canvas's bitmap back at once (width = height = 0). Only for locals or canvases owned by a cache or a history item, never for anything the document, template, live view, float, clipboard or 3D maps still use */
 export function release(...cs) { for (const c of cs) if (c && ((typeof HTMLCanvasElement !== 'undefined' && c instanceof HTMLCanvasElement) || (typeof OffscreenCanvas !== 'undefined' && c instanceof OffscreenCanvas))) c.width = c.height = 0; }
-export function ctx2d(c) { return c.getContext('2d', { willReadFrequently: false }); }
 // read pixels from a copy, never from the canvas itself: a read-back makes Chromium move that canvas to the slow CPU path
 // an empty or negative rectangle (zero-size layer, a probe outside a 0 px source) returns no pixels instead of throwing IndexSizeError
 export function readPixels(src, x = 0, y = 0, w = src.width, h = src.height) { w = Math.floor(w) || 0; h = Math.floor(h) || 0; if (w <= 0 || h <= 0) return new Uint8ClampedArray(0); const c = canvas(w, h, 'tmp'); try { const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(src, x, y, w, h, 0, 0, w, h); return g.getImageData(0, 0, w, h).data; } finally { release(c); } }

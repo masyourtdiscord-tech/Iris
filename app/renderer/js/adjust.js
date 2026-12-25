@@ -1,7 +1,7 @@
 // Image adjustments and filters with live preview, plus the layer style / material / brush / fill dialogs and the help.
 import { HELP } from './help.js';
 import { currentLang, tr } from './i18n.js';
-import { canvas, release, dialog, h, clamp, hex2rgb, toast } from './util.js';
+import { canvas, release, dialog, h, hex2rgb, toast } from './util.js';
 import { beginPixels, endPixels } from './history.js';
 import { MATERIALS, descendantIds } from './doc.js';
 import { adjPixels, adjFilter } from './adjcore.js';

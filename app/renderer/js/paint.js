@@ -156,7 +156,6 @@ export function drawLocked(g, before, src, blend, opacity, r, sx = 0, sy = 0) {
 }
 
 // ---------- selection masks ----------
-export function newMask(W, H) { return canvas(W, H, 'sel'); }
 // combine a new shape mask into the face selection. op: new | add | sub | int
 /* face.sel is immutable (history holds selection canvases by reference): the result is always a canvas that has never been a selection, assigned to face.sel.
    shapeMask must be a fresh canvas the caller hands over (it becomes the selection for new / add / int); the old selection is only read and never released */
@@ -197,7 +196,6 @@ export function selBox(m) { if (!m) return null; if (m._bb === undefined) m._bb 
 /* a box grown by p px on every side and clipped to W x H (null stays null) */
 export const padBox = (b, p, W, H) => (b ? rectClip({ x: b.x - p, y: b.y - p, w: b.w + 2 * p, h: b.h + 2 * p }, W, H) : null);
 // stops at the first covered pixel
-export function isEmptyMask(m) { const W = m.width, H = m.height; if (!W || !H) return true; const a = words(readPixels(m), W * H); for (let i = 0; i < a.length; i++) if (a[i] > ALPHA8) return false; return true; }
 export function invertMask(face, W, H) { const m = canvas(W, H, 'sel'), g = m.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, W, H); if (face.sel) { g.globalCompositeOperation = 'destination-out'; g.drawImage(face.sel, 0, 0); } m._bb = { x: 0, y: 0, w: W, h: H }; face.sel = m; face.selRev++; }
 // grow (r > 0) or shrink (r < 0) by blurring and thresholding; feather = blur only
 export function morphMask(mask, r, featherOnly = false) {
@@ -259,5 +257,4 @@ export function fillThrough(layer, mask, { color = null, pattern = null, patScal
 }
 // mask-clipped copy of a layer (used for copy / transform of a selection)
 export function cutOut(layer, mask, W, H) { const c = canvas(W, H), g = c.getContext('2d'); g.drawImage(layer.canvas, 0, 0); if (mask) { g.globalCompositeOperation = 'destination-in'; g.drawImage(mask, 0, 0); } return c; }
-export function contentBBox(cnv) { return maskBBox(cnv); }
 export { hex2rgb };

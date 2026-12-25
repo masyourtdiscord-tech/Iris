@@ -1,8 +1,8 @@
 // All tools. Each tool: { id, name, key, icon, opts: [...], down(e,p), move(e,p), up(e,p), overlay(g,view), cursorRadius() }
-import { canvas, release, clamp, toast, dialog, hex2rgb, readPixels } from './util.js';
-import { Stroke, combineSel, maskFromPath, partMask, floodMask, maskFromAlphaArray, fillThrough, maskBBox, rectClip, drawLocked, selBox, padBox } from './paint.js';
+import { canvas, release, clamp, toast, hex2rgb, readPixels } from './util.js';
+import { Stroke, maskFromPath, partMask, floodMask, maskFromAlphaArray, fillThrough, drawLocked, selBox, padBox } from './paint.js';
 import { beginPixels, endPixels } from './history.js';
-import { Layer, composeFace, MATERIALS } from './doc.js';
+import { MATERIALS } from './doc.js';
 
 const ICON = {
   move: '<path d="M12 2l3 3h-2v6h6V9l3 3-3 3v-2h-6v6h2l-3 3-3-3h2v-6H5v2l-3-3 3-3v2h6V5H9z"/>',

@@ -1,19 +1,21 @@
 // Iris: application state, commands, input handling, files.
 import { readPixels, $, $$, h, canvas, cloneCanvas, release, clamp, toast, dialog, confirmBox, isTyping, loadImage, imageFromBytes, mimeOf, canvasToPngBytes, fileUrl, hex2rgb, rgb2hex } from './util.js';
 import { mirrorStyle } from './doc.js';
-import { Doc, Layer, composeFace, flattenFace, flattenFaceAlpha, materialMap, seamOn, topPage, releaseScratch, serialize, deserialize, MATERIALS, setPatternResolver, isGroup, isAdj, isPixel, descendantIds, childrenOf, ancestorsVisible } from './doc.js';
+import { Doc, Layer, composeFace, flattenFace, flattenFaceAlpha, materialMap, seamOn, topPage, releaseScratch, serialize, deserialize, MATERIALS, setPatternResolver, isGroup, isPixel, descendantIds, childrenOf, ancestorsVisible } from './doc.js';
 import { ADJ_TYPES, ADJ_DEFAULTS, ADJ_FIELDS } from './adjcore.js';
 import { History, beginPixels, endPixels, layerBytes } from './history.js';
 import { defaultBrushes, defaultPatterns, tipFromImage, parseABR, patternFromImage, saveUserBrushes, loadUserBrushes, saveBrushOverrides, saveUserPatterns, loadUserPatterns, DEFAULT_SWATCHES } from './brushes.js';
-import { combineSel, maskFromPath, invertMask, morphMask, maskBBox, maskBBoxes, selBox, padBox, rectUnion, cutOut, fillThrough, rectClip, Stroke } from './paint.js';
+import { combineSel, maskFromPath, invertMask, morphMask, maskBBox, maskBBoxes, selBox, padBox, rectUnion, cutOut, fillThrough, Stroke } from './paint.js';
 import { View } from './view.js';
 import { drawMesh, squareToQuad, bezierPatch, gridFromQuad } from './mesh.js';
 import { atlasLayout, buildAtlas, robloxObj, ROBLOX_README, ROBLOX_README_EN } from './roblox.js';
 import { foldedObj } from './blenderobj.js';
-import { wearMask, wearName, WEAR_STOPS } from './wear.js';
+import { wearMask, wearName } from './wear.js';
 import { exportSubstanceFolder, SUBSTANCE_README, SUBSTANCE_README_EN } from './substance.js';
 import { foldWeight, foldDv, foldSeams, thicknessPage } from './fold.js';
-import { bakeModel, bakeCanvases } from './bake.js';
+import { setupBake } from './bakecmd.js';
+import { setupGradients } from './gradients.js';
+import { partStats, nameParts, STOCK_CUT, segmentBody } from './gunparts.js';
 import { setLang, tr, LANGS, currentLang } from './i18n.js';
 import { PERF, applyMode, setHistBudget, gpuInfo, gpuName, autoMode } from './perf.js';
 import { makeTools, TOOL_ORDER, tracePath, samplePath } from './tools.js';
@@ -594,7 +596,7 @@ S.cmd = async (c) => { idleKick();
       const tok = beginPixels(L, padBox(selBox(ring), 2, d.W, d.H)); fillThrough(L, ring, { color: v.c, W: d.W, H: d.H }); release(ring); S.commit(endPixels(tok, 'Kontur')); break; }
     case 'transform': freeTransform(); break;
     case 'transformDistort': freeTransform(); if (S.float) S.setFloatMode('distort'); break; case 'transformWarp': freeTransform(); if (S.float) S.setFloatMode('warp'); break;
-    case 'gradientEdit': await gradientEditor(); break;
+    case 'gradientEdit': await S.gradientEditor(); break;
     /* a new random placement of the pattern (offset within one tile, any angle), like a CS skin's pattern number: the next fill / stroke uses it */
     case 'patShuffle': { const o = S.tool && S.opts[S.tool.id]; if (!o || !('patScale' in o)) return; const t = S.pattern && S.pattern.tile, span = t ? Math.max(t.width, t.height) * (o.patScale || 100) / 100 : 512;
       o.patOx = Math.round(Math.random() * span); o.patOy = Math.round(Math.random() * span); o.patAngle = Math.round(Math.random() * 360 - 180); buildOptions(S); saveSettings(); toast(`Desen yerleşimi: ${o.patAngle}°, ${o.patOx} / ${o.patOy} px`, 2500); break; }
@@ -648,7 +650,7 @@ S.cmd = async (c) => { idleKick();
     case 'maskEdit': if (!L || !L.mask) { toast('Bu katmanda maske yok.'); return; } S.maskEdit = !S.maskEdit; buildLayers(S); buildOptions(S); toast(S.maskEdit ? 'Maske düzenleniyor: siyah gizler, beyaz gösterir.' : 'Katman pikselleri düzenleniyor.'); break;    case 'layerStyle': await layerStyleDialog(S); buildLayers(S); break;
     case 'layerMaterial': await materialDialog(S); break;
     case 'splitParts': await splitByParts(); break;
-    case 'bake': await bakeCmd(); break;
+    case 'bake': await S.bakeCmd(); break;
     case 'layerViaCut': { if (!f.sel) { toast('Önce ayırmak istediğin yeri seç (Kement, Çerçeve ya da Parça Seç).'); return; } if (!L || L.locked) return; if (!isPixel(L)) { toast('Bu işlem piksel katmanları için.'); return; } const c2 = cutOut(L, f.sel, d.W, d.H), tok = beginPixels(L);
       const g2 = L.ctx; g2.save(); g2.globalCompositeOperation = 'destination-out'; g2.drawImage(f.sel, 0, 0); g2.restore(); L.touch(); const pix = endPixels(tok, 'Kes');
       /* the piece stays in the same group, right above its source */
@@ -1070,138 +1072,7 @@ function setDoc(doc) {
   requestAnimationFrame(() => { S.view.resize(); S.view.fit(); }); buildLayers(S); buildHistory(S); updateTitle(); if (P3 && !$('#preview3d').hidden) toggle3d(true);
 }
 // ---------- split a layer into weapon parts (stock, body, barrel, magazine…) ----------
-// Parts come from the template id map (one colour per physical mesh piece). Names are guessed from where a piece
-// sits on the gun; pieces that are too small are merged into one "Küçük parçalar" layer.
-// Boxes and pixel counts come from the template (t.pbb, t.bbox). The names also need each part's centre of mass, which the template does not keep:
-// one pass over the part map inside the silhouette's box, a run of equal indices at a time, adds the coordinate sums (exact integers, as before)
-// and the order in which parts first appear in row order (the old colour Map's order, so parts of equal size keep their old order).
-// c is the part's old colour word (t.pal[k]), k its index in t.part.
-function partStats(d, side) {
-  const t = d.tpl[side], P = t.part, W = d.W, H = d.H, bb = t.bbox, np = t.pal.length, sx = new Float64Array(np), sy = new Float64Array(np), seen = new Uint8Array(np), order = [];
-  if (bb && P.length) for (let y = bb.y, ye = bb.y + bb.h; y < ye; y++) { const row = y * W, xe = bb.x + bb.w; let x = bb.x;
-    while (x < xe) { const k = P[row + x]; let j = x + 1; while (j < xe && P[row + j] === k) j++;
-      if (k) { if (!seen[k]) { seen[k] = 1; order.push(k); } const len = j - x; sx[k] += len * (x + j - 1) / 2; sy[k] += len * y; }
-      x = j; } }
-  let total = 0; const parts = order.map(k => { const b = t.pbb[k]; total += b.n; return { c: t.pal[k], k, n: b.n, x0: b.x, x1: b.x + b.w - 1, y0: b.y, y1: b.y + b.h - 1, sx: sx[k], sy: sy[k] }; });
-  return { parts: parts.sort((a, b) => b.n - a.n), total, g: bb ? { x0: bb.x, x1: bb.x + bb.w - 1, y0: bb.y, y1: bb.y + bb.h - 1 } : { x0: W, x1: 0, y0: H, y1: 0 } };
-}
-function nameParts(st, side, keep, cat = '') {
-  const g = st.g, gw = g.x1 - g.x0 + 1, gh = g.y1 - g.y0 + 1, used = {}, out = [], pistol = cat === 'Tabanca', sniper = cat === 'Keskin Nişancı', knife = cat === 'Bıçak';
-  const big = st.parts.slice(0, keep);
-  big.forEach((p, k) => {
-    let cx = (p.sx / p.n - g.x0) / gw; if (side === 'R') cx = 1 - cx; const cy = (p.sy / p.n - g.y0) / gh, w = (p.x1 - p.x0 + 1) / gw, hh = (p.y1 - p.y0 + 1) / gh, asp = (p.x1 - p.x0 + 1) / (p.y1 - p.y0 + 1);
-    const top = (p.y0 - g.y0) / gh, bottom = (p.y1 - g.y0) / gh; let n;
-    if (knife) {  // tip on the left of the L page: blade towards the tip, handle behind
-      if (asp < 0.6 && w < 0.12 && hh > 0.35) n = 'Siper'; else if (w < 0.08 && hh < 0.3) n = 'Vida / pim'; else if (cx < (k === 0 ? 0.55 : 0.5)) n = 'Ağız'; else n = 'Sap';
-    } else if (k === 0) n = pistol && cy < 0.42 ? 'Sürgü (kızak)' : 'Gövde';
-    else if (pistol) {
-      if (cy < 0.42 && w > 0.45) n = 'Sürgü (kızak)'; else if (cy > 0.45 && hh > 0.3 && bottom > 0.85 && w < 0.35) n = 'Şarjör'; else if (cy > 0.45 && hh > 0.28) n = 'Kabza';
-      else if (asp > 3 && cx < 0.4) n = 'Namlu'; else if (top < 0.15 && w < 0.15) n = 'Nişangah'; else if (cy > 0.4 && cx > 0.3 && cx < 0.7 && hh < 0.3) n = 'Tetik grubu'; else n = 'Parça';
-    } else {
-      if (sniper && cy < 0.35 && asp > 2.2 && w > 0.18) n = 'Dürbün';
-      else if (cx < 0.42 && asp > 4.5 && cy < 0.6) n = 'Namlu';
-      else if (sniper && cy > 0.45 && cx < 0.5 && asp > 2.5) n = 'Çatal ayak';
-      else if (cx > 0.68 && w > 0.12) n = 'Dipçik';
-      else if (cy > 0.5 && hh > 0.22 && cx > 0.25 && cx < 0.62 && asp < 1.5) n = 'Şarjör';
-      else if (cy > 0.5 && hh > 0.18 && cx >= 0.5 && cx < 0.88 && asp < 1.5) n = 'Kabza';
-      else if (cx < 0.6 && asp > 2 && cy > 0.2 && cy < 0.8) n = 'El kundağı';
-      else if (top < 0.25 && w < 0.2) n = 'Nişangah';
-      else if (top < 0.25) n = 'Üst parça';
-      else n = 'Parça';
-    }
-    used[n] = (used[n] || 0) + 1; out.push({ ...p, name: n });
-  });
-  const seen = {}; for (const p of out) if (used[p.name] > 1) { seen[p.name] = (seen[p.name] || 0) + 1; p.name = `${p.name} ${seen[p.name]}`; }
-  return out;
-}// where the stock starts on guns whose stock is one mesh with the body (fraction of the gun length from the muzzle)
-const STOCK_CUT = { awp: 83, ak47: 73, ssg08: 74, scar20: 76, g3sg1: 77, galilar: 72, m4a4: 75, m4a1_silencer: 78, famas: 70, aug: 72, sg556: 74, nova: 70, xm1014: 72, mag7: 75, sawedoff: 70, mp5sd: 76, ump45: 74, bizon: 74, mp7: 70, mp9: 74, p90: 72, mac10: 80, m249: 76, negev: 74 };
-// The largest piece is often the whole gun in one mesh (receiver, barrel, grip and stock together), so it is cut further by its shape on
-// the page: the barrel (thin columns from the muzzle), the stock (behind a cut line), the grip and other pieces hanging below the band
-// of long rows, pieces above it, the handguard (in front of the magazine, or where the band gets lower) and on pistols the slide.
-// t: the side's template (part, pbb, bbox); kb: the piece's index; o: { cat, stock, front (fractions, 0 = no cut, null = find), others }
-// others: the other big pieces [{ cx, cy, x0, x1, y0, y1 }] in page pixels. Returns lab (one byte per pixel of the piece's box,
-// 0 = not the piece, i = segs[i - 1]), the box and the cuts as fractions of the gun length from the muzzle.
-function segmentBody(t, W, side, kb, o = {}) {
-  const P = t.part, B = t.pbb[kb], g = t.bbox, gw = g.w, bx = B.x, by = B.y, bw = B.w, bh = B.h, cat = o.cat || '';
-  const pistol = cat === 'Tabanca', knife = cat === 'Bıçak';
-  const tOf = (x) => { const u = (x - g.x) / gw; return side === 'R' ? 1 - u : u; }, tc = (x) => tOf(bx + x);  // 0 at the muzzle, 1 at the butt
-  const lab = new Uint8Array(bw * bh), segs = [], add = (name) => { segs.push({ name }); return segs.length; };
-  const S_MAIN = add(knife ? 'Ağız' : 'Gövde');
-  for (let y = 0; y < bh; y++) { const row = (by + y) * W + bx; for (let x = 0; x < bw; x++) if (P[row + x] === kb) lab[y * bw + x] = S_MAIN; }
-  const out = { barrel: 0, front: 0, stock: 0 }, res = () => ({ lab, x0: bx, y0: by, w: bw, h: bh, segs, cuts: out });
-  if (knife) return res();
-  const med = (a) => { if (!a.length) return 0; const s = Float64Array.from(a).sort(); return s[s.length >> 1]; };
-  const smooth = (v) => { const r = new Float64Array(bw), hw = Math.max(1, Math.round(gw * 0.006)); for (let x = 0; x < bw; x++) { const a = []; for (let k = Math.max(0, x - hw); k <= Math.min(bw - 1, x + hw); k++) a.push(v[k]); r[x] = med(a); } return r; };
-  const top = new Int32Array(bw).fill(-1), bot = new Int32Array(bw).fill(-1), cnt = new Float64Array(bw), ext = new Float64Array(bw);
-  for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) if (lab[y * bw + x]) { if (top[x] < 0) top[x] = y; bot[x] = y; cnt[x]++; }
-  for (let x = 0; x < bw; x++) ext[x] = top[x] < 0 ? 0 : bot[x] - top[x] + 1;
-  const sm = smooth(cnt), sext = smooth(ext), cols = [...Array(bw).keys()].filter(x => cnt[x] > 0), medC = med(cols.map(x => cnt[x]));
-  const order = side === 'R' ? [...Array(bw).keys()].reverse() : [...Array(bw).keys()];  // columns from the muzzle
-  if (!pistol) {
-    // barrel: thin columns from the muzzle end (short thick spikes such as a front sight are skipped)
-    let i = 0; while (i < order.length && cnt[order[i]] === 0) i++; const start = i, spike = gw * 0.03; let lastThin = -1, thick = 0;
-    for (; i < order.length; i++) { const x = order[i]; if (sm[x] <= medC * 0.36) { lastThin = i; thick = 0; } else if (++thick > spike) break; }
-    if (lastThin >= 0) { const tb = tc(order[lastThin]); if (tb - tc(order[start]) >= 0.05) out.barrel = tb; }
-    // stock: given, or the narrowest column behind 62 % of the gun
-    if (o.stock != null) out.stock = o.stock; else { let best = -1, bv = Infinity; const recv = med(cols.filter(x => tc(x) > 0.35 && tc(x) < 0.6).map(x => sext[x]));
-      for (const x of cols) { const tt = tc(x); if (tt < 0.62 || tt > 0.9) continue; if (sext[x] < bv) { bv = sext[x]; best = tt; } }
-      out.stock = best > 0 && bv < recv * 0.85 ? best : 0.74; }
-  }
-  const inMid = (x) => { const tt = tc(x); return tt >= out.barrel && (!out.stock || tt < out.stock); };
-  // band rows of the middle part: rows that run along most of it; below them hang the grip and friends
-  const Lr = new Int32Array(bh); for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) if (lab[y * bw + x] && inMid(x)) Lr[y]++;
-  let maxL = 0; for (const v of Lr) if (v > maxL) maxL = v; let yT = -1, yB = -1; for (let y = 0; y < bh; y++) if (Lr[y] >= maxL * 0.4) { if (yT < 0) yT = y; yB = y; }
-  if (yT < 0) { yT = 0; yB = bh - 1; }
-  // connected pieces below the band and above it (middle part only)
-  const comp = new Int32Array(bw * bh).fill(-1), comps = [];
-  const isHang = (x, y) => y > yB && inMid(x) && lab[y * bw + x] === S_MAIN, isUp = (x, y) => y < yT && inMid(x) && lab[y * bw + x] === S_MAIN;
-  for (const [test, kind] of [[isHang, 'down'], [isUp, 'up']]) for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) { const i = y * bw + x; if (comp[i] >= 0 || !test(x, y)) continue;
-    const id = comps.length, st = [i]; comp[i] = id; let n = 0, sx = 0, x0 = x, x1 = x, y1 = y;
-    while (st.length) { const j = st.pop(), jx = j % bw, jy = (j - jx) / bw; n++; sx += jx; if (jx < x0) x0 = jx; if (jx > x1) x1 = jx; if (jy > y1) y1 = jy;
-      if (jx > 0 && comp[j - 1] < 0 && test(jx - 1, jy)) { comp[j - 1] = id; st.push(j - 1); } if (jx < bw - 1 && comp[j + 1] < 0 && test(jx + 1, jy)) { comp[j + 1] = id; st.push(j + 1); }
-      if (jy > 0 && comp[j - bw] < 0 && test(jx, jy - 1)) { comp[j - bw] = id; st.push(j - bw); } if (jy < bh - 1 && comp[j + bw] < 0 && test(jx, jy + 1)) { comp[j + bw] = id; st.push(j + bw); } }
-    const a = tc(x0), b = tc(x1); comps.push({ id, kind, n, t: tc(sx / n), t0: Math.min(a, b), t1: Math.max(a, b), h: y1 - y + 1 }); }
-  const area = B.n, hang = comps.filter(c => c.kind === 'down' && c.n >= area * 0.02).sort((a, b) => b.n - a.n);
-  const gripC = hang.find(c => c.h >= bh * 0.22) || null, ups = comps.filter(c => c.kind === 'up' && c.n >= area * 0.03);
-  // a grip cut by the stock line keeps its back part: grow it deep below the band a little past the line, unless that runs on into the stock
-  if (gripC && out.stock) { const lim = out.stock + 0.16, deep = yB + bh * 0.1, st = [], added = [];
-    for (let i = 0; i < comp.length; i++) if (comp[i] === gripC.id) st.push(i);
-    while (st.length) { const j = st.pop(), jx = j % bw, jy = (j - jx) / bw;
-      for (const q of [jx > 0 ? j - 1 : -1, jx < bw - 1 ? j + 1 : -1, jy > 0 ? j - bw : -1, jy < bh - 1 ? j + bw : -1]) { if (q < 0 || comp[q] >= 0 || lab[q] !== S_MAIN) continue; const qx = q % bw, qy = (q - qx) / bw, tt = tc(qx);
-        if (qy > deep && tt >= out.stock && tt < lim) { comp[q] = gripC.id; added.push(q); st.push(q); } } }
-    let far = 0; for (const q of added) far = Math.max(far, tc(q % bw));
-    if (added.length > gripC.n * 2.5 || far >= lim - 0.015) for (const q of added) comp[q] = -1; else { gripC.n += added.length; if (far > gripC.t1) gripC.t1 = far; } }
-  const segOf = new Map(); if (gripC) segOf.set(gripC.id, add('Kabza')); for (const c of hang) if (c !== gripC) segOf.set(c.id, add('Alt parça')); for (const c of ups) segOf.set(c.id, add('Üst parça'));
-  for (let i = 0; i < lab.length; i++) if (comp[i] >= 0 && segOf.has(comp[i])) lab[i] = segOf.get(comp[i]);
-  if (pistol) { // slide: the top rows that run the full length, down to where the rows get clearly shorter (unless the slide is a piece of its own)
-    if ((o.others || []).some(p => p.cy - by < yT + (yB - yT) * 0.35 && p.x1 - p.x0 >= gw * 0.5)) return res();
-    const rows = []; for (let y = yT; y <= yB; y++) rows.push(Lr[y]); const ref = med(rows.slice(0, Math.max(1, rows.length >> 2)));
-    let cut = -1; for (let y = yT + Math.round((yB - yT) * 0.25); y <= yB; y++) if (Lr[y] < ref * 0.78) { cut = y; break; }
-    if (cut > 0 && cut - yT >= (yB - yT) * 0.2) { const sl = add('Sürgü (kızak)'); for (let y = 0; y < cut; y++) for (let x = 0; x < bw; x++) if (lab[y * bw + x] === S_MAIN) lab[y * bw + x] = sl; }
-    return res();
-  }
-  // front of the receiver: the hanging thing just in front of the grip (usually the magazine) …
-  let grip = gripC ? { t0: gripC.t0, t1: gripC.t1, t: gripC.t } : null;
-  const things = hang.filter(c => c !== gripC).map(c => ({ t0: c.t0, t1: c.t1, t: c.t }));
-  for (const p of o.others || []) { const a = tOf(p.x0), b = tOf(p.x1), q = { t0: Math.min(a, b), t1: Math.max(a, b), t: tOf(p.cx), tall: p.y1 - p.y0 >= bh * 0.22 };
-    if (p.cy - by > yB && q.t > out.barrel && q.t < (out.stock || 1)) things.push(q); }
-  if (!grip) { let r = null; for (const q of things) if (q.tall && (!r || q.t > r.t)) r = q; grip = r; }
-  if (o.front != null) out.front = o.front; else {
-    let best = null; if (grip) for (const q of things) if (q !== grip && q.t < grip.t - 0.06 && (!best || q.t > best.t)) best = q;
-    if (best && best.t0 - out.barrel >= 0.07) out.front = best.t0;
-    else { // … or where the band gets clearly lower in front of the grip …
-      const bc = new Float64Array(bw); for (let y = yT; y <= yB; y++) for (let x = 0; x < bw; x++) if (lab[y * bw + x]) bc[x]++;
-      const sb = smooth(bc), tg = grip ? grip.t0 : out.barrel + ((out.stock || 1) - out.barrel) * 0.6, ref = med(cols.filter(x => tc(x) > tg - 0.06 && tc(x) <= tg).map(x => sb[x]));
-      const fwd = order.filter(x => tc(x) < tg && tc(x) > out.barrel).reverse(); let run = 0; const need = gw * 0.02;
-      for (const x of fwd) { if (sb[x] < ref * 0.72) { if (++run >= need) { const f = tc(x) + run / gw; if (f - out.barrel >= 0.07 && tg - f >= 0.08) out.front = f; break; } } else run = 0; }
-      // … or, when the body would still be long, a tenth of the gun in front of the grip
-      if (!out.front && grip && (out.stock || 1) - out.barrel > 0.42 && grip.t0 - 0.1 - out.barrel >= 0.07) out.front = grip.t0 - 0.1; }
-  }
-  const S_BAR = out.barrel ? add('Namlu') : 0, S_FR = out.front ? add('El kundağı') : 0, S_ST = out.stock ? add('Dipçik') : 0;
-  for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) { const i = y * bw + x, l = lab[i]; if (!l) continue; const tt = tc(x);
-    if (S_BAR && tt < out.barrel) lab[i] = S_BAR; else if (l === S_MAIN) { if (S_ST && tt >= out.stock) lab[i] = S_ST; else if (S_FR && tt < out.front) lab[i] = S_FR; } }
-  return res();
-}
+/* finding and naming the parts: gunparts.js */
 async function splitByParts() {
   const d = S.doc, f = d.face, L = d.layer; if (d.meta.custom) { toast('Parçalara ayırma silah skinlerinde çalışır.'); return; } if (!L || L.locked) { toast('Katman kilitli.'); return; } if (!isPixel(L)) { toast('Bu işlem piksel katmanları için.'); return; } if (L.text) { toast('Metin katmanı: önce Rasterleştir.'); return; }
   if (S.float) S.commitFloat('Taşı'); const st = partStats(d, d.side); const minN = st.total * 0.003, bigCount = st.parts.filter(p => p.n >= minN).length, pistolCat = d.meta.category === 'Tabanca', knifeCat = d.meta.category === 'Bıçak';
@@ -1291,49 +1162,7 @@ async function knifeEdge(d, blades, ratio) {
   return { name: 'Keskin kenar', parts: [], x0, y0, x1, y1, w, h, img, u32, px };
 }
 S.knifeEdge = knifeEdge;
-// ---------- Bake (bake.js): shadow (AO + inner corners) and edge light from the 3D model, on both faces, as two layers on top ----------
-/* not a group: a group is composed on its own, so its multiply / screen layers would blend with nothing and cover the paint */
-/* the AO layer: grey = ao^contrast x (1 - cavity x k) (multiply), the edge layer: white with the blurred edge strength as alpha (screen).
-   Both faces get their own maps (page R is the model seen from the other side). With the live mirror on, only the source face is baked and the
-   mirror carries it over. d.bakeMaps keeps the raw maps for this session (Kenar Aşınması and Kir use them instead of the template lines) */
-const BAKE_DEF = { q: 'normal', ao: 70, aoC: 2, cav: 60, edge: 30, edgeW: 2 };
-async function bakeCmd() {
-  const d = S.doc; if (!d) return; if (d.meta.custom) { toast('Bake silah şablonlarında çalışır.'); return; } if (S.float) S.commitFloat('Taşı');
-  const o = { ...BAKE_DEF, ...(S.ui.bake || {}) };
-  const v = await dialog({ title: 'Bake (gölge ve kenar)', width: 580, fields: [
-    { type: 'info', label: 'Silahın 3D modelinden gölge (AO), iç köşe koyuluğu ve kenar ışığı hesaplanır, iki yüze de en üste iki "Bake" katmanı olarak eklenir. Dokular oyunda düz görünmez; gücü katmanların opaklığıyla sonradan da değişir. Kenar Aşınması ve Kir efektleri de bu kenarları kullanır.' },
-    { key: 'q', label: 'Kalite', type: 'select', value: o.q, options: [['fast', 'Hızlı'], ['normal', 'Normal'], ['high', 'Yüksek (yavaş)']] },
-    { key: 'ao', label: 'Gölge gücü %', type: 'range', min: 0, max: 100, value: o.ao },
-    { key: 'aoC', label: 'Gölge yoğunluğu', type: 'range', min: 1, max: 4, step: 0.1, value: o.aoC },
-    { key: 'cav', label: 'İç köşe koyuluğu %', type: 'range', min: 0, max: 100, value: o.cav },
-    { key: 'edge', label: 'Kenar ışığı %', type: 'range', min: 0, max: 100, value: o.edge },
-    { key: 'edgeW', label: 'Kenar ışığı genişliği (px)', type: 'range', min: 0, max: 20, step: 0.5, value: o.edgeW }], ok: 'Bake' });
-  if (!v) return; S.ui.bake = { ...v }; saveSettings();
-  const Q = { fast: { maxW: 768, dirs: 48 }, normal: { maxW: 1024, dirs: 96 }, high: { maxW: 2048, dirs: 160, shadow: 512 } }[v.q] || {};
-  const sides = d.mirrorLink ? [d.mirrorLink.from] : ['L', 'R'];
-  toast('Bake hesaplanıyor…', 60000); let r;
-  try { r = await bakeModel(await api.guns.model(d.meta.id), d.meta, d.W, d.H, { ...Q, sides, onProgress: (f) => toast(`Bake hesaplanıyor… ${Math.round(f * 100)}%`, 60000) }); }
-  catch (e) { api.log('bake', e && (e.stack || e.message)); toast('Bake yapılamadı: ' + (e && e.message), 6000); return; }
-  if (S.doc !== d) return;
-  d.bakeMaps = d.bakeMaps || {}; const W = d.W, H = d.H, before = {}, after = {};
-  for (const s of sides) { const R0 = r[s], c = bakeCanvases(R0); d.bakeMaps[s] = c; const f = d.faces[s]; before[s] = snapFace(f);
-    /* the AO grey at bake size, then scaled up smoothly */
-    const t = canvas(R0.w, R0.h, 'tmp'), tg = t.getContext('2d'), id = tg.createImageData(R0.w, R0.h), u = new Uint32Array(id.data.buffer), kc = v.cav / 100;
-    for (let i = 0; i < u.length; i++) { if (!R0.cov[i]) continue; const g = Math.round(255 * Math.pow(R0.ao[i] / 255, v.aoC) * (1 - kc * R0.cav[i] / 255)); u[i] = (255 << 24) | (g << 16) | (g << 8) | g; }
-    tg.putImageData(id, 0, 0);
-    const A = new Layer('Bake: gölge (AO)', W, H), E = new Layer('Bake: kenar ışığı', W, H);
-    for (const L of [A, E]) { L.noWear = true; L.bake = true; } A.blend = 'multiply'; A.opacity = v.ao / 100; E.blend = 'screen'; E.opacity = v.edge / 100;
-    { const g = A.ctx; g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; g.drawImage(t, 0, 0, W, H); g.globalCompositeOperation = 'destination-in'; g.drawImage(d.tpl[s].mask, 0, 0, W, H); g.globalCompositeOperation = 'source-over'; A.touch(); }
-    { const g = E.ctx; g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; if (v.edgeW > 0) g.filter = `blur(${v.edgeW * (d.res || 1)}px)`; g.drawImage(c.edge, 0, 0, W, H); g.filter = 'none'; if (v.edgeW > 0) { g.globalCompositeOperation = 'lighter'; g.drawImage(c.edge, 0, 0, W, H); g.globalCompositeOperation = 'source-over'; } g.globalCompositeOperation = 'destination-in'; g.drawImage(d.tpl[s].mask, 0, 0, W, H); g.globalCompositeOperation = 'source-over'; E.touch(); }
-    release(t);
-    /* a new bake replaces the old one; both layers go on top of the stack */
-    const keep = f.layers.filter(l => !l.bake); f.layers = [...keep, A, E]; f.active = Math.min(f.active, f.layers.length - 1); after[s] = snapFace(f); }
-  const bytes = sides.reduce((n, s) => n + onlyBytes(before[s].layers, after[s].layers), 0);
-  S.commit({ label: 'Bake', bytes, docWide: true, undo() { for (const s of sides) restoreFace(d.faces[s], before[s]); }, redo() { for (const s of sides) restoreFace(d.faces[s], after[s]); } });
-  for (const s of sides) S.faceRev[s]++; buildLayers(S); S.view.redraw(); update3d(true);
-  toast(sides.length === 2 ? 'Bake iki yüze de eklendi (en üstte iki "Bake" katmanı).' : 'Bake eklendi; aynalı yüz canlı aynayla güncellenir.', 4500);
-}
-S.bakeCmd = bakeCmd;
+setupBake(S, { snapFace, restoreFace, onlyBytes, update3d });   // bakecmd.js
 S.splitByParts = splitByParts; S.partStats = partStats; S.nameParts = nameParts; S.segmentBody = segmentBody;
 
 // ---------- autosave & crash recovery ----------
@@ -1444,47 +1273,7 @@ async function exportSubstance(dirArg, sizeArg) { const d = S.doc; if (d.meta.cu
   const n = man.groups.reduce((a, g) => a + g.layers.length, 0); toast(`Substance Painter klasörü hazır: ${n} katman. Betiği Painter’da çalıştırınca .spp oluşur.`, 6000); if (!dirArg) api.shell.open(dir); return man; }
 S.exportSubstance = exportSubstance;
 S.exportRoblox = exportRoblox; S.autosaveNow = autosaveNow; S.offerRecovery = offerRecovery; S.clearAutosave = clearAutosave; S.applyKeymap = applyKeymap;
-// ---------- gradient presets (editable, saved in settings) ----------
-const BUILTIN_GRADIENTS = [{ id: 'fgbg', name: 'Ön plan → Arka plan', dyn: true }, { id: 'fgt', name: 'Ön plan → Saydam', dyn: true }, { id: 'recent', name: 'Son kullanılan renkler', dyn: true },
-  { id: 'rainbow', name: 'Gökkuşağı', stops: ['#ff0040', '#ff8a00', '#ffe600', '#22d36b', '#1f9dff', '#7a3cff', '#ff2bd6'].map((c, i, A) => [i / (A.length - 1), c, 1]) },
-  { id: 'metal', name: 'Krom', stops: [[0, '#5b5f66', 1], [0.3, '#f2f4f7', 1], [0.5, '#8e939b', 1], [0.75, '#e3e6ea', 1], [1, '#4b4f56', 1]] },
-  { id: 'gold', name: 'Altın', stops: [[0, '#6e4a12', 1], [0.35, '#f6d983', 1], [0.55, '#b9852e', 1], [0.8, '#ffe9a8', 1], [1, '#7a5216', 1]] },
-  { id: 'sunset', name: 'Gün batımı', stops: [[0, '#2b1055', 1], [0.5, '#d53a9d', 1], [1, '#ffb347', 1]] }, { id: 'neon', name: 'Neon', stops: [[0, '#00e5ff', 1], [1, '#ff00e1', 1]] },
-  { id: 'carbonfade', name: 'Siyah → Saydam', stops: [[0, '#000000', 1], [1, '#000000', 0]] },
-  ...[['candy', 'Şeker', ['#ff5fa2', '#ffd1e8', '#7ad7ff', '#b388ff', '#fff36b']], ['fire', 'Ateş', ['#2b0000', '#a30000', '#ff4d00', '#ffb000', '#fff3b0']], ['ocean', 'Okyanus', ['#001b3a', '#004e92', '#00a6c0', '#7ff3e4']],
-    ['toxic', 'Toksik', ['#0b1a00', '#3dff00', '#c6ff00', '#0b1a00']], ['vapor', 'Vaporwave', ['#ff71ce', '#01cdfe', '#05ffa1', '#b967ff', '#fffb96']], ['galaxy', 'Galaksi', ['#0b0033', '#3a0ca3', '#7209b7', '#f72585', '#4cc9f0']],
-    ['ice', 'Buz', ['#e0f7ff', '#9be7ff', '#3fa9f5', '#1b4f9c']], ['lava', 'Lav', ['#1a0500', '#ff2a00', '#ff8c00', '#1a0500']], ['holo', 'Hologram', ['#ff9a9e', '#fad0c4', '#a1c4fd', '#c2e9fb', '#d4fc79', '#96e6a1']]]
-    .map(([id, name, cs]) => ({ id, name, stops: cs.map((c, i) => [i / (cs.length - 1), c, 1]) })),
-  /* hard stops: bands of colour with no blend */
-  { id: 'camo', name: 'Kamuflaj', stops: [[0, '#2f3b1f', 1], [0.25, '#2f3b1f', 1], [0.25, '#5a6b34', 1], [0.5, '#5a6b34', 1], [0.5, '#8a8a5c', 1], [0.75, '#8a8a5c', 1], [0.75, '#3e2f1c', 1], [1, '#3e2f1c', 1]] }];
-S.gradients = [...BUILTIN_GRADIENTS];
-const rgba = (hx, a) => { const [r, g, b] = hex2rgb(hx); return `rgba(${r},${g},${b},${a})`; };
-S.gradientStops = (id) => { const G = S.gradients.find(x => x.id === id) || S.gradients[0]; if (G.id === 'fgbg') return [[0, S.fg], [1, S.bg]]; if (G.id === 'fgt') return [[0, S.fg], [1, rgba(S.fg, 0)]]; if (G.id === 'recent') return recentStops().map(([p, c, a]) => [p, rgba(c, a)]); return G.stops.map(([p, c, a]) => [p, rgba(c, a ?? 1)]); };
-/* 'Son kullanılan renkler': the recent colours (Renk panel) evenly spaced; with fewer than two, foreground → background */
-const recentStops = () => { const cs = (S.recentColors || []).slice(0, 8); const L = cs.length >= 2 ? cs : [S.fg, S.bg]; return L.map((c, i) => [i / (L.length - 1), c, 1]); };
-/* 'Rastgele renkler': 3 to 6 bright colours with random hues, kept as the 'Rastgele' entry (replaced on every click) */
-S.randomGradient = () => { const n = 3 + Math.floor(Math.random() * 4), h0 = Math.random() * 360, cs = Array.from({ length: n }, (_, i) => { const hu = (h0 + i * (60 + Math.random() * 120)) % 360, s = 0.75 + Math.random() * 0.25, l = 0.45 + Math.random() * 0.2;
-    const k = (q) => (q + hu / 30) % 12, aa = s * Math.min(l, 1 - l), f = (q) => Math.round(255 * (l - aa * Math.max(-1, Math.min(k(q) - 3, 9 - k(q), 1)))); return rgb2hex(f(0), f(8), f(4)); });
-  const G = { id: 'random', name: 'Rastgele', stops: cs.map((c, i) => [i / (n - 1), c, 1]) }; S.gradients = [...S.gradients.filter(x => x.id !== 'random'), G]; S.opts.gradient.colors = 'random'; return G; };
-async function gradientEditor() {
-  const o = S.opts.gradient, G0 = S.gradients.find(x => x.id === o.colors) || S.gradients[0]; let stops = G0.dyn ? (G0.id === 'fgbg' ? [[0, S.fg, 1], [1, S.bg, 1]] : G0.id === 'recent' ? recentStops() : [[0, S.fg, 1], [1, S.fg, 0]]) : G0.stops.map(s => [...s]); let sel = 0;
-  const bar = canvas(460, 30), barWrap = h('div', { style: 'position:relative;width:460px;height:52px;margin:6px 0' }), name = h('input', { type: 'text', value: G0.dyn ? 'Degradem' : G0.name + (G0.user ? '' : ' (kopya)'), style: 'width:220px' });
-  const col = h('input', { type: 'color' }), op = h('input', { type: 'range', min: 0, max: 100 }), pos = h('input', { type: 'number', min: 0, max: 100, style: 'width:60px' });
-  const draw = () => { stops.sort((a, b) => a[0] - b[0]); const g = bar.getContext('2d'); for (let x = 0; x < 460; x += 10) for (let y = 0; y < 30; y += 10) { g.fillStyle = (x + y) / 10 % 2 ? '#ccc' : '#fff'; g.fillRect(x, y, 10, 10); } const gr = g.createLinearGradient(0, 0, 460, 0); for (const [p, c, a] of stops) gr.addColorStop(p, rgba(c, a)); g.fillStyle = gr; g.fillRect(0, 0, 460, 30);
-    barWrap.querySelectorAll('.gstop').forEach(e => e.remove()); stops.forEach((s, i) => { const m = h('div', { class: 'gstop', style: `position:absolute;top:32px;left:${s[0] * 460 - 7}px;width:14px;height:16px;background:${s[1]};border:2px solid ${i === sel ? '#2d8ceb' : '#fff'};border-radius:3px;cursor:ew-resize;box-shadow:0 0 0 1px #000` });
-      /* draw() rebuilds the markers, so the drag lives on barWrap (a pointer capture on the removed marker failed and nothing moved) */
-      m.onpointerdown = (e) => { e.preventDefault(); sel = i; dragStop = s; barWrap.setPointerCapture(e.pointerId); draw(); }; barWrap.append(m); });
-    const s = stops[sel]; if (s) { col.value = s[1]; op.value = Math.round(s[2] * 100); pos.value = Math.round(s[0] * 100); } };
-  let dragStop = null; barWrap.onpointermove = (ev) => { if (!dragStop) return; const r = barWrap.getBoundingClientRect(); dragStop[0] = Math.max(0, Math.min(1, (ev.clientX - r.left) / 460)); draw(); sel = stops.indexOf(dragStop); draw(); };
-  barWrap.onpointerup = barWrap.onpointercancel = () => { dragStop = null; };
-  bar.onclick = (e) => { const r = bar.getBoundingClientRect(), p = (e.clientX - r.left) / 460; const g = bar.getContext('2d'); const d = g.getImageData(Math.round(p * 459), 15, 1, 1).data; stops.push([p, rgb2hex(d[0], d[1], d[2]), 1]); sel = stops.length - 1; draw(); };
-  col.oninput = () => { stops[sel][1] = col.value; draw(); }; op.oninput = () => { stops[sel][2] = op.value / 100; draw(); }; pos.onchange = () => { stops[sel][0] = Math.max(0, Math.min(1, pos.value / 100)); const cur = stops[sel]; draw(); sel = stops.indexOf(cur); };
-  barWrap.append(bar); const del = h('button', { class: 'btn small', onclick: () => { if (stops.length > 2) { stops.splice(sel, 1); sel = 0; draw(); } } }, 'Durağı sil');
-  const body = h('div', {}, h('div', { class: 'hint' }, 'Çubuğa tıkla: durak ekle · durağı sürükle: yerini değiştir · durak seçiliyken rengini / opaklığını ayarla'), barWrap,
-    h('div', { class: 'row two' }, h('label', {}, 'Renk / opaklık / konum %'), h('span', { style: 'display:flex;gap:8px;align-items:center' }, col, op, pos, del)), h('div', { class: 'row two' }, h('label', {}, 'Ad'), name));
-  draw(); const v = await dialog({ title: 'Degrade Düzenleyici', width: 560, body, ok: 'Kaydet ve kullan' }); if (!v) return;
-  /* your own gradient is changed in place; a built-in or dynamic one is saved as a new gradient of yours */
-  if (G0.user) { G0.name = name.value || G0.name; G0.stops = stops.map(s => [...s]); } else { const id = 'u' + Date.now(); S.gradients.push({ id, name: name.value || 'Degradem', stops: stops.map(s => [...s]), user: true }); o.colors = id; } saveSettings(); buildOptions(S); toast('Degrade kaydedildi.'); }
+setupGradients(S);   // gradients.js
 // ---------- vector path commands ----------
 async function pathCmd(c) { const d = S.doc, f = d.face, P = f.path; if (c !== 'pathDelete' && (!P || P.pts.length < 2)) { toast('Önce Kalem (P) ile bir yol çiz.'); return; } const L = d.layer;
   if (c === 'pathDelete') { f.path = null; S.view.redrawOver(); return; }
@@ -1565,7 +1354,7 @@ async function resizeDoc(kind) {
   put(after); S.commit({ label: kind === 'image' ? 'Görüntü boyutu' : 'Tuval boyutu', bytes: NW * NH * 4 * before.layers.length, undo() { put(before); }, redo() { put(after); } });
 }
 S.createImageDoc = createImageDoc;
-S.newDoc = newDoc; S.reloadTemplates = async () => { GUNS = []; if (!S.doc) await showHome(); }; S.showHome = showHome; S.setDoc = setDoc; S.setSide = setSide; S.exportTo = (dir) => exportMaps(dir); S.saveTo = (p) => saveProject(false, p); S.openProject = openProject; S.toggle3d = toggle3d; S.p3 = () => P3; S.showHome = showHome;
+S.newDoc = newDoc; S.reloadTemplates = async () => { GUNS = []; if (!S.doc) await showHome(); }; S.showHome = showHome; S.setDoc = setDoc; S.setSide = setSide; S.exportTo = (dir) => exportMaps(dir); S.saveTo = (p) => saveProject(false, p); S.openProject = openProject; S.toggle3d = toggle3d; S.p3 = () => P3;
 
 // ---------- start ----------
 (async () => {

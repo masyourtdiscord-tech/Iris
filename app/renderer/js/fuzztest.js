@@ -19,7 +19,7 @@ import { PERF } from './perf.js';
 import { readPixels, release, memLedger } from './util.js';
 import { flattenFaceAlpha, releaseScratch, isPixel, isGroup, isAdj } from './doc.js';
 import { Stroke } from './paint.js';
-import { runAdjust, STYLE_PRESETS } from './adjust.js';
+import { STYLE_PRESETS } from './adjust.js';
 
 // three seeds keep a Normal-mode run near 110 s; seeds 4 and 5 also pass (add them for a longer run)
 const SEEDS = [1, 2, 3];
